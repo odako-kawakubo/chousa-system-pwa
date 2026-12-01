@@ -1,11 +1,10 @@
 name: Deploy Develop Review
 
 on:
-  workflow_run:
-    workflows:
-      - Develop - shared regression tests
-    types:
-      - completed
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,16 +14,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout develop
+        uses: actions/checkout@v5
+
+      - name: Use Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            node --check "$file"
+          done < <(find src/js src/config -type f -name '*.js' -print0)
+          node --check src/service-worker.js
+          node --check tests/multi-building-11A.mjs
+          node --check tests/multi-building-11G.mjs
+          node --check tests/multi-building-11G-service.mjs
+          node --check tests/output-11H.mjs
+          node --check tests/output-11I.mjs
+          node --check tests/output-11J.mjs
+          node --check tests/multi-building-11K.mjs
+          node --check tests/output-11L.mjs
+          node --check tests/integration-shared.mjs
+
+      - name: Run shared regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/multi-building-11A.mjs
+          node tests/multi-building-11G.mjs
+          node tests/multi-building-11G-service.mjs
+          node tests/output-11H.mjs
+          node tests/output-11I.mjs
+          node tests/output-11J.mjs
+          node tests/multi-building-11K.mjs
+          node tests/output-11L.mjs
+          node tests/integration-shared.mjs
+
   deploy-review:
-    if: >
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'develop'
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tested develop commit
         uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Deploy develop to Firebase Hosting review channel
         shell: bash
