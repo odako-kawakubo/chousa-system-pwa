@@ -388,7 +388,8 @@ async function openFirestoreProjectSession(target) {
       finishRecords: remote.finishRecords?.length || 0,
       materialRecords: remote.materialRecords?.length || 0,
       photoRecords: remote.photoRecords?.length || 0,
-      finishHistoryMode: remote.finishHistoryMode || ''
+      finishHistoryMode: remote.finishHistoryMode || '',
+      finishCachePersisted: remote.finishCachePersisted !== false
     });
     if (token !== activeProjectStreamToken) {
       syncDiagnosticLog('SYNC_CATCHUP_DISCARDED_TOKEN', {
@@ -408,7 +409,9 @@ async function openFirestoreProjectSession(target) {
         syncMeta: {
           ...(target.syncMeta || {}),
           recordCursors: normalizeProjectRecordCursors(remote.cursors),
-          finishChangeCursor: normalizeProjectFinishChangeCursor(remote.finishChangeCursor),
+          finishChangeCursor: remote.finishCachePersisted === false
+            ? normalizeProjectFinishChangeCursor(target.syncMeta?.finishChangeCursor)
+            : normalizeProjectFinishChangeCursor(remote.finishChangeCursor),
           lastSyncedAt: Number(remote.lastSyncedAt || 0),
           hasSyncedOnce: true,
           lastSyncCompletedAt: Date.now()
@@ -532,9 +535,12 @@ async function openFirestoreProjectSession(target) {
     });
 
     const caughtUpCursors = normalizeProjectRecordCursors(remote.cursors || cursors);
+    const durableFinishChangeCursor = remote.finishCachePersisted === false
+      ? (finishChangeCursor || null)
+      : (remote.finishChangeCursor || finishChangeCursor || null);
     const progressResult = persistProjectSyncProgress(project.projectId, {
       recordCursors: caughtUpCursors,
-      finishChangeCursor: remote.finishChangeCursor || finishChangeCursor || null,
+      finishChangeCursor: durableFinishChangeCursor,
       completed: true,
       source: 'catchup'
     });
@@ -546,7 +552,7 @@ async function openFirestoreProjectSession(target) {
 
     const deviceContactResult = await recordProjectSyncDeviceContact(
       project,
-      remote.finishChangeCursor || finishChangeCursor
+      progressResult.finishChangeCursor
     );
     if (deviceContactResult?.ok !== false) {
       await cleanupProjectFinishChangeLogIfDue(project);
@@ -557,14 +563,18 @@ async function openFirestoreProjectSession(target) {
     }
 
     const serverReadyTypes = new Set();
+    const sessionFinishChangeCursor = normalizeProjectFinishChangeCursor(
+      remote.finishChangeCursor || finishChangeCursor
+    );
     syncDiagnosticLog('SYNC_LISTENER_START', {
       projectId: project.projectId,
       caughtUpCursors,
-      finishChangeCursor: normalizeProjectFinishChangeCursor(remote.finishChangeCursor || finishChangeCursor)
+      finishChangeCursor: sessionFinishChangeCursor,
+      durableFinishChangeCursor: progressResult.finishChangeCursor
     });
     const stop = subscribeRealtimeProjectRecordsForProject(project, {
       afterByType: caughtUpCursors,
-      finishChangeCursor: normalizeProjectFinishChangeCursor(remote.finishChangeCursor || finishChangeCursor),
+      finishChangeCursor: sessionFinishChangeCursor,
       onFinishCursor: (cursor) => {
         syncDiagnosticLog('SYNC_FINISH_CURSOR_ADVANCE', { projectId: project.projectId, cursor });
         if (token !== activeProjectStreamToken) return;
@@ -590,7 +600,7 @@ async function openFirestoreProjectSession(target) {
           markReady(latestCursorValue(getProjectRecordCursors(project.projectId)));
         }
       },
-      onChanges: (changes) => {
+      onChanges: (changes, streamMeta = {}) => {
         syncDiagnosticLog('SYNC_LISTENER_CHANGES', {
           projectId: project.projectId,
           count: changes?.length || 0,
@@ -607,6 +617,9 @@ async function openFirestoreProjectSession(target) {
           if (!applyResult.durable) {
             markError(new Error('受信差分を端末へ保存できませんでした。同期位置は更新していません。'));
             return applyResult;
+          }
+          if (streamMeta.recordType === 'finish' && applyResult.finishCachePersisted === false) {
+            markError(new Error('finish疎保存cacheを端末へ保存できませんでした。finish同期位置は更新していません。'));
           }
           const nextCursors = newestCursorsFromChanges(
             changes,
