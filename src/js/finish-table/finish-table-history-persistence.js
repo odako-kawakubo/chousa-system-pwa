@@ -7,13 +7,8 @@ import * as finishRecordStore from '../store/finish-record-store.js';
 import * as materialRecordStore from '../store/material-record-store.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import {
-  persistFinishForProject,
-  deleteFinishForProject,
-  persistMaterialForProject,
-  deleteMaterialForProject
-} from '../sync/project-record-persistence.js';
-import { persistSparseFinishRecord } from './finish-table-persistence.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
+import { sparseFinishEntry } from './finish-table-persistence.js';
 
 const FINISH_META_FIELDS = new Set([
   'updatedAt','updatedDevice','fieldEditedAt','inputId','finishId'
@@ -53,60 +48,82 @@ function stampRestoredRecord(previousCurrent, restored, metaFields) {
 
 export async function persistUndoRedoSnapshotDiff(before, restored, source = 'finish-history-restore') {
   const project = getCurrentProject();
-  if (!project?.projectId || project.isSample) return { ok:true, skipped:true, finishCount:0, materialCount:0 };
+  if (!project?.projectId || project.isSample) {
+    return { ok:true, skipped:true, finishCount:0, materialCount:0, queuedCount:0 };
+  }
 
   const beforeFinish = recordMap(before?.finish, 'finishId');
   const restoredFinish = recordMap(restored?.finish, 'finishId');
   const beforeMaterial = recordMap(before?.material, 'materialId');
   const restoredMaterial = recordMap(restored?.material, 'materialId');
 
-  const finishTasks = [];
-  const materialTasks = [];
-
-  // Store上の復元後Recordを、新しいUndo/Redo編集時刻で更新してから永続化する。
+  // 復元された業務値を、Undo/Redoそのものを行った現在時刻でstampする。
   restoredFinish.forEach((restoredRecord, id) => {
     const previous = beforeFinish.get(id);
-    if (!previous) {
-      const stamped = stampRestoredRecord(null, restoredRecord, FINISH_META_FIELDS).record;
-      finishRecordStore.set(stamped);
-      finishTasks.push(persistSparseFinishRecord(project, stamped, finishRecordStore.getAll(), null, before?.finish || []));
-      return;
-    }
-    const { record, fields } = stampRestoredRecord(previous, restoredRecord, FINISH_META_FIELDS);
-    if (!fields.length) return;
-    finishRecordStore.set(record);
-    finishTasks.push(persistSparseFinishRecord(project, record, finishRecordStore.getAll(), previous, before?.finish || []));
+    const { record, fields } = stampRestoredRecord(previous || null, restoredRecord, FINISH_META_FIELDS);
+    if (!previous || fields.length) finishRecordStore.set(record);
   });
-
-  beforeFinish.forEach((previous, id) => {
-    if (restoredFinish.has(id)) return;
-    finishTasks.push(deleteFinishForProject(project, previous, `${source}-finish-delete`));
-  });
-
   restoredMaterial.forEach((restoredRecord, id) => {
     const previous = beforeMaterial.get(id);
-    if (!previous) {
-      const stamped = stampRestoredRecord(null, restoredRecord, MATERIAL_META_FIELDS).record;
-      materialRecordStore.set(stamped);
-      materialTasks.push(persistMaterialForProject(project, stamped, `${source}-material-set`));
-      return;
-    }
-    const { record, fields } = stampRestoredRecord(previous, restoredRecord, MATERIAL_META_FIELDS);
-    if (!fields.length) return;
-    materialRecordStore.set(record);
-    materialTasks.push(persistMaterialForProject(project, record, `${source}-material-set`));
+    const { record, fields } = stampRestoredRecord(previous || null, restoredRecord, MATERIAL_META_FIELDS);
+    if (!previous || fields.length) materialRecordStore.set(record);
   });
 
+  const finalFinish = finishRecordStore.exportSnapshot();
+  const finalMaterial = materialRecordStore.exportSnapshot();
+  const finalFinishMap = recordMap(finalFinish, 'finishId');
+  const finalMaterialMap = recordMap(finalMaterial, 'materialId');
+
+  const finishEntries = [];
+  finalFinish.forEach((record) => {
+    const previous = beforeFinish.get(String(record.finishId || '')) || null;
+    if (previous && !changedBusinessFields(previous, record, FINISH_META_FIELDS).length) return;
+    const entry = sparseFinishEntry(project, record, finalFinish, previous, before?.finish || []);
+    if (entry) finishEntries.push(entry);
+  });
+  beforeFinish.forEach((previous, id) => {
+    if (finalFinishMap.has(id)) return;
+    finishEntries.push({
+      recordType: 'finish',
+      recordId: previous.finishId,
+      operation: 'delete',
+      record: previous
+    });
+  });
+
+  const materialEntries = [];
+  finalMaterial.forEach((record) => {
+    const previous = beforeMaterial.get(String(record.materialId || '')) || null;
+    if (previous && !changedBusinessFields(previous, record, MATERIAL_META_FIELDS).length) return;
+    materialEntries.push({
+      recordType: 'material',
+      recordId: record.materialId,
+      operation: 'set',
+      record
+    });
+  });
   beforeMaterial.forEach((previous, id) => {
-    if (restoredMaterial.has(id)) return;
-    materialTasks.push(deleteMaterialForProject(project, previous, `${source}-material-delete`));
+    if (finalMaterialMap.has(id)) return;
+    materialEntries.push({
+      recordType: 'material',
+      recordId: previous.materialId,
+      operation: 'delete',
+      record: previous
+    });
   });
 
-  const results = await Promise.all([...finishTasks, ...materialTasks]);
-  return {
-    ok: results.every((result) => result == null || result.ok || result.queued || result.skipped),
-    finishCount: finishTasks.length,
-    materialCount: materialTasks.length,
-    queuedCount: results.filter((result) => result?.queued).length
-  };
+  try {
+    const result = queueRelatedRecordsForProject(project, [...finishEntries, ...materialEntries], source);
+    return {
+      ok: true,
+      finishCount: finishEntries.length,
+      materialCount: materialEntries.length,
+      queuedCount: result.queuedCount,
+      skippedCount: result.skippedCount
+    };
+  } catch (error) {
+    finishRecordStore.replaceAll(before?.finish || []);
+    materialRecordStore.replaceAll(before?.material || []);
+    throw error;
+  }
 }
