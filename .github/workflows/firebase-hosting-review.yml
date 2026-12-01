@@ -1,0 +1,47 @@
+name: Deploy Develop Review
+
+on:
+  workflow_run:
+    workflows:
+      - Develop - shared regression tests
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+concurrency:
+  group: develop-review-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy-review:
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'develop'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tested develop commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Deploy develop to Firebase Hosting review channel
+        shell: bash
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ODAKO_CHOUSA_SYSTEM_PWA }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT}" ]; then
+            echo "Firebase service account secret is missing"
+            exit 1
+          fi
+          credentials="${RUNNER_TEMP}/firebase-review-service-account.json"
+          trap 'rm -f "${credentials}"' EXIT
+          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > "${credentials}"
+          chmod 600 "${credentials}"
+          export GOOGLE_APPLICATION_CREDENTIALS="${credentials}"
+
+          npx --yes firebase-tools@15.34.0 hosting:channel:deploy review \
+            --project odako-chousa-system-pwa \
+            --expires 30d
