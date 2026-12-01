@@ -17,7 +17,6 @@ import {
   saveProjectSnapshot,
   saveProjectSnapshotWithStatus,
   getProjectSyncMeta,
-  updateProjectFields,
   updateProjectFieldsWithStatus
 } from './project-store.js';
 import {
@@ -532,7 +531,12 @@ async function openFirestoreProjectSession(target) {
         boardSettings: migratedBoard
       };
       target.project = project;
-      updateProjectFields(project.projectId, project);
+      const boardMetadataSave = updateProjectFieldsWithStatus(project.projectId, project);
+      if (!boardMetadataSave.persisted) {
+        throw new Error('看板設定の移行内容を端末へ保存できませんでした。');
+      }
+      project = boardMetadataSave.project || project;
+      target.project = project;
       try {
         const migrateResult = await persistProjectMetadataForProject(project, { patch: {
           surveyDate: migratedBoard.surveyDate,
