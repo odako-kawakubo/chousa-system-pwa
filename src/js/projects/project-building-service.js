@@ -4,7 +4,7 @@
  */
 import { getCurrentProject, getProject, updateProjectFields } from './project-store.js';
 import { normalizeProjectBuildings, normalizeBuildingId, nextBuildingId, makeBuildingDefinition } from './project-buildings.js';
-import { persistProjectMetadataForProject } from '../sync/project-record-persistence.js';
+import { syncQueuedProjectMetadataOnRecovery } from '../sync/project-record-persistence.js';
 import { putUnsent } from '../sync/unsent-queue.js';
 import { createDefaultFinishRecords } from '../default/default-finish-data.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
@@ -85,7 +85,7 @@ export async function addBuildingForCurrentProject(name = '') {
   commitBuildingDefinition(project, buildingId, definition);
 
   if (project.isSample) return { ok:true, buildingId, definition, localOnly:true };
-  const result = await persistProjectMetadataForProject(project, { patch });
+  const result = await syncQueuedProjectMetadataOnRecovery(project);
   // 未送信がある場合もローカル作成は成功している。
   return { ok:true, buildingId, definition, synced:Boolean(result?.ok),
     queued:!result?.ok, syncReason:result?.reason || '' };
@@ -112,6 +112,6 @@ export async function renameBuildingForCurrentProject(rawId, rawName) {
   // 通常案件はオフライン中も編集内容を保護する。
   queueBuildingMetadata(project, patch);
   updateProjectFields(project.projectId, { buildings });
-  const result = await persistProjectMetadataForProject(project, { patch });
-  return { ...result, buildingId, definition };
+  const result = await syncQueuedProjectMetadataOnRecovery(project);
+  return { ...result, queued: !result?.ok && ['manual-offline', 'network-offline', 'offline'].includes(result?.reason), buildingId, definition };
 }

@@ -13,7 +13,7 @@ registerHooks({
     if (specifier === '../sync/project-record-persistence.js'
       && context.parentURL?.endsWith('/projects/project-building-service.js')) {
       return {
-        url: 'data:text/javascript,export async function persistProjectMetadataForProject(project,options){return globalThis.__buildingTestPersist(project,options)}',
+        url: 'data:text/javascript,export async function syncQueuedProjectMetadataOnRecovery(project){return globalThis.__buildingTestPersist(project)}',
         shortCircuit: true
       };
     }
@@ -29,8 +29,9 @@ globalThis.localStorage = {
 };
 
 let persistCalls = [];
-globalThis.__buildingTestPersist = async (project, options) => {
-  persistCalls.push({ projectId: project.projectId, patch: options.patch });
+globalThis.__buildingTestPersist = async (project) => {
+  const pending = listUnsent({projectId:project.projectId}).find(item=>item.recordType==='project');
+  persistCalls.push({ projectId: project.projectId, patch: pending?.record });
   return { ok: false, queued: true, reason: 'manual-offline' };
 };
 

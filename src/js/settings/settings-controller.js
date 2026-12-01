@@ -16,7 +16,7 @@ import { formatSyncDiagnosticLog, clearSyncDiagnosticLog, subscribeSyncDiagnosti
 import { getOneDriveConnectionState, subscribeOneDriveConnection } from '../onedrive/onedrive-connection.js';
 import { listSystemDataBackups, saveSystemDataNow } from '../onedrive/system-data-backup.js';
 import { mountOutputSettingsSection, bindOutputSettingsSection } from './output-settings-section.js';
-import { persistProjectMetadataForProject } from '../sync/project-record-persistence.js';
+import { syncQueuedProjectMetadataOnRecovery } from '../sync/project-record-persistence.js';
 
 let root = null;
 let unsubscribe = null;
@@ -173,28 +173,17 @@ function changedProjectMetadataFields(previous = {}, next = {}) {
   return patch;
 }
 
-function mergeProjectMetadataPatch(previous = {}, next = {}) {
-  return {
-    ...previous,
-    ...next,
-    ...(previous.boardSettings || next.boardSettings
-      ? { boardSettings: { ...(previous.boardSettings || {}), ...(next.boardSettings || {}) } }
-      : {})
-  };
-}
-
 function scheduleProjectMetadataPersist(project, patch) {
   if (!project?.projectId || project.isSample || !Object.keys(patch || {}).length) return;
   const projectId = String(project.projectId);
   const previous = projectMetadataSaveTimers.get(projectId);
-  const combined = mergeProjectMetadataPatch(previous?.patch, patch);
   // 編集確定時点で未送信差分を保持し、送信待ちの間の遠隔更新から守る。
   try {
     putUnsent({
       projectId,
       environment: project.environment === 'test' ? 'test' : 'production',
       recordType: 'project', recordId: projectId, operation: 'set',
-      record: combined, meta: { partialProjectMetadata: true }
+      record: patch, meta: { partialProjectMetadata: true }
     });
   } catch (error) {
     // Keep the earlier durable reservation. Do not silently report this edit as queued.
@@ -206,8 +195,8 @@ function scheduleProjectMetadataPersist(project, patch) {
   if (previous?.timer) window.clearTimeout(previous.timer);
   const timer = window.setTimeout(() => {
     projectMetadataSaveTimers.delete(projectId);
-    void persistProjectMetadataForProject(project, { patch: combined }).then((result) => {
-      if (!result?.ok && !result?.queued && !result?.skipped) {
+    void syncQueuedProjectMetadataOnRecovery(project).then((result) => {
+      if (!result?.ok && !['manual-offline', 'network-offline', 'offline'].includes(result?.reason)) {
         window.alert('案件情報の同期用保存に失敗しました。端末の保存状態を確認してください。');
       }
     }).catch((error) => {
@@ -215,7 +204,7 @@ function scheduleProjectMetadataPersist(project, patch) {
       window.alert('案件情報の同期処理に失敗しました。');
     });
   }, 350);
-  projectMetadataSaveTimers.set(projectId, { timer, patch: combined });
+  projectMetadataSaveTimers.set(projectId, { timer });
 }
 
 function currentBoardSettingsPayload(values = {}) {

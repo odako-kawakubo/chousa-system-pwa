@@ -142,3 +142,24 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(state.queueReadError);
   console.log('Sync status remains readable on queue failure PASS');
 }
+
+ // Delayed settings sends must read the current queue, never register a stale patch.
+ {
+   const source = read('../src/js/settings/settings-controller.js');
+   const start = source.indexOf('function scheduleProjectMetadataPersist(');
+   const end = source.indexOf('function currentBoardSettingsPayload(',start);
+   assert.ok(start>=0 && end>start);
+   let queued = {}, callback, sent, puts=0;
+   const timers = new Map();
+   const schedule = new Function('projectMetadataSaveTimers','putUnsent','window','syncQueuedProjectMetadataOnRecovery','refreshSyncStatusFields',
+     source.slice(start,end)+';return scheduleProjectMetadataPersist;')(
+     timers, entry=>{puts++; queued={...queued,...entry.record}},
+     {setTimeout:fn=>{callback=fn;return 1},clearTimeout:()=>{},alert:()=>{}},
+     async ()=>{sent={...queued};return {ok:true}}, ()=>{});
+   schedule({projectId:'P'}, {projectName:'old'});
+   queued.projectName='new';
+   callback();
+   assert.equal(puts,1);
+   assert.equal(sent.projectName,'new');
+   console.log('Delayed settings send preserves newer queued edit PASS');
+ }

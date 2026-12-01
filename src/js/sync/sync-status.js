@@ -276,6 +276,7 @@ export function endFirestoreActivity(lastSyncedAt = 0) {
   activityTimer = setTimeout(() => {
     activityTimer = null;
     if (activityDepth === 0 && !isManualOffline()) {
+      if (state.error) return;
       const phase = !isNetworkOnline()
         ? 'idle'
         : (state.serverConnected ? 'ready' : (state.phase === 'reconnecting' ? 'reconnecting' : 'connecting'));

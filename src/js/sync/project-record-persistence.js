@@ -36,6 +36,7 @@ import { listUnsent, putUnsent, replaceUnsentIfMatching } from './unsent-queue.j
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-field-merge.js';
 import { restoreFinishRecordsFromSparse } from './finish-sparse-structure.js';
 import { getProject } from '../projects/project-store.js';
+import { canUseFirestoreForProject, isProjectManualOffline } from './sync-status.js';
 
 let writeChain = Promise.resolve();
 const knownFinishRecordsByProject = new Map();
@@ -297,6 +298,10 @@ async function syncQueuedProjectMetadata(project) {
     return { ok: true, skipped: true, sent: 0, remaining: 0, completed: true };
   }
   const projectId = String(project.projectId);
+  if (!canUseFirestoreForProject(projectId)) {
+    return { ok: false, sent: 0, completed: false,
+      reason: isProjectManualOffline(projectId) ? 'manual-offline' : 'network-offline' };
+  }
   const queued = listUnsent({ projectId }).find((item) => item.recordType === 'project');
   if (!queued) {
     return { ok: true, skipped: true, sent: 0, remaining: listUnsent({ projectId }).length, completed: true };
@@ -386,7 +391,7 @@ async function syncQueuedRecords(project) {
       return {
         ok: true,
         sent,
-        remaining: listUnsent({ projectId }).length,
+        remaining: result.totalRemaining ?? null,
         completed: true
       };
     }
@@ -394,7 +399,7 @@ async function syncQueuedRecords(project) {
       return {
         ok: false,
         sent,
-        remaining: listUnsent({ projectId }).length,
+        remaining: result.totalRemaining ?? null,
         completed: false,
         reason: 'retry-stalled'
       };
