@@ -51,6 +51,7 @@ function nextRelatedOperationId(projectId) {
   return `${String(projectId || '')}:${Date.now()}:${relatedOperationSequence}`;
 }
 const knownFinishRecordsByProject = new Map();
+const knownFinishBaselineProjects = new Set();
 const FINISH_SPARSE_CACHE_KEY = 'chousa-finish-sparse-cache-v0162h';
 
 /**
@@ -81,17 +82,24 @@ function enqueue(run) {
  */
 function loadSparseCache() {
   try {
-    const raw = JSON.parse(localStorage.getItem(FINISH_SPARSE_CACHE_KEY) || '{}');
-    Object.entries(raw || {}).forEach(([projectId, records]) => {
+    const stored = localStorage.getItem(FINISH_SPARSE_CACHE_KEY);
+    if (stored === null) return;
+    const raw = JSON.parse(stored);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid finish sparse cache');
+    Object.entries(raw).forEach(([projectId, records]) => {
+      if (!Array.isArray(records)) throw new Error('Invalid finish sparse cache records');
       const map = new Map();
-      (Array.isArray(records) ? records : []).forEach((record) => {
+      records.forEach((record) => {
         const finishId = String(record?.finishId || record?.id || '');
         if (finishId) map.set(finishId, { ...record, finishId });
       });
       knownFinishRecordsByProject.set(projectId, map);
+      knownFinishBaselineProjects.add(String(projectId));
     });
   } catch {
-    // 壊れたローカル補助キャッシュで案件を開けなくしない。
+    // 壊れた補助cacheはbaselineとして使わず、次回finish full取得へフォールバックする。
+    knownFinishRecordsByProject.clear();
+    knownFinishBaselineProjects.clear();
   }
 }
 
@@ -132,8 +140,14 @@ export function setKnownFinishRecords(projectId, records = []) {
     const finishId = String(record?.finishId || record?.id || '');
     if (finishId) map.set(finishId, { ...record, finishId });
   });
-  knownFinishRecordsByProject.set(String(projectId || ''), map);
+  const id = String(projectId || '');
+  knownFinishRecordsByProject.set(id, map);
+  knownFinishBaselineProjects.add(id);
   return persistSparseCache();
+}
+
+export function hasKnownFinishBaseline(projectId) {
+  return knownFinishBaselineProjects.has(String(projectId || ''));
 }
 
 /**
@@ -723,7 +737,12 @@ export async function readProjectRecordsForProject(project, {
   // 3Recordを一括でfull/delta判定しない。
   // finishは変更履歴カーソル、material/photoは各updatedAtカーソルだけを見て独立判定する。
   let canFinishDelta = false;
-  if (hasLocalBaseline && finishChangeCursor && isFinishChangeCursorFresh(finishChangeCursor)) {
+  if (
+    hasLocalBaseline
+    && hasKnownFinishBaseline(projectId)
+    && finishChangeCursor
+    && isFinishChangeCursorFresh(finishChangeCursor)
+  ) {
     canFinishDelta = await isFinishChangeCursorAvailable({ projectId, environment, cursor: finishChangeCursor });
   }
 
