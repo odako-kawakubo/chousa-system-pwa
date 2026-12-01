@@ -25,7 +25,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          payload='{"state":"pending","context":"firebase-review","description":"Review tests running"}'
+          payload='{"state":"pending","context":"firebase-review-test","description":"Review tests running"}'
           curl --fail-with-body --silent --show-error \
             -X POST \
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
@@ -80,7 +80,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          payload='{"state":"pending","context":"firebase-review","description":"Tests passed; deploying review"}'
+          payload='{"state":"success","context":"firebase-review-test","description":"Review regression tests passed"}'
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -d "${payload}"
+
+          payload='{"state":"pending","context":"firebase-review-deploy","description":"Deploying fixed review channel"}'
           curl --fail-with-body --silent --show-error \
             -X POST \
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
@@ -153,15 +162,17 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ needs.test.result }}" != "success" ]; then
+            context="firebase-review-test"
             description="Review regression tests failed"
           else
+            context="firebase-review-deploy"
             description="Firebase review deploy failed"
           fi
           payload="$(node -e 'console.log(JSON.stringify({
             state:"failure",
-            context:"firebase-review",
-            description:process.argv[1]
-          }))' "${description}")"
+            context:process.argv[1],
+            description:process.argv[2]
+          }))' "${context}" "${description}")"
           curl --fail-with-body --silent --show-error \
             -X POST \
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
