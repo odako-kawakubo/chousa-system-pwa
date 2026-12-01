@@ -740,10 +740,26 @@ export async function readProjectRecordsForProject(project, {
 
   const finishPromise = typeModes.finish === 'delta'
     ? readFinishChangeLog({ projectId, environment, cursor: finishChangeCursor })
-    : Promise.all([
-        readProjectRecordsOnce({ projectId, environment, sinceByType: null, recordTypes: ['finish'] }),
-        readLatestFinishChangeCursor({ projectId, environment })
-      ]);
+    : (async () => {
+        // full取得の開始前にchange cursorを固定し、全件取得中に発生した変更を
+        // 直後のchange log回収で必ず補完する。
+        let baselineCursor = await readLatestFinishChangeCursor({ projectId, environment });
+        if (!isFinishChangeCursorFresh(baselineCursor)) {
+          baselineCursor = await createFinishChangeLogCheckpoint({ projectId, environment });
+        }
+        const finishRaw = await readProjectRecordsOnce({
+          projectId,
+          environment,
+          sinceByType: null,
+          recordTypes: ['finish']
+        });
+        const catchup = await readFinishChangeLog({
+          projectId,
+          environment,
+          cursor: baselineCursor
+        });
+        return { finishRaw, baselineCursor, catchup };
+      })();
 
   const [finishResult, otherRaw] = await Promise.all([
     finishPromise,
@@ -820,16 +836,34 @@ export async function readProjectRecordsForProject(project, {
     finishChanges = finishResult.changes || [];
     nextFinishChangeCursor = finishResult.cursor || finishChangeCursor;
   } else {
-    const [finishRaw, latestCursorRead] = finishResult;
-    const latestFinishCursor = isFinishChangeCursorFresh(latestCursorRead)
-      ? latestCursorRead
-      : await createFinishChangeLogCheckpoint({ projectId, environment });
-    nextFinishChangeCursor = latestFinishCursor;
-    finishHistoryMode = 'rebuilt';
-    nextCursors.finish = newestRecordUpdatedAt(finishRaw.finishRecords || []);
+    const finishRaw = finishResult.finishRaw || { finishRecords: [] };
+    const finishCatchup = finishResult.catchup || { changes: [], cursor: finishResult.baselineCursor || null };
+    nextFinishChangeCursor = finishCatchup.cursor || finishResult.baselineCursor || null;
+    finishHistoryMode = finishCatchup.changes?.length ? 'rebuilt+catchup' : 'rebuilt';
+    nextCursors.finish = Math.max(
+      newestRecordUpdatedAt(finishRaw.finishRecords || []),
+      newestRecordUpdatedAt((finishCatchup.changes || []).map((change) => change.record).filter(Boolean))
+    );
 
-    const sparseFinishMap = new Map((finishRaw.finishRecords || []).map((record) => [String(record.finishId || record.id || ''), record]));
+    const sparseFinishMap = new Map(
+      (finishRaw.finishRecords || [])
+        .map((record) => [String(record.finishId || record.id || ''), record])
+    );
+
+    // full取得開始後に発生したset/deleteを現在形へ重ねてから既知cacheを確定する。
+    (finishCatchup.changes || []).forEach((change) => {
+      if (change?.operation === 'checkpoint' || change?.changeType === 'checkpoint') return;
+      const finishId = String(change?.id || change?.record?.finishId || '');
+      if (!finishId) return;
+      if (change?.operation === 'delete' || change?.changeType === 'removed') {
+        sparseFinishMap.delete(finishId);
+        return;
+      }
+      if (change?.record) sparseFinishMap.set(finishId, change.record);
+    });
     setKnownFinishRecords(projectId, sparseFinishMap.values());
+
+    // Firestore現在形の確定後に端末未送信を重ねる。未送信はローカル優先。
     unsent.filter((item) => item.recordType === 'finish').forEach((item) => {
       const finishId = String(item.recordId || '');
       if (!finishId) return;
