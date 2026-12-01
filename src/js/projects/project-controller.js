@@ -308,7 +308,9 @@ async function openFirestoreProjectSession(target) {
         target.project = project;
         const metadataSave = updateProjectFieldsWithStatus(project.projectId, project);
         if (!metadataSave.persisted) {
-          throw new Error('受信した案件情報を端末へ保存できませんでした。');
+          const error = new Error('受信した案件情報を端末へ保存できませんでした。');
+          error.name = 'ProjectMetadataStorageError';
+          throw error;
         }
         project = metadataSave.project || project;
         target.project = project;
@@ -323,6 +325,7 @@ async function openFirestoreProjectSession(target) {
         projectId: project?.projectId || '',
         message: error?.message || String(error)
       });
+      if (error?.name === 'ProjectMetadataStorageError') throw error;
     }
   }
 
