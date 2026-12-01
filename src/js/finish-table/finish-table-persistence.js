@@ -3,48 +3,16 @@
  */
 import { computeCellPosition, partIndexFromPosition } from '../records/finish-record.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
-import { roomIdFor } from '../records/room-id.js';
 import { INITIAL_ROW_COUNT } from './finish-table-constants.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { deleteFinishForProject, persistFinishForProject, hasKnownFinishRecord, queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
-import { getRequiredStructureRecordIds, defaultPartForRecord, defaultRoomFieldsForRecord } from '../sync/finish-sparse-structure.js';
+import { shouldKeepSparseFinishRecord } from '../sync/finish-sparse-structure.js';
 
 const PART_COUNT = 6;
 
 export function roomCarrierRecord(roomRecords = []) {
   const standardCarrierPosition = computeCellPosition(PART_COUNT, INITIAL_ROW_COUNT);
   return roomRecords.find((record) => Number(record.position) === standardCarrierPosition) || null;
-}
-
-function isFinishCellAtDefault(record) {
-  if (!record) return true;
-  if (String(record.materialId || '')) return false;
-  const materialName = String(record.materialName || '').trim();
-  const partIndex = partIndexFromPosition(record.position);
-  if (partIndex >= 5) {
-    const actualPart = String(record.part || '').trim();
-    return !materialName && !actualPart;
-  }
-  if (materialName) return false;
-  return String(record.part || '') === String(defaultPartForRecord(record) || '');
-}
-
-function hasRoomCommonDifference(record) {
-  if (!record) return false;
-  const defaults = defaultRoomFieldsForRecord(record);
-  return String(record.roomNo || '') !== String(defaults.roomNo || '')
-    || String(record.roomName || '') !== String(defaults.roomName || '')
-    || String(record.roomNote || '') !== String(defaults.roomNote || '');
-}
-
-function shouldKeepSparseFinishRecord(record, allRecords = finishRecordStore.getAll()) {
-  if (!record?.finishId) return false;
-  if (getRequiredStructureRecordIds(allRecords).has(record.finishId)) return true;
-  if (!isFinishCellAtDefault(record)) return true;
-  const carrier = roomCarrierRecord(allRecords.filter((item) => roomIdFor(item.areaCode, item.roomPosition, item.buildingId) === roomIdFor(record.areaCode, record.roomPosition, record.buildingId) && item.status === 'active'));
-  if (carrier?.finishId === record.finishId && hasRoomCommonDifference(record)) return true;
-  if (String(record.systemMemo || '').trim()) return true;
-  return false;
 }
 
 /**
