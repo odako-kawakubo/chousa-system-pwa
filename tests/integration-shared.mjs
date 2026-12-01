@@ -166,14 +166,16 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 
 {
   const source = read('../src/js/firestore/firestore-repository.js');
+  const helperStart = source.indexOf('function relatedOperationId(');
+  const helperEnd = source.indexOf('async function commitRecordEntries(',helperStart);
   const start = source.indexOf('function writeWithQueue(');
   const end = source.indexOf('function normalizeBoardSettings(',start);
-  assert.ok(start>=0 && end>start);
+  assert.ok(helperStart>=0 && helperEnd>helperStart && start>=0 && end>start);
   const entries = new Map(), sent = [];
   let release;
   let chain = new Promise(resolve=>{release=resolve;});
   const api = new Function('putUnsent','listUnsent','enqueueRepositoryWrite','commitRecordEntries','isManualOffline','isNetworkOnline','syncDiagnosticLog','markError','beginFirestoreActivity','endFirestoreActivity','retryPastUnsent','PASSIVE_RETRY_LIMIT',
-    source.slice(start,end).replace(/^export /gm,'')+';return {saveFinishRecord,saveMaterialRecord,savePhotoRecord,deleteFinishRecord};')(
+    (source.slice(helperStart,helperEnd)+source.slice(start,end)).replace(/^export /gm,'')+';return {saveFinishRecord,saveMaterialRecord,savePhotoRecord,deleteFinishRecord};')(
     entry=>{const saved=JSON.parse(JSON.stringify(entry));entries.set(entry.recordType+'|'+entry.recordId,saved);return saved;},
     ()=>[...entries.values()],
     run=>{const next=chain.then(run,run);chain=next.catch(()=>{});return next;},
