@@ -235,6 +235,33 @@ function appendRecordOperationToBatch(batch, entry) {
 /**
  * 複数Record更新をBULK_SYNC_BATCH_SIZE単位でcommitする。大量同期時にFirestore batch上限へ近づかないよう分割する。
  */
+function relatedOperationId(entry) {
+  return String(entry?.meta?.relatedOperationId || '');
+}
+
+function entriesForPendingRecord(allEntries, pending) {
+  const groupId = relatedOperationId(pending);
+  if (!groupId) return [pending];
+  return allEntries.filter((entry) => relatedOperationId(entry) === groupId);
+}
+
+function selectRetryEntries(allEntries, selectedEntries, size) {
+  if (!selectedEntries.length) return [];
+  const first = selectedEntries[0];
+  const groupId = relatedOperationId(first);
+  if (groupId) {
+    return allEntries.filter((entry) => relatedOperationId(entry) === groupId);
+  }
+
+  const out = [];
+  for (const entry of selectedEntries) {
+    if (out.length >= size) break;
+    if (relatedOperationId(entry)) break;
+    out.push(entry);
+  }
+  return out.length ? out : [first];
+}
+
 async function commitRecordEntries(entries = []) {
   if (!entries.length) return { ok: true, sent: 0, committedEntries: [] };
   const batch = writeBatch(db);
@@ -346,7 +373,7 @@ async function retryUnsentBatchNow({
   }
 
   const size = Math.max(1, Math.min(100, Number(batchSize) || BULK_SYNC_BATCH_SIZE));
-  const entries = selectedBefore.slice(0, size);
+  const entries = selectRetryEntries(allBefore, selectedBefore, size);
   beginFirestoreActivity();
   try {
     const result = await commitRecordEntries(entries);
@@ -514,8 +541,10 @@ function writeWithQueue({
 async function sendQueuedRecord(entry, source) {
   const { projectId, environment, recordType, recordId, operation } = entry;
   let pending;
+  let allPending;
   try {
-    pending = listUnsent({ projectId }).find(item =>
+    allPending = listUnsent({ projectId });
+    pending = allPending.find(item =>
       item.recordType === recordType && item.recordId === String(recordId)
       && (item.environment || 'production') === environment);
   } catch (error) {
@@ -529,8 +558,12 @@ async function sendQueuedRecord(entry, source) {
   }
   beginFirestoreActivity();
   try {
-    const committed = await commitRecordEntries([pending]);
-    syncDiagnosticLog('WRITE_OK', { projectId, recordType, recordId, operation, source });
+    const sendEntries = entriesForPendingRecord(allPending, pending);
+    const committed = await commitRecordEntries(sendEntries);
+    syncDiagnosticLog('WRITE_OK', {
+      projectId, recordType, recordId, operation, source,
+      relatedCount: sendEntries.length
+    });
     let retryResult = { ok: true, sent: 0 };
     if (!committed.queueCleanupError && recordType !== 'project') {
       try { retryResult = await retryPastUnsent(projectId, PASSIVE_RETRY_LIMIT); }
