@@ -39,6 +39,17 @@ import { getProject } from '../projects/project-store.js';
 import { canUseFirestoreForProject, isProjectManualOffline } from './sync-status.js';
 
 let writeChain = Promise.resolve();
+let relatedOperationSequence = 0;
+const RELATED_OPERATION_MAX_WRITES = 450;
+
+function relatedOperationWriteCost(entries = []) {
+  return entries.reduce((total, entry) => total + (entry?.recordType === 'finish' ? 2 : 1), 0);
+}
+
+function nextRelatedOperationId(projectId) {
+  relatedOperationSequence += 1;
+  return `${String(projectId || '')}:${Date.now()}:${relatedOperationSequence}`;
+}
 const knownFinishRecordsByProject = new Map();
 const FINISH_SPARSE_CACHE_KEY = 'chousa-finish-sparse-cache-v0162h';
 
@@ -276,16 +287,30 @@ export function persistPhotoForProject(project, record, source = 'photo-unspecif
 export function queueRelatedRecordsForProject(project, entries, source = 'related-records') {
   if (!shouldSyncProject(project)) return {queuedCount:0,skippedCount:entries.length};
   if (!entries.length) return {queuedCount:0,skippedCount:0};
+
+  const writeCost = relatedOperationWriteCost(entries);
+  if (writeCost > RELATED_OPERATION_MAX_WRITES) {
+    throw new Error(`関連データの一括保存件数が上限を超えています。(${writeCost}/${RELATED_OPERATION_MAX_WRITES})`);
+  }
+
+  const relatedOperationId = nextRelatedOperationId(project.projectId);
   const saved = putUnsentBatch(entries.map(entry => ({
-    ...entry, projectId:project.projectId, environment:projectEnvironment(project),
-    operation:entry.operation || 'set'
+    ...entry,
+    projectId:project.projectId,
+    environment:projectEnvironment(project),
+    operation:entry.operation || 'set',
+    meta: {
+      ...(entry.meta || {}),
+      relatedOperationId,
+      relatedOperationSource: source
+    }
   })));
   void syncQueuedRecordsOnRecovery(project).then(result => {
     if (!result?.ok && !['manual-offline','network-offline'].includes(result?.reason)) {
       console.warn('Related record synchronization incomplete', source, result);
     }
   }).catch(error => console.warn('Related record synchronization failed', source, error));
-  return {queuedCount:saved.length,skippedCount:0};
+  return {queuedCount:saved.length,skippedCount:0,relatedOperationId};
 }
 
 export const PROJECT_BULK_SYNC_BATCH_SIZE = BULK_SYNC_BATCH_SIZE;
