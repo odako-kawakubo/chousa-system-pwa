@@ -942,8 +942,12 @@ export function subscribeRealtimeProjectRecordsForProject(project, { afterByType
       changes.forEach((change) => {
         applyKnownFinishChange(projectId, change);
       });
-      onChanges?.(changes);
-      if (cursor) onFinishCursor?.(cursor);
+      const applyResult = onChanges?.(changes, {
+        recordType: 'finish',
+        finishCursor: cursor || null
+      });
+      // 受信内容が端末へ永続化できなかった場合はcursorを進めない。
+      if (cursor && applyResult?.durable !== false) onFinishCursor?.(cursor);
     },
     onState,
     onError
@@ -953,7 +957,7 @@ export function subscribeRealtimeProjectRecordsForProject(project, { afterByType
   const stopOther = subscribeProjectRecordChanges({
     projectId, environment, afterByType,
     recordTypes: ['material', 'photo'],
-    onChanges,
+    onChanges: (changes) => onChanges?.(changes, { recordType: 'other', finishCursor: null }),
     onState,
     onError
   });
