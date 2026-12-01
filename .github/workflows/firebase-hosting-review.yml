@@ -110,10 +110,12 @@ jobs:
           code=$?
           cat integration-shared.log
           if [ "${code}" -ne 0 ]; then
-            message="$(grep -E 'AssertionError|Error:' integration-shared.log | tail -n 1 | sed -E 's/^[[:space:]]+//' | cut -c1-70)"
-            [ -n "${message}" ] || message="unknown integration failure"
-            safe="$(printf '%s' "${message}" | tr -cd '[:alnum:] ._:-' | tr ' ' '-' | cut -c1-70)"
-            context="integration-fail-${safe}"
+            line="$(grep -Eo 'integration-shared\.mjs:[0-9]+:[0-9]+' integration-shared.log | tail -n 1 || true)"
+            if [ -n "${line}" ]; then
+              context="integration-fail-${line}"
+            else
+              context="integration-fail-unknown-line"
+            fi
             payload="$(node -e 'console.log(JSON.stringify({state:"failure",context:process.argv[1],description:"integration-shared failed"}))' "${context}")"
             curl --fail-with-body --silent --show-error -X POST \
               -H "Authorization: Bearer ${GITHUB_TOKEN}" \
