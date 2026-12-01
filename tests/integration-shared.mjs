@@ -511,3 +511,68 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(!source.includes('ordered.forEach((record) => {\n      queueMetadata('));
   console.log('Completed photo edit queues all affected metadata as one group PASS');
 }
+
+
+// Related operation metadata must survive newer edits and retry selection must not split a group.
+{
+  const queueSource=read('../src/js/sync/unsent-queue.js').replace(/^export /gm,'');
+  let raw=null;
+  const q=new Function('localStorage',queueSource+';return {putUnsent,putUnsentBatch,listUnsent};')({
+    getItem:()=>raw,
+    setItem:(_key,value)=>{raw=value;}
+  });
+  q.putUnsentBatch([
+    {projectId:'P',recordType:'material',recordId:'M',record:{materialId:'M'},meta:{relatedOperationId:'G1'}},
+    {projectId:'P',recordType:'finish',recordId:'F',record:{finishId:'F'},meta:{relatedOperationId:'G1'}}
+  ]);
+  q.putUnsent({projectId:'P',recordType:'finish',recordId:'F',record:{finishId:'F',value:'new'}});
+  const after=q.listUnsent({projectId:'P'});
+  assert.equal(after.find(x=>x.recordId==='F').meta.relatedOperationId,'G1');
+
+  const repo=read('../src/js/firestore/firestore-repository.js');
+  const helperStart=repo.indexOf('function relatedOperationId(');
+  const helperEnd=repo.indexOf('async function commitRecordEntries(',helperStart);
+  assert.ok(helperStart>=0 && helperEnd>helperStart);
+  const select=new Function(
+    repo.slice(helperStart,helperEnd)+';return {entriesForPendingRecord,selectRetryEntries};'
+  )();
+  const items=[
+    {recordId:'A',meta:{}},
+    {recordId:'B',meta:{relatedOperationId:'G2'}},
+    {recordId:'C',meta:{relatedOperationId:'G2'}},
+    {recordId:'D',meta:{}}
+  ];
+  assert.deepEqual(select.selectRetryEntries(items,items,50).map(x=>x.recordId),['A']);
+  assert.deepEqual(select.selectRetryEntries(items,items.slice(1),1).map(x=>x.recordId),['B','C']);
+  assert.deepEqual(select.entriesForPendingRecord(items,items[1]).map(x=>x.recordId),['B','C']);
+  console.log('Related operation grouping survives newer edits and retry boundaries PASS');
+}
+
+// queueRelatedRecordsForProject must stamp one operation id across the whole group.
+{
+  const source=read('../src/js/sync/project-record-persistence.js');
+  const start=source.indexOf('export function queueRelatedRecordsForProject(');
+  const end=source.indexOf('export const PROJECT_BULK_SYNC_BATCH_SIZE',start);
+  let saved=[];
+  let seq=0;
+  const fn=new Function(
+    'shouldSyncProject','projectEnvironment','relatedOperationWriteCost','RELATED_OPERATION_MAX_WRITES','nextRelatedOperationId','putUnsentBatch','syncQueuedRecordsOnRecovery',
+    source.slice(start,end).replace(/^export /gm,'')+';return queueRelatedRecordsForProject;'
+  )(
+    p=>!!p.projectId&&!p.isSample,
+    ()=> 'production',
+    entries=>entries.reduce((n,e)=>n+(e.recordType==='finish'?2:1),0),
+    450,
+    ()=> 'GROUP-'+(++seq),
+    entries=>{saved=entries;return entries;},
+    ()=>Promise.resolve({ok:true})
+  );
+  const result=fn({projectId:'P'},[
+    {recordType:'material',recordId:'M',record:{materialId:'M'}},
+    {recordType:'finish',recordId:'F',record:{finishId:'F'}}
+  ],'test-group');
+  assert.equal(result.relatedOperationId,'GROUP-1');
+  assert.equal(new Set(saved.map(x=>x.meta.relatedOperationId)).size,1);
+  assert.ok(saved.every(x=>x.meta.relatedOperationSource==='test-group'));
+  console.log('Related queue stamps one durable operation id across all entries PASS');
+}
