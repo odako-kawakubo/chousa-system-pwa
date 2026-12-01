@@ -240,3 +240,18 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(api.saveCurrentProjectSessionWithStatus().skipped,true);
   console.log('Session close retains current data on snapshot failure PASS');
 }
+
+{
+  const source=read('../src/js/home/home-return-control.js').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
+  let persisted=false, navigations=0, click;
+  const button={dataset:{},setAttribute(){},addEventListener(_name,handler){click=handler;}};
+  const document={querySelector:()=>({querySelector:()=>null,prepend(){}}),createElement:()=>button};
+  new Function('document','closeProjectSession','openHomePage',source+';ensureHomeReturnControl();')(
+    document,()=>persisted,()=>navigations++);
+  click();
+  assert.equal(navigations,0);
+  persisted=true;
+  click();
+  assert.equal(navigations,1);
+  console.log('Home navigation requires successful session close PASS');
+}
