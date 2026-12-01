@@ -25,6 +25,7 @@ import { PHOTO_TYPES, SHOOTING_TYPES } from '../records/photo-record.js';
 import { getCurrentProject, saveProjectSnapshotWithStatus } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
+import { sparseFinishEntry } from '../finish-table/finish-table-persistence.js';
 
 /**
  * 業務操作のupdatedAt等に使う現在時刻をISO文字列で返す。
@@ -137,23 +138,41 @@ function saveOperationLocalSnapshot(source, before) {
 /** 完成した操作の全差分を一括で未送信キューに確定する。 */
 async function persistOperationSnapshotDiff(before, source) {
   const project = getCurrentProject();
-  const finishChanges = changedRecords(before.finishRecords, finishRecordStore.exportSnapshot(), 'finishId');
+  const afterFinish = finishRecordStore.exportSnapshot();
+  const beforeFinish = recordMap(before.finishRecords, 'finishId');
+  const finishChanges = changedRecords(before.finishRecords, afterFinish, 'finishId');
   const materialChanges = changedRecords(before.materialRecords, materialRecordStore.exportSnapshot(), 'materialId');
   const photoChanges = changedRecords(before.photoRecords, photoRecordStore.exportSnapshot(), 'photoId');
+  const finishEntries = finishChanges
+    .map((record) => sparseFinishEntry(
+      project,
+      record,
+      afterFinish,
+      beforeFinish.get(String(record.finishId || '')) || null,
+      before.finishRecords
+    ))
+    .filter(Boolean);
   const entries = [
-    ...materialChanges.map(record => ({recordType:'material',recordId:record.materialId,record})),
-    ...finishChanges.map(record => ({recordType:'finish',recordId:record.finishId,record})),
-    ...photoChanges.map(record => ({recordType:'photo',recordId:record.photoId,record}))
+    ...materialChanges.map(record => ({recordType:'material',recordId:record.materialId,operation:'set',record})),
+    ...finishEntries,
+    ...photoChanges.map(record => ({recordType:'photo',recordId:record.photoId,operation:'set',record}))
   ];
-  const result = queueRelatedRecordsForProject(project, entries, source);
-  return {
-    finishCount: finishChanges.length,
-    materialCount: materialChanges.length,
-    photoCount: photoChanges.length,
-    queuedCount: result.queuedCount,
-    savedCount: 0,
-    skippedCount: result.skippedCount
-  };
+
+  try {
+    const result = queueRelatedRecordsForProject(project, entries, source);
+    return {
+      finishCount: finishChanges.length,
+      finishQueuedCount: finishEntries.length,
+      materialCount: materialChanges.length,
+      photoCount: photoChanges.length,
+      queuedCount: result.queuedCount,
+      savedCount: 0,
+      skippedCount: result.skippedCount
+    };
+  } catch (error) {
+    rollbackOperationSnapshot(before, source);
+    throw new Error('関連データを未送信キューへ保存できませんでした。操作前の状態へ戻しました。空き容量を確認してから再度お試しください。', { cause: error });
+  }
 }
 
 /**
