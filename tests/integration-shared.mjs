@@ -285,3 +285,47 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(queued.every(x=>x.projectId==='P'));
   console.log('Photo delete and representative actions do not await network PASS');
 }
+
+// The adapter must invoke the local queue phase before waiting for older writes.
+{
+  const source=read('../src/js/sync/project-record-persistence.js');
+  const start=source.indexOf('export function persistProjectMetadataForProject(');
+  const end=source.indexOf('export function readProjectMetadataForProject(',start);
+  let release, registered=[];
+  const blocked=new Promise(resolve=>{release=resolve;});
+  const persist=new Function('shouldSyncProject','saveProjectMetadata','enqueue',
+    source.slice(start,end).replace(/^export /gm,'')+';return persistProjectMetadataForProject;')(
+    p=>!!p?.projectId&&!p.isSample,(project,options)=>{registered.push({project,options});return Promise.resolve({ok:true});},
+    run=>blocked.then(run));
+  const request=persist({projectId:'P'},{initializeChangeLog:true});
+  assert.equal(registered.length,1);
+  assert.equal(registered[0].options.initializeChangeLog,true);
+  release();
+  assert.equal((await request).ok,true);
+  console.log('Project metadata registers before prior network writes complete PASS');
+}
+// Reload fresh module instances using only persisted storage, without pagehide.
+{
+  const queueSource=read('../src/js/sync/unsent-queue.js').replace(/^export /gm,'');
+  const projectSource=read('../src/js/projects/project-store.js').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
+  const disk=new Map();
+  const storage={getItem:key=>disk.get(key)??null,setItem:(key,value)=>disk.set(key,value)};
+  const loadQueue=()=>new Function('localStorage',queueSource+';return {putUnsent,listUnsent,acknowledgeUnsentEntries};')(storage);
+  const loadProjects=()=>new Function('sampleProject','formatSampleProjectName','syncDiagnosticLog','localStorage',
+    projectSource+';return {saveProjectSnapshotWithStatus,getProject};')({projectId:'sample',isSample:true},()=>'',()=>{},storage);
+  const project={projectId:'P'};
+  const p=loadProjects();
+  assert.equal(p.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M',sampleCount:0}]}).persisted,true);
+  const q=loadQueue();
+  const old=q.putUnsent({projectId:'P',recordType:'material',recordId:'M',record:{materialId:'M',sampleCount:1}});
+  q.putUnsent({projectId:'P',recordType:'material',recordId:'M',record:{materialId:'M',sampleCount:3}});
+  q.putUnsent({projectId:'P',recordType:'finish',recordId:'F',operation:'delete'});
+  q.putUnsent({projectId:'P',recordType:'photo',recordId:'X',record:{photoId:'X'}});
+  const restarted=loadQueue();
+  assert.equal(loadProjects().getProject('P').materialRecords[0].sampleCount,0);
+  assert.equal(restarted.listUnsent({projectId:'P'}).length,3);
+  assert.equal(restarted.listUnsent().find(x=>x.recordType==='material').record.sampleCount,3);
+  assert.equal(restarted.listUnsent().find(x=>x.recordType==='finish').operation,'delete');
+  assert.equal(restarted.acknowledgeUnsentEntries([old]),0);
+  console.log('Fresh module restart retains latest unsent records without pagehide PASS');
+}

@@ -428,7 +428,8 @@ export async function syncQueuedRecordsOnRecovery(project) {
  */
 export function persistProjectMetadataForProject(project, options = {}) {
   if (!shouldSyncProject(project)) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(() => saveProjectMetadata(project, options));
+  const request = saveProjectMetadata(project, options);
+  return enqueue(() => request);
 }
 
 /** 案件Documentの現在形を取得する同期adapter。 */
