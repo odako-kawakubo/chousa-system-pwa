@@ -216,3 +216,27 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(JSON.parse(raw)[0].materialRecords[0].materialId,'M');
   console.log('Snapshot durability contract and recovery PASS');
 }
+
+{
+  const source=read('../src/js/projects/project-session.js');
+  const start=source.indexOf('export function saveCurrentProjectSessionWithStatus(');
+  const end=source.indexOf('function refreshDerivedFinishInputIds(',start);
+  const close=source.indexOf('export function closeProjectSession(');
+  assert.ok(start>=0 && end>start && close>end);
+  let persisted=false, current={projectId:'P'}, resets=0, alerts=0;
+  const records={exportSnapshot:()=>[]};
+  const api=new Function('getCurrentProject','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
+    (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {saveCurrentProjectSessionWithStatus,closeProjectSession};')(
+    ()=>current,options=>({snapshot:options,persisted}),records,records,records,
+    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
+  assert.equal(api.closeProjectSession(),false);
+  assert.equal(current.projectId,'P');
+  assert.equal(resets,0);
+  assert.equal(alerts,1);
+  persisted=true;
+  assert.equal(api.closeProjectSession(),true);
+  assert.equal(current,null);
+  assert.equal(resets,3);
+  assert.equal(api.saveCurrentProjectSessionWithStatus().skipped,true);
+  console.log('Session close retains current data on snapshot failure PASS');
+}

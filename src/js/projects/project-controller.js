@@ -7,6 +7,7 @@
 import {
   openProjectSession,
   saveCurrentProjectSession,
+  saveCurrentProjectSessionWithStatus,
   refreshProjectViewsForChanges
 } from './project-session.js';
 import {
@@ -679,7 +680,10 @@ export async function openProjectById(projectId) {
   const current = getCurrentProject();
   if (!targetId || targetId === current?.projectId) return;
 
-  saveCurrentProjectSession();
+  if (!saveCurrentProjectSessionWithStatus().persisted) {
+    window.alert('現在の案件データを端末へ保存できませんでした。案件を切り替えずに保持します。');
+    return;
+  }
   stopProjectRecordStream();
   const target = getProject(targetId);
   if (!target) return;
@@ -707,7 +711,10 @@ async function recoverCurrentProjectAfterNetworkReturn() {
   const current = getCurrentProject();
   if (!current?.projectId || current.isSample) return;
 
-  saveCurrentProjectSession();
+  if (!saveCurrentProjectSessionWithStatus().persisted) {
+    markError(new Error('通信復帰前の案件データの端末保存に失敗しました。'));
+    return;
+  }
   const target = getProject(current.projectId);
   if (!target) return;
 
@@ -734,7 +741,9 @@ export async function setProjectManualOfflineMode(enabled) {
     return;
   }
 
-  saveCurrentProjectSession();
+  if (!saveCurrentProjectSessionWithStatus().persisted) {
+    throw new Error('案件データの端末保存に失敗しました。');
+  }
   setManualOffline(false);
   if (!current?.projectId || current.isSample) {
     markLocalOnly();
@@ -751,7 +760,7 @@ export async function setProjectManualOfflineMode(enabled) {
  * アプリ起動時に現在案件の初期session状態を確定する。前回案件の復元や初期表示の基準を作る。
  */
 export function captureInitialProjectSession() {
-  saveCurrentProjectSession();
+  return saveCurrentProjectSessionWithStatus();
 }
 
 /**
