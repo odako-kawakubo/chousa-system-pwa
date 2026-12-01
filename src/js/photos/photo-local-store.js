@@ -429,10 +429,16 @@ export async function recordPhotoBlobUploadError(photoId, variant, error) {
   } : null);
 }
 
-export async function saveCameraPhotoRecord(record) {
+export async function saveCameraPhotoRecords(records = []) {
+  const items = (Array.isArray(records) ? records : []).filter((record) => record?.photoId);
+  if (!items.length) return;
   await withStore(RECORD_STORE, 'readwrite', (store) => {
-    store.put({ ...record });
+    items.forEach((record) => store.put({ ...record }));
   });
+}
+
+export async function saveCameraPhotoRecord(record) {
+  await saveCameraPhotoRecords([record]);
 }
 
 /**
