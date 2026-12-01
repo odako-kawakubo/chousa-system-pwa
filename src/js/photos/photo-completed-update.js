@@ -8,7 +8,7 @@ import { getCurrentProject } from '../projects/project-store.js';
 import { resolveEditorOriginalPhoto } from './photo-original-source.js';
 import { composeCompletedPhotoBlob } from './photo-completed-composer.js';
 import { saveEditedPhotoLocally, notifyEditedPhotoSaved } from './photo-local-store.js';
-import { persistPhotoForProject } from '../sync/project-record-persistence.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { setLocalPhotoPreview } from './photo-preview-manager.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 
@@ -35,10 +35,17 @@ export async function prepareCompletedPhotoUpdate(photo, boardData) {
   return { photo, completedBlob, projectId: preparedProjectId };
 }
 
-function queueMetadata(project, record, source) {
-  void persistPhotoForProject(project, record, source).catch((error) => {
-    console.warn('写真編集のメタデータ同期は未完了です', record.photoId, error);
-  });
+function queueMetadataGroup(project, records, source) {
+  return queueRelatedRecordsForProject(
+    project,
+    records.map((record) => ({
+      recordType: 'photo',
+      recordId: record.photoId,
+      operation: 'set',
+      record
+    })),
+    source
+  );
 }
 
 /**
@@ -102,10 +109,8 @@ export function persistCompletedPhotoUpdate(prepared, nextFields, source, option
     });
     const updated = photoRecordStore.get(photoId);
     setLocalPhotoPreview(photoId, prepared.completedBlob);
-    ordered.forEach((record) => {
-      queueMetadata(project, photoRecordStore.get(record.photoId) || record,
-        record.photoId === photoId ? source : `${source}-representative`);
-    });
+    const persistedRecords = ordered.map((record) => photoRecordStore.get(record.photoId) || record);
+    queueMetadataGroup(project, persistedRecords, source);
     notifyEditedPhotoSaved();
     return updated;
   });
