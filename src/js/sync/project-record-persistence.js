@@ -34,7 +34,7 @@ import { createFinishRecord } from '../records/finish-record.js';
 import { createPhotoRecord } from '../records/photo-record.js';
 import { listUnsent, putUnsent, putUnsentBatch, replaceUnsentIfMatching, getUnsentQueueRevision } from './unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-field-merge.js';
-import { restoreFinishRecordsFromSparse } from './finish-sparse-structure.js';
+import { restoreFinishRecordsFromSparse, sparseFinishRecordsFromFull } from './finish-sparse-structure.js';
 import { getProject } from '../projects/project-store.js';
 import { canUseFirestoreForProject, isProjectManualOffline } from './sync-status.js';
 
@@ -635,6 +635,112 @@ function hydratePhotoRecords(rawRecords = []) {
       updatedAt: raw.updatedAt || '',
       fieldEditedAt: raw.fieldEditedAt || {}
     }));
+}
+
+/**
+ * 再起動・圏外起動時の正式なローカル復元。
+ * 永続Snapshotを基準に、より新しい未送信キューを全Record種別へ重ねる。
+ */
+export function restoreLocalProjectSnapshotWithUnsent(target) {
+  const projectId = String(target?.project?.projectId || '');
+  if (!projectId) return target;
+
+  const queued = listUnsent({ projectId });
+  const projectEntry = queued.find((item) =>
+    item.recordType === 'project' && item.operation === 'set' && item.record
+  );
+  const projectPatch = projectEntry?.record || {};
+  const project = {
+    ...(target.project || {}),
+    ...projectPatch,
+    ...(projectPatch.boardSettings ? {
+      boardSettings: {
+        ...(target.project?.boardSettings || {}),
+        ...(projectPatch.boardSettings || {})
+      }
+    } : {}),
+    buildings: {
+      ...(target.project?.buildings || {}),
+      ...(projectPatch.buildings || {})
+    },
+    projectId,
+    environment: target.project?.environment || projectPatch.environment || 'production'
+  };
+
+  const materialMap = new Map(
+    hydrateMaterialRecords(target.materialRecords || [])
+      .map((record) => [String(record.materialId || ''), record])
+  );
+  queued.filter((item) => item.recordType === 'material').forEach((item) => {
+    const id = String(item.recordId || '');
+    if (!id) return;
+    if (item.operation === 'delete') {
+      materialMap.delete(id);
+      return;
+    }
+    if (!item.record) return;
+    const current = materialMap.get(id);
+    const merged = current
+      ? mergeRecordByFieldEditedAt('material', current, item.record, { prefer: 'incoming' }).record
+      : item.record;
+    materialMap.set(id, merged);
+  });
+  const materialRecords = hydrateMaterialRecords([...materialMap.values()]);
+  const materialById = new Map(materialRecords.map((record) => [String(record.materialId || ''), record]));
+
+  const photoMap = new Map(
+    hydratePhotoRecords(target.photoRecords || [])
+      .map((record) => [String(record.photoId || ''), record])
+  );
+  queued.filter((item) => item.recordType === 'photo').forEach((item) => {
+    const id = String(item.recordId || '');
+    if (!id) return;
+    if (item.operation === 'delete') {
+      photoMap.delete(id);
+      return;
+    }
+    if (!item.record) return;
+    const current = photoMap.get(id);
+    const merged = current
+      ? mergeRecordByFieldEditedAt('photo', current, item.record, { prefer: 'incoming' }).record
+      : item.record;
+    photoMap.set(id, merged);
+  });
+  const photoRecords = hydratePhotoRecords([...photoMap.values()]);
+
+  const sparseFinishMap = new Map(
+    sparseFinishRecordsFromFull(target.finishRecords || [])
+      .map((record) => [String(record.finishId || ''), record])
+  );
+  queued.filter((item) => item.recordType === 'finish').forEach((item) => {
+    const id = String(item.recordId || '');
+    if (!id) return;
+    if (item.operation === 'delete') {
+      sparseFinishMap.delete(id);
+      return;
+    }
+    if (!item.record) return;
+    const current = sparseFinishMap.get(id);
+    const merged = current
+      ? mergeRecordByFieldEditedAt('finish', current, item.record, { prefer: 'incoming' }).record
+      : item.record;
+    sparseFinishMap.set(id, merged);
+  });
+  const finishRecords = hydrateFinishRecords(
+    restoreFinishRecordsFromSparse(
+      [...sparseFinishMap.values()],
+      Object.keys(project.buildings || {})
+    ),
+    materialById
+  );
+
+  return {
+    ...target,
+    project,
+    finishRecords,
+    materialRecords,
+    photoRecords
+  };
 }
 
 /** Firestore Timestamp / Date / ISO文字列を比較用ミリ秒へ揃える。 */
