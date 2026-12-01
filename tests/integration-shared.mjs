@@ -588,3 +588,40 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(saved.every(x=>x.meta.relatedOperationSource==='test-group'));
   console.log('Related queue stamps one durable operation id across all entries PASS');
 }
+
+
+// Sampling location changes must persist material + all affected photo records together.
+{
+  const source=read('../src/js/photos/sampling-location-change.js');
+  assert.ok(source.includes('async function commitReflectedChange('));
+  assert.ok(source.includes('async function commitRetakeChange('));
+  assert.ok(source.includes('savePhotoOperationLocally({'));
+  assert.ok(source.includes('queueRelatedRecordsForProject('));
+  assert.ok(source.includes("recordType:'material'"));
+  assert.ok(source.includes('...photoEntries(changedPhotos)'));
+  assert.ok(source.includes('restoreSamplingLocalState({'));
+  assert.ok(!source.includes('persistPhotoForProject'));
+  console.log('Sampling location related records use one local and remote commit path PASS');
+}
+
+// Room number/name changes must queue the carrier and all derived material changes together.
+{
+  const source=read('../src/js/finish-table/finish-table-room-actions.js');
+  assert.ok(source.includes("refreshMaterialUsageDerivedFields('room-common-edit', { persist: false })"));
+  assert.ok(source.includes('sparseFinishEntry(project, carrier'));
+  assert.ok(source.includes('materialRecordStore.exportSnapshot()'));
+  assert.ok(source.includes("queueRelatedRecordsForProject("));
+  assert.ok(source.includes('finishRecordStore.replaceAll(beforeAllRecords)'));
+  assert.ok(source.includes('materialRecordStore.replaceAll(beforeMaterialRecords)'));
+  console.log('Room field change queues finish carrier and derived materials together PASS');
+}
+
+// Completed-photo queue failure must restore previous Store records and local blobs.
+{
+  const source=read('../src/js/photos/photo-completed-update.js');
+  assert.ok(source.includes("const previousCompletedBlob = await getPhotoBlob(photoId, 'completed')"));
+  assert.ok(source.includes('photoRecordStore.replaceAll(beforeRecords)'));
+  assert.ok(source.includes('await savePhotoOperationLocally({'));
+  assert.ok(source.includes('setLocalPhotoPreview(photoId, previousCompletedBlob)'));
+  console.log('Completed photo queue failure restores previous local state PASS');
+}
