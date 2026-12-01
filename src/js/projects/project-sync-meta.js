@@ -5,7 +5,8 @@
 import {
   getCurrentProject,
   getProjectSyncMeta,
-  updateProjectSyncMeta
+  updateProjectSyncMeta,
+  updateProjectSyncMetaWithStatus
 } from './project-store.js';
 import {
   latestCursorValue,
@@ -47,11 +48,12 @@ export function normalizeProjectFinishChangeCursor(value = null) {
 
 export function updateProjectFinishChangeCursor(projectId, cursor) {
   const normalized = normalizeProjectFinishChangeCursor(cursor);
-  if (!projectId || !normalized) return;
-  updateProjectSyncMeta(projectId, {
+  if (!projectId || !normalized) return { persisted:false, cursor:null };
+  const result = updateProjectSyncMetaWithStatus(projectId, {
     finishChangeCursor: normalized,
     hasSyncedOnce: true
   });
+  return { persisted:result.persisted, cursor:result.persisted ? normalized : null };
 }
 
 export async function recordProjectSyncDeviceContact(project, finishChangeCursor) {
@@ -118,7 +120,7 @@ export function updateProjectRecordCursors(
   cursors = {},
   { completed = false, source = 'unspecified' } = {}
 ) {
-  if (!projectId) return;
+  if (!projectId) return { persisted:false, cursors:getProjectRecordCursors(projectId), lastSyncedAt:0 };
 
   const current = getProjectRecordCursors(projectId);
   const next = {
@@ -136,21 +138,27 @@ export function updateProjectRecordCursors(
 
   const lastSyncedAt = latestCursorValue(next);
 
-  updateProjectSyncMeta(projectId, {
+  const result = updateProjectSyncMetaWithStatus(projectId, {
     recordCursors: next,
     lastSyncedAt,
     hasSyncedOnce: true,
     ...(completed ? { lastSyncCompletedAt: Date.now() } : {})
   });
 
-  syncDiagnosticLog('SYNC_CURSOR_AFTER', {
+  syncDiagnosticLog(result.persisted ? 'SYNC_CURSOR_AFTER' : 'SYNC_CURSOR_PERSIST_FAILED', {
     projectId,
     source,
     next,
     lastSyncedAt
   });
 
-  if (getCurrentProject()?.projectId === projectId) {
+  if (result.persisted && getCurrentProject()?.projectId === projectId) {
     setLastSyncedAt(lastSyncedAt);
   }
+
+  return {
+    persisted: result.persisted,
+    cursors: result.persisted ? next : current,
+    lastSyncedAt: result.persisted ? lastSyncedAt : latestCursorValue(current)
+  };
 }
