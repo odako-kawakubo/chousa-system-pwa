@@ -45,7 +45,7 @@ export function applyProjectRecordChanges(project, changes = []) {
       changeCount: changes.length,
       reason: 'wrongProject'
     });
-    return { applied: 0, skipped: changes.length, persisted: false };
+    return { applied: 0, skipped: changes.length, persisted: false, durable: false };
   }
 
   const unsentByKey = new Map(
@@ -386,7 +386,7 @@ export function applyProjectRecordChanges(project, changes = []) {
   });
 
   if (!changed) {
-    return { applied, skipped, persisted: false };
+    return { applied, skipped, persisted: false, durable: true };
   }
 
   const saved = saveProjectSnapshotWithStatus({
@@ -403,6 +403,7 @@ export function applyProjectRecordChanges(project, changes = []) {
     applied,
     skipped,
     persisted: saved.persisted,
+    durable: saved.persisted,
     impact: serializeProjectViewImpact(viewImpact)
   };
 }
