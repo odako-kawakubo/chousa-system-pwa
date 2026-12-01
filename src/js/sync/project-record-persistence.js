@@ -109,8 +109,9 @@ function loadSparseCache() {
 function persistSparseCache() {
   try {
     const payload = {};
-    knownFinishRecordsByProject.forEach((map, projectId) => {
-      payload[projectId] = [...map.values()];
+    knownFinishBaselineProjects.forEach((projectId) => {
+      const map = knownFinishRecordsByProject.get(projectId);
+      payload[projectId] = map ? [...map.values()] : [];
     });
     localStorage.setItem(FINISH_SPARSE_CACHE_KEY, JSON.stringify(payload));
     return true;
