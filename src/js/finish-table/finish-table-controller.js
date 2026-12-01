@@ -373,7 +373,13 @@ function bindUndoRedoButtons() {
     const restored = popUndo(before);
     if (restored) {
       restoreUndoableSnapshot(restored);
-      await persistUndoRedoSnapshotDiff(before, restored, 'finish-history-undo');
+      try {
+        await persistUndoRedoSnapshotDiff(before, restored, 'finish-history-undo');
+      } catch (error) {
+        // popUndoで動いた履歴cursorも元へ戻す。
+        popRedo(restored);
+        window.alert(error?.message || '戻る操作を端末に保存できませんでした。');
+      }
       refreshFromStores();
     }
     updateUndoRedoButtons();
@@ -384,7 +390,13 @@ function bindUndoRedoButtons() {
     const restored = popRedo(before);
     if (restored) {
       restoreUndoableSnapshot(restored);
-      await persistUndoRedoSnapshotDiff(before, restored, 'finish-history-redo');
+      try {
+        await persistUndoRedoSnapshotDiff(before, restored, 'finish-history-redo');
+      } catch (error) {
+        // popRedoで動いた履歴cursorも元へ戻す。
+        popUndo(restored);
+        window.alert(error?.message || '進む操作を端末に保存できませんでした。');
+      }
       refreshFromStores();
     }
     updateUndoRedoButtons();
