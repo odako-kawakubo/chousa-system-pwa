@@ -111,7 +111,10 @@ jobs:
           cat integration-shared.log
           if [ "${code}" -ne 0 ]; then
             line="$(grep -Eo 'integration-shared\.mjs:[0-9]+:[0-9]+' integration-shared.log | tail -n 1 || true)"
-            if [ -n "${line}" ]; then
+            compare="$(grep -E '^[[:space:]]*[0-9]+ !== [0-9]+' integration-shared.log | tail -n 1 | tr -d ' ' || true)"
+            if [ -n "${line}" ] && [ -n "${compare}" ]; then
+              context="integration-fail-${line}-${compare}"
+            elif [ -n "${line}" ]; then
               context="integration-fail-${line}"
             else
               context="integration-fail-unknown-line"
