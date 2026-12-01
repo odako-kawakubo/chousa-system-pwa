@@ -4,13 +4,13 @@
  */
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { createPhotoRecord, PHOTO_TYPES } from '../records/photo-record.js';
-import { saveCapturedPhoto, updateCameraPhotoRecord } from './photo-local-store.js';
+import { saveCapturedPhoto, updateCameraPhotoRecord, saveCameraPhotoRecords } from './photo-local-store.js';
 import { setLocalPhotoPreview, removePhotoPreview } from './photo-preview-manager.js';
 import { openPhotoBoardEditorSequence } from './photo-board-editor.js';
 import { getDeviceCode } from '../device-code.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistPhotoForProject } from '../sync/project-record-persistence.js';
+import { persistPhotoForProject, queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 
 const PHOTO_COMMON_CREATE_EDIT_FIELDS = Object.freeze([
@@ -170,11 +170,11 @@ export async function deletePhotos(photoIds) {
   });
   if (!ids.length) return [];
 
-  const before = new Map(photoRecordStore.getAll().map((record) => [record.photoId, { ...record }]));
+  const beforeRecords = photoRecordStore.exportSnapshot();
+  const before = new Map(beforeRecords.map((record) => [record.photoId, { ...record }]));
 
   photoRecordStore.batch(() => {
     ids.forEach((photoId) => {
-      removePhotoPreview(photoId);
       photoRecordStore.markDeleted(photoId);
     });
   });
@@ -193,15 +193,37 @@ export async function deletePhotos(photoIds) {
     changed.push(next);
   });
 
-  await Promise.all(changed.map((record) => updateCameraPhotoRecord(record)));
-  changed.forEach((record) => queuePhotoMetadataPersistence(project, record, 'photo-delete-save'));
+  const changedIds = new Set(changed.map((record) => record.photoId));
+  try {
+    await saveCameraPhotoRecords(changed);
+    queueRelatedRecordsForProject(
+      project,
+      changed.map((record) => ({
+        recordType: 'photo',
+        recordId: record.photoId,
+        operation: 'set',
+        record
+      })),
+      'photo-delete-save'
+    );
+  } catch (error) {
+    photoRecordStore.replaceAll(beforeRecords);
+    try {
+      await saveCameraPhotoRecords(beforeRecords.filter((record) => changedIds.has(record.photoId)));
+    } catch (rollbackError) {
+      console.error('写真削除のローカル状態を復元できませんでした。', rollbackError);
+    }
+    throw error;
+  }
 
+  ids.forEach((photoId) => removePhotoPreview(photoId));
   return changed;
 }
 
 export async function setRepresentativePhoto(photoId) {
   const project = getCurrentProject();
-  const before = new Map(photoRecordStore.getAll().map((record) => [record.photoId, { ...record }]));
+  const beforeRecords = photoRecordStore.exportSnapshot();
+  const before = new Map(beforeRecords.map((record) => [record.photoId, { ...record }]));
   if (!photoRecordStore.setRepresentative(photoId)) return [];
 
   const changed = [];
@@ -215,7 +237,27 @@ export async function setRepresentativePhoto(photoId) {
     changed.push(next);
   });
 
-  await Promise.all(changed.map((record) => updateCameraPhotoRecord(record)));
-  changed.forEach((record) => queuePhotoMetadataPersistence(project, record, 'photo-representative-save'));
+  const changedIds = new Set(changed.map((record) => record.photoId));
+  try {
+    await saveCameraPhotoRecords(changed);
+    queueRelatedRecordsForProject(
+      project,
+      changed.map((record) => ({
+        recordType: 'photo',
+        recordId: record.photoId,
+        operation: 'set',
+        record
+      })),
+      'photo-representative-save'
+    );
+  } catch (error) {
+    photoRecordStore.replaceAll(beforeRecords);
+    try {
+      await saveCameraPhotoRecords(beforeRecords.filter((record) => changedIds.has(record.photoId)));
+    } catch (rollbackError) {
+      console.error('代表写真変更のローカル状態を復元できませんでした。', rollbackError);
+    }
+    throw error;
+  }
   return changed;
 }
