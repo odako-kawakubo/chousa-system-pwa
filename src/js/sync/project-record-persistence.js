@@ -32,7 +32,7 @@ import {
 import { createMaterialRecord, colorForInputId } from '../records/material-record.js';
 import { createFinishRecord } from '../records/finish-record.js';
 import { createPhotoRecord } from '../records/photo-record.js';
-import { listUnsent, putUnsent, putUnsentBatch, replaceUnsentIfMatching } from './unsent-queue.js';
+import { listUnsent, putUnsent, putUnsentBatch, replaceUnsentIfMatching, getUnsentQueueRevision } from './unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-field-merge.js';
 import { restoreFinishRecordsFromSparse } from './finish-sparse-structure.js';
 import { getProject } from '../projects/project-store.js';
@@ -961,6 +961,7 @@ export async function readProjectRecordsForProject(project, {
     finishChangeCursor: nextFinishChangeCursor,
     finishHistoryMode,
     finishCachePersisted,
+    unsentRevision: getUnsentQueueRevision(),
     lastSyncedAt: maxCursor(nextCursors)
   };
 }
