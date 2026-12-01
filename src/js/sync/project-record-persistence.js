@@ -105,8 +105,10 @@ function persistSparseCache() {
       payload[projectId] = [...map.values()];
     });
     localStorage.setItem(FINISH_SPARSE_CACHE_KEY, JSON.stringify(payload));
-  } catch {
-    // Firestore正本があるため、補助キャッシュ保存失敗は操作を止めない。
+    return true;
+  } catch (error) {
+    console.warn('finish疎保存cacheを端末へ保存できませんでした。', error);
+    return false;
   }
 }
 
@@ -131,7 +133,7 @@ export function setKnownFinishRecords(projectId, records = []) {
     if (finishId) map.set(finishId, { ...record, finishId });
   });
   knownFinishRecordsByProject.set(String(projectId || ''), map);
-  persistSparseCache();
+  return persistSparseCache();
 }
 
 /**
@@ -154,10 +156,10 @@ export function hasKnownFinishRecord(projectId, finishId) {
 export function applyKnownFinishChange(projectId, change) {
   const map = knownFinishMap(projectId);
   const id = String(change?.id || change?.record?.finishId || '');
-  if (!id) return;
+  if (!id) return true;
   if (change.changeType === 'removed' || change.operation === 'delete') map.delete(id);
   else if (change.record) map.set(id, { ...change.record, finishId: id });
-  persistSparseCache();
+  return persistSparseCache();
 }
 
 function applyCommittedFinishEntries(projectId, entries = []) {
@@ -831,6 +833,7 @@ export async function readProjectRecordsForProject(project, {
   let nextFinishChangeCursor = finishChangeCursor;
   let finishChanges = [];
   let finishHistoryMode = 'delta';
+  var finishCachePersisted = true;
 
   if (typeModes.finish === 'delta') {
     finishChanges = finishResult.changes || [];
@@ -861,9 +864,9 @@ export async function readProjectRecordsForProject(project, {
       }
       if (change?.record) sparseFinishMap.set(finishId, change.record);
     });
-    setKnownFinishRecords(projectId, sparseFinishMap.values());
+    finishCachePersisted = setKnownFinishRecords(projectId, sparseFinishMap.values());
 
-    // Firestore現在形の確定後に端末未送信を重ねる。未送信はローカル優先。
+    // Firestore現在形の確定後に端末未送信を重ねる。未送信はローカル優先.
     unsent.filter((item) => item.recordType === 'finish').forEach((item) => {
       const finishId = String(item.recordId || '');
       if (!finishId) return;
@@ -957,6 +960,7 @@ export async function readProjectRecordsForProject(project, {
     cursors: nextCursors,
     finishChangeCursor: nextFinishChangeCursor,
     finishHistoryMode,
+    finishCachePersisted,
     lastSyncedAt: maxCursor(nextCursors)
   };
 }
@@ -973,15 +977,14 @@ export function subscribeRealtimeProjectRecordsForProject(project, { afterByType
   const stopFinish = subscribeFinishChangeLog({
     projectId, environment, afterCursor: finishChangeCursor,
     onChanges: (changes, cursor) => {
-      changes.forEach((change) => {
-        applyKnownFinishChange(projectId, change);
-      });
       const applyResult = onChanges?.(changes, {
         recordType: 'finish',
         finishCursor: cursor || null
       });
-      // 受信内容が端末へ永続化できなかった場合はcursorを進めない。
-      if (cursor && applyResult?.durable !== false) onFinishCursor?.(cursor);
+      // Snapshotとfinish疎cacheの両方が安全な場合だけcursorを進める。
+      if (cursor && applyResult?.durable !== false && applyResult?.finishCachePersisted !== false) {
+        onFinishCursor?.(cursor);
+      }
     },
     onState,
     onError
