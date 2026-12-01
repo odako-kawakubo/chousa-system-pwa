@@ -198,39 +198,93 @@ export async function savePhotoBlob(photoId, variant, blob, metadata = {}) {
  * original/completedおよび影響を受ける全cameraPhotoRecordsを
  * 単一IndexedDBトランザクションで保存し、途中失敗時は一括中止する。
  */
-export async function saveEditedPhotoLocally({
-  photoId, projectId, originalBlob = null, completedBlob,
-  fileName, capturedAt, editedAt, records = []
+export async function savePhotoOperationLocally({
+  projectId,
+  blobUpdates = [],
+  records = []
 }) {
-  const id = String(photoId || '');
   const resolvedProjectId = resolveProjectId(projectId);
-  if (!id || !resolvedProjectId || !(completedBlob instanceof Blob)) {
-    throw new Error('写真編集の保存内容または案件を確認できませんでした。');
+  if (!resolvedProjectId) throw new Error('写真の保存先案件を確認できませんでした。');
+
+  const preparedUpdates = [];
+  for (const update of (Array.isArray(blobUpdates) ? blobUpdates : [])) {
+    const photoId = String(update?.photoId || '');
+    if (!photoId) throw new Error('photoIdがありません。');
+    const item = { ...update, photoId };
+    if (update.completedBlob instanceof Blob) {
+      item.completedBlob = await normalizeCompletedPhotoBlob(update.completedBlob);
+    }
+    preparedUpdates.push(item);
   }
-  const completed = await normalizeCompletedPhotoBlob(completedBlob);
-  const variants = originalBlob instanceof Blob
-    ? [['original', originalBlob, capturedAt], ['completed', completed, editedAt]]
-    : [['completed', completed, editedAt]];
+
   const db = await openDb();
   await new Promise((resolve, reject) => {
     const tx = db.transaction([BLOB_STORE, RECORD_STORE], 'readwrite');
     const blobs = tx.objectStore(BLOB_STORE);
     const photoRecords = tx.objectStore(RECORD_STORE);
     tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error || new Error('写真編集のローカル保存に失敗しました。'));
-    tx.onabort = () => reject(tx.error || new Error('写真編集のローカル保存が中止されました。'));
+    tx.onerror = () => reject(tx.error || new Error('写真操作のローカル保存に失敗しました。'));
+    tx.onabort = () => reject(tx.error || new Error('写真操作のローカル保存が中止されました。'));
 
-    variants.forEach(([variant, blob, createdAt]) => {
-      const key = blobKey(id, variant);
-      const request = blobs.get(key);
-      request.onsuccess = () => {
-        const entry = makePhotoBlobEntry(request.result || null, id, variant, blob, {
-          projectId: resolvedProjectId, fileName, createdAt, uploadStatus: 'pending'
-        });
-        blobs.put(entry);
-      };
+    preparedUpdates.forEach((update) => {
+      const variants = [];
+      if (update.originalBlob instanceof Blob) {
+        variants.push(['original', update.originalBlob, update.capturedAt]);
+      }
+      if (update.completedBlob instanceof Blob) {
+        variants.push(['completed', update.completedBlob, update.editedAt]);
+      }
+
+      variants.forEach(([variant, blob, createdAt]) => {
+        const key = blobKey(update.photoId, variant);
+        const request = blobs.get(key);
+        request.onsuccess = () => {
+          try {
+            const entry = makePhotoBlobEntry(request.result || null, update.photoId, variant, blob, {
+              projectId: resolvedProjectId,
+              fileName: update.fileName,
+              createdAt,
+              uploadStatus: 'pending'
+            });
+            blobs.put(entry);
+          } catch (error) {
+            tx.abort();
+          }
+        };
+        request.onerror = () => tx.abort();
+      });
     });
-    records.forEach((record) => photoRecords.put({ ...record }));
+
+    (Array.isArray(records) ? records : []).forEach((record) => {
+      if (record?.photoId) photoRecords.put({ ...record });
+    });
+  });
+}
+
+/**
+ * 撮影・電子看板編集・部屋情報更新で共用するローカル確定処理。
+ * original/completedおよび影響を受ける全cameraPhotoRecordsを
+ * 単一IndexedDBトランザクションで保存し、途中失敗時は一括中止する。
+ */
+export async function saveEditedPhotoLocally({
+  photoId, projectId, originalBlob = null, completedBlob,
+  fileName, capturedAt, editedAt, records = []
+}) {
+  const id = String(photoId || '');
+  if (!id || !(completedBlob instanceof Blob)) {
+    throw new Error('写真編集の保存内容または案件を確認できませんでした。');
+  }
+  await savePhotoOperationLocally({
+    projectId,
+    blobUpdates: [{
+      photoId: id,
+      originalBlob,
+      completedBlob,
+      fileName,
+      capturedAt,
+      editedAt
+    }],
+    records
   });
 }
 
