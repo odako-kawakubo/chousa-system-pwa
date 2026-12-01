@@ -267,3 +267,47 @@ export function defaultRoomFieldsForRecord(record) {
   const info = roomDescriptor(record);
   return roomDefaults(info.areaCode, info.floor, info.index);
 }
+
+function isFinishCellAtDefault(record) {
+  if (!record) return true;
+  if (String(record.materialId || '')) return false;
+  const materialName = String(record.materialName || '').trim();
+  const partIndex = partIndexFromPosition(record.position);
+  if (partIndex >= 5) {
+    return !materialName && !String(record.part || '').trim();
+  }
+  if (materialName) return false;
+  return String(record.part || '') === String(defaultPartForRecord(record) || '');
+}
+
+function hasRoomCommonDifference(record) {
+  if (!record) return false;
+  const defaults = defaultRoomFieldsForRecord(record);
+  return String(record.roomNo || '') !== String(defaults.roomNo || '')
+    || String(record.roomName || '') !== String(defaults.roomName || '')
+    || String(record.roomNote || '') !== String(defaults.roomNote || '');
+}
+
+/**
+ * 完全なfinish StoreからFirestoreへ残す必要がある疎Recordを判定する。
+ * 画面保存・再起動復元の双方で同じ基準を使う。
+ */
+export function shouldKeepSparseFinishRecord(record, allRecords = []) {
+  if (!record?.finishId) return false;
+  if (getRequiredStructureRecordIds(allRecords).has(record.finishId)) return true;
+  if (!isFinishCellAtDefault(record)) return true;
+  const sameRoom = allRecords.filter((item) =>
+    roomKey(item) === roomKey(record) && item.status === 'active'
+  );
+  const carrier = carrierForRoom(sameRoom);
+  if (carrier?.finishId === record.finishId && hasRoomCommonDifference(record)) return true;
+  if (String(record.systemMemo || '').trim()) return true;
+  return false;
+}
+
+export function sparseFinishRecordsFromFull(records = []) {
+  return records
+    .filter((record) => record?.status === 'active')
+    .filter((record) => shouldKeepSparseFinishRecord(record, records))
+    .map((record) => ({ ...record }));
+}
