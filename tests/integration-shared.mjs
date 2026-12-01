@@ -487,3 +487,27 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(source.includes('materialRecordStore.replaceAll(beforeMaterial)'));
   console.log('Room copy commits finish and derived material changes as one queue group PASS');
 }
+
+
+// Undo/Redo must queue finish/material changes together and restore the history cursor on failure.
+{
+  const persistence=read('../src/js/finish-table/finish-table-history-persistence.js');
+  assert.ok(persistence.includes('queueRelatedRecordsForProject(project, [...finishEntries, ...materialEntries], source)'));
+  assert.ok(persistence.includes('finishRecordStore.replaceAll(before?.finish || [])'));
+  assert.ok(persistence.includes('materialRecordStore.replaceAll(before?.material || [])'));
+  assert.ok(persistence.includes("operation: 'delete'"));
+  const controller=read('../src/js/finish-table/finish-table-controller.js');
+  assert.ok(controller.includes('popRedo(restored);'));
+  assert.ok(controller.includes('popUndo(restored);'));
+  console.log('Undo redo related persistence and history rollback contract PASS');
+}
+
+// Completed-photo edits can affect representative records too; metadata must queue as one group.
+{
+  const source=read('../src/js/photos/photo-completed-update.js');
+  assert.ok(source.includes('function queueMetadataGroup('));
+  assert.ok(source.includes('queueRelatedRecordsForProject('));
+  assert.ok(source.includes('const persistedRecords = ordered.map('));
+  assert.ok(!source.includes('ordered.forEach((record) => {\n      queueMetadata('));
+  console.log('Completed photo edit queues all affected metadata as one group PASS');
+}
