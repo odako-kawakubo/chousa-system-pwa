@@ -47,18 +47,21 @@ function shouldKeepSparseFinishRecord(record, allRecords = finishRecordStore.get
   return false;
 }
 
-export function persistSparseFinishRecord(
+/**
+ * 疎finish Recordの最終状態から、永続化すべき操作だけを返す。
+ * 通常の1件保存と複数Record一括保存で同じ判定を使う。
+ */
+export function sparseFinishEntry(
   project,
   record,
   allRecords = finishRecordStore.getAll(),
   previousRecord = null,
   previousAllRecords = null
 ) {
-  if (!project?.projectId || project.isSample || !record?.finishId) {
-    return Promise.resolve({ ok: true, skipped: true });
-  }
+  if (!project?.projectId || project.isSample || !record?.finishId) return null;
+
   if (shouldKeepSparseFinishRecord(record, allRecords)) {
-    return persistFinishForProject(project, record, 'finish-sparse-cell');
+    return { recordType: 'finish', recordId: record.finishId, operation: 'set', record };
   }
 
   const previousWasPersistable = Boolean(
@@ -69,9 +72,24 @@ export function persistSparseFinishRecord(
   // M-01: 「非初期 → 初期」はknown集合の状態に依存せずdeleteする。
   // オフラインsetがまだknownへ入っていない場合でも、同一recordの未送信setをdeleteへ置き換えられる。
   if (previousWasPersistable || hasKnownFinishRecord(project.projectId, record.finishId)) {
-    return deleteFinishForProject(project, record, 'finish-sparse-reset');
+    return { recordType: 'finish', recordId: record.finishId, operation: 'delete', record };
   }
-  return Promise.resolve({ ok: true, skipped: true });
+
+  return null;
+}
+
+export function persistSparseFinishRecord(
+  project,
+  record,
+  allRecords = finishRecordStore.getAll(),
+  previousRecord = null,
+  previousAllRecords = null
+) {
+  const entry = sparseFinishEntry(project, record, allRecords, previousRecord, previousAllRecords);
+  if (!entry) return Promise.resolve({ ok: true, skipped: true });
+  return entry.operation === 'delete'
+    ? deleteFinishForProject(project, record, 'finish-sparse-reset')
+    : persistFinishForProject(project, record, 'finish-sparse-cell');
 }
 
 export function persistAddedStructureMarker(records = []) {
