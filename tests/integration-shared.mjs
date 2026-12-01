@@ -355,3 +355,27 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(notified,1);
   console.log('Capture uses single local image/record transaction and publishes only on success PASS');
 }
+
+{
+  const source=read('../src/js/sync/unsent-queue.js').replace(/^export /gm,'');
+  let raw=null, writes=0, fail=false;
+  const q=new Function('localStorage',source+';return {putUnsent,putUnsentBatch,listUnsent};')({
+    getItem:()=>raw,setItem:(_key,value)=>{if(fail)throw Error('quota');raw=value;writes++;}
+  });
+  const entries=[
+    {projectId:'P',recordType:'material',recordId:'M',record:{materialId:'M'}},
+    {projectId:'P',recordType:'finish',recordId:'F',record:{finishId:'F',materialId:'M'}},
+    {projectId:'P',recordType:'photo',recordId:'X',record:{photoId:'X',materialId:'M'}}
+  ];
+  fail=true;
+  assert.throws(()=>q.putUnsentBatch(entries),{name:'UnsentStorageError'});
+  assert.equal(q.listUnsent().length,0);
+  fail=false;
+  assert.throws(()=>q.putUnsentBatch([...entries,{projectId:'P'}]));
+  assert.equal(q.listUnsent().length,0);
+  assert.equal(writes,0);
+  assert.equal(q.putUnsentBatch(entries).length,3);
+  assert.equal(writes,1);
+  assert.equal(q.listUnsent().length,3);
+  console.log('Related record queue registration is all-or-nothing PASS');
+}

@@ -58,7 +58,7 @@ function mergeProjectPatch(previous = {}, next = {}) {
   return result;
 }
 
-export function putUnsent({
+function stageUnsent(map, {
   projectId,
   environment = 'production',
   recordType,
@@ -68,7 +68,6 @@ export function putUnsent({
   meta = {}
 }) {
   if (!projectId || !recordType || !recordId) throw new Error('未送信キー情報が不足しています。');
-  const map = loadMap();
   const key = makeKey(projectId, recordType, recordId);
   const previous = map.get(key);
   if (previous && (previous.environment || 'production') !== environment) {
@@ -101,8 +100,20 @@ export function putUnsent({
     meta: mergedMeta,
     queuedAt: Date.now()
   });
-  persist(map);
   return map.get(key);
+}
+
+/** Register every related change in one durable storage write, or none. */
+export function putUnsentBatch(entries = []) {
+  if (!entries.length) return [];
+  const map = loadMap();
+  const keys = entries.map(entry => stageUnsent(map, entry).key);
+  persist(map);
+  return keys.map(key => map.get(key));
+}
+
+export function putUnsent(entry) {
+  return putUnsentBatch([entry])[0];
 }
 
 /** Compare the actual queued payload, including its environment. */
