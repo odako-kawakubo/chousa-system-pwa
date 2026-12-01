@@ -6,7 +6,7 @@ import * as finishRecordStore from '../store/finish-record-store.js';
 import { roomIdFor } from '../records/room-id.js';
 import { INITIAL_ROW_COUNT } from './finish-table-constants.js';
 import { getCurrentProject } from '../projects/project-store.js';
-import { deleteFinishForProject, persistFinishForProject, hasKnownFinishRecord } from '../sync/project-record-persistence.js';
+import { deleteFinishForProject, persistFinishForProject, hasKnownFinishRecord, queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { getRequiredStructureRecordIds, defaultPartForRecord, defaultRoomFieldsForRecord } from '../sync/finish-sparse-structure.js';
 
 const PART_COUNT = 6;
@@ -109,9 +109,8 @@ function sameStructureRecord(a, b) {
   return STRUCTURE_COMPARE_FIELDS.every((field) => String(a[field] ?? '') === String(b[field] ?? ''));
 }
 
-export function persistFinishStructureChange(beforeRecords, afterRecords) {
-  const project = getCurrentProject();
-  if (!project?.projectId || project.isSample) return;
+export function finishStructureEntries(project, beforeRecords, afterRecords) {
+  if (!project?.projectId || project.isSample) return [];
   const beforeMap = new Map(beforeRecords.map((record) => [record.finishId, record]));
   const afterMap = new Map(afterRecords.map((record) => [record.finishId, record]));
   const removed = beforeRecords.filter((record) => !afterMap.has(record.finishId));
@@ -119,19 +118,38 @@ export function persistFinishStructureChange(beforeRecords, afterRecords) {
     const previous = beforeMap.get(record.finishId);
     return !previous || !sameStructureRecord(previous, record);
   });
-  changed.forEach((record) => {
-    persistSparseFinishRecord(
+
+  const entries = changed
+    .map((record) => sparseFinishEntry(
       project,
       record,
       afterRecords,
       beforeMap.get(record.finishId) || null,
       beforeRecords
-    );
-  });
+    ))
+    .filter(Boolean);
 
   // beforeに存在しafterから消えたこと自体を削除根拠にする。
   // Firestore未到達のrecordへのdeleteは無害で、未送信setがあれば同一キーのdeleteへ置き換わる。
   removed.forEach((record) => {
-    deleteFinishForProject(project, record, 'finish-sparse-reset');
+    entries.push({
+      recordType: 'finish',
+      recordId: record.finishId,
+      operation: 'delete',
+      record
+    });
   });
+  return entries;
+}
+
+export function persistFinishStructureChange(beforeRecords, afterRecords) {
+  const project = getCurrentProject();
+  if (!project?.projectId || project.isSample) return { queuedCount: 0, skippedCount: 0 };
+  const entries = finishStructureEntries(project, beforeRecords, afterRecords);
+  try {
+    return queueRelatedRecordsForProject(project, entries, 'finish-structure-change');
+  } catch (error) {
+    finishRecordStore.replaceAll(beforeRecords);
+    throw error;
+  }
 }
