@@ -507,7 +507,8 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(persistence.includes('queueRelatedRecordsForProject(project, [...finishEntries, ...materialEntries], source)'));
   assert.ok(persistence.includes('finishRecordStore.replaceAll(before?.finish || [])'));
   assert.ok(persistence.includes('materialRecordStore.replaceAll(before?.material || [])'));
-  assert.ok(persistence.includes("operation: 'delete'"));
+  assert.ok(persistence.includes("status: 'deleted'"));
+  assert.ok(!persistence.includes("recordType: 'material',\n      recordId: previous.materialId,\n      operation: 'delete'"));
   const controller=read('../src/js/finish-table/finish-table-controller.js');
   assert.ok(controller.includes('popRedo(restored);'));
   assert.ok(controller.includes('popUndo(restored);'));
@@ -624,4 +625,89 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(source.includes('await savePhotoOperationLocally({'));
   assert.ok(source.includes('setLocalPhotoPreview(photoId, previousCompletedBlob)'));
   console.log('Completed photo queue failure restores previous local state PASS');
+}
+
+
+// Phase 4: received data must be durable before any cursor can advance.
+{
+  const store=read('../src/js/projects/project-store.js');
+  assert.ok(store.includes('export function updateProjectSyncMetaWithStatus('));
+  assert.ok(store.includes("SYNC_META_PERSIST_ROLLBACK"));
+  assert.ok(store.includes('entry.syncMeta = previousSyncMeta;'));
+
+  const syncMeta=read('../src/js/projects/project-sync-meta.js');
+  assert.ok(syncMeta.includes('export function persistProjectSyncProgress('));
+  assert.ok(syncMeta.includes('updateProjectSyncMetaWithStatus(projectId'));
+  assert.ok(syncMeta.includes("SYNC_PROGRESS_PERSIST_FAILED"));
+
+  const apply=read('../src/js/projects/project-record-apply.js');
+  assert.ok(apply.includes('durable: saved.persisted'));
+  assert.ok(apply.includes('finishCachePersisted'));
+
+  const controller=read('../src/js/projects/project-controller.js');
+  assert.ok(controller.includes("if (!restoredSave.persisted)"));
+  assert.ok(controller.includes("if (!receiveApplyResult.durable)"));
+  assert.ok(controller.includes("if (!progressResult.persisted)"));
+  assert.ok(controller.includes("if (!applyResult.durable)"));
+  console.log('Phase4 sync cursor durability and catchup race protections PASS');
+}
+
+// Phase 4: finish full restore must bracket full read with change-log catchup.
+{
+  const source=read('../src/js/sync/project-record-persistence.js');
+  const start=source.indexOf("const finishPromise = typeModes.finish === 'delta'");
+  const end=source.indexOf('// Firestoreで確認できたRecordだけから次cursorを作る。',start);
+  const block=source.slice(start,end);
+  assert.ok(block.includes('readLatestFinishChangeCursor'));
+  assert.ok(block.includes("readProjectRecordsOnce({"));
+  assert.ok(block.includes('readFinishChangeLog({'));
+  assert.ok(block.indexOf('readLatestFinishChangeCursor') < block.indexOf("readProjectRecordsOnce({"));
+  assert.ok(block.indexOf("readProjectRecordsOnce({") < block.lastIndexOf('readFinishChangeLog({'));
+  assert.ok(source.includes("finishHistoryMode = finishCatchup.changes?.length ? 'rebuilt+catchup' : 'rebuilt'"));
+  assert.ok(source.includes("change?.operation === 'delete' || change?.changeType === 'removed'"));
+  console.log('Finish full restore catches up changes that happen during the full read PASS');
+}
+
+// Phase 4: local edits during full catchup must force a reread instead of being overwritten.
+{
+  const queue=read('../src/js/sync/unsent-queue.js');
+  assert.ok(queue.includes('let queueRevision = 0;'));
+  assert.ok(queue.includes('export function getUnsentQueueRevision()'));
+  assert.ok(queue.includes('queueRevision += 1;'));
+
+  const persistence=read('../src/js/sync/project-record-persistence.js');
+  assert.ok(persistence.includes('unsentRevision: getUnsentQueueRevision()'));
+
+  const controller=read('../src/js/projects/project-controller.js');
+  assert.ok(controller.includes('for (let attempt = 1; attempt <= 3; attempt += 1)'));
+  assert.ok(controller.includes("SYNC_CATCHUP_RETRY_LOCAL_EDIT"));
+  assert.ok(controller.includes('currentUnsentRevision === Number(remote.unsentRevision || 0)'));
+  assert.ok(controller.includes("ProjectCatchupLocalEditRaceError"));
+  console.log('Catchup rereads before full replacement when unsent queue changes PASS');
+}
+
+// Phase 4: finish sparse-cache failure must not persist a newer finish cursor.
+{
+  const persistence=read('../src/js/sync/project-record-persistence.js');
+  assert.ok(persistence.includes("return persistSparseCache();"));
+  assert.ok(persistence.includes('finishCachePersisted'));
+  assert.ok(persistence.includes("applyResult?.finishCachePersisted !== false"));
+
+  const controller=read('../src/js/projects/project-controller.js');
+  assert.ok(controller.includes("remote.finishCachePersisted === false"));
+  assert.ok(controller.includes('durableFinishChangeCursor'));
+  assert.ok(controller.includes('progressResult.finishChangeCursor'));
+  console.log('Finish cursor stays behind when sparse-cache persistence fails PASS');
+}
+
+// Phase 4: Undo/Redo material removals use a tombstone so delta sync can transmit deletion.
+{
+  const source=read('../src/js/finish-table/finish-table-history-persistence.js');
+  const start=source.indexOf('beforeMaterial.forEach((previous, id) => {');
+  const end=source.indexOf('\n  });',start)+6;
+  const block=source.slice(start,end);
+  assert.ok(block.includes("status: 'deleted'"));
+  assert.ok(block.includes("operation: 'set'"));
+  assert.ok(!block.includes("operation: 'delete'"));
+  console.log('Undo material deletion is transmitted as an updatedAt tombstone PASS');
 }
