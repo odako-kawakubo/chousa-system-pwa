@@ -45,7 +45,7 @@ export function applyProjectRecordChanges(project, changes = []) {
       changeCount: changes.length,
       reason: 'wrongProject'
     });
-    return { applied: 0, skipped: changes.length, persisted: false, durable: false };
+    return { applied: 0, skipped: changes.length, persisted: false, durable: false, finishCachePersisted: false };
   }
 
   const unsentByKey = new Map(
@@ -170,6 +170,7 @@ export function applyProjectRecordChanges(project, changes = []) {
   }
 
   let finishChanged = false;
+  let finishCachePersisted = true;
   safeChanges
     .filter((item) => item.recordType === 'finish')
     .forEach((change) => {
@@ -222,7 +223,9 @@ export function applyProjectRecordChanges(project, changes = []) {
       }
 
       registerFinishProjectViewImpact(viewImpact, current, effectiveChange);
-      applyKnownFinishChange(project.projectId, change.unsent ? change : effectiveChange);
+      if (applyKnownFinishChange(project.projectId, change.unsent ? change : effectiveChange) === false) {
+        finishCachePersisted = false;
+      }
       finishChanged = true;
       applied += 1;
 
@@ -386,7 +389,7 @@ export function applyProjectRecordChanges(project, changes = []) {
   });
 
   if (!changed) {
-    return { applied, skipped, persisted: false, durable: true };
+    return { applied, skipped, persisted: false, durable: true, finishCachePersisted };
   }
 
   const saved = saveProjectSnapshotWithStatus({
@@ -404,6 +407,7 @@ export function applyProjectRecordChanges(project, changes = []) {
     skipped,
     persisted: saved.persisted,
     durable: saved.persisted,
+    finishCachePersisted,
     impact: serializeProjectViewImpact(viewImpact)
   };
 }
