@@ -193,3 +193,26 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(entries.size,0);
   console.log('Local queue persists immediately despite blocked network chain PASS');
 }
+
+{
+  const source=read('../src/js/projects/project-store.js').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
+  let raw=null, fail=false;
+  const api=new Function('sampleProject','formatSampleProjectName','syncDiagnosticLog','localStorage',
+    source+';return {saveProjectSnapshotWithStatus,requireProjectSnapshot,getProject};')(
+    {projectId:'sample',isSample:true},()=>'',()=>{},
+    {getItem:()=>raw,setItem:(_key,value)=>{if(fail)throw Error('quota');raw=value;}});
+  const project={projectId:'P'};
+  assert.equal(api.saveProjectSnapshotWithStatus({project}).persisted,true);
+  const disk=raw;
+  fail=true;
+  assert.throws(()=>api.requireProjectSnapshot({project:{projectId:'Q'}}),{name:'ProjectSnapshotStorageError'});
+  assert.equal(api.getProject('Q'),null);
+  assert.equal(raw,disk);
+  assert.equal(api.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M'}]}).persisted,false);
+  assert.equal(api.getProject('P').materialRecords.length,1);
+  assert.equal(raw,disk);
+  fail=false;
+  assert.equal(api.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M'}]}).persisted,true);
+  assert.equal(JSON.parse(raw)[0].materialRecords[0].materialId,'M');
+  console.log('Snapshot durability contract and recovery PASS');
+}

@@ -4,7 +4,7 @@
  */
 import { createTemporaryProject, createFormalProjectFromOneDrive, temporaryDateCode } from './project-factory.js';
 import { createDefaultFinishRecords } from '../default/default-finish-data.js';
-import { getProject, getProjectList, saveProjectSnapshot } from './project-store.js';
+import { getProject, getProjectList, requireProjectSnapshot } from './project-store.js';
 import { getRemoteTemporaryProjectNos, persistProjectMetadataForProject, readProjectMetadataForProject } from '../sync/project-record-persistence.js';
 import { getDeviceCode } from '../device-code.js';
 
@@ -25,7 +25,7 @@ export async function createTemporaryProjectSnapshot({ projectName, address }) {
     deviceCode: getDeviceCode()
   });
   const finishRecords = createDefaultFinishRecords();
-  const snapshot = saveProjectSnapshot({
+  const snapshot = requireProjectSnapshot({
     project,
     finishRecords,
     materialRecords: [],
@@ -51,7 +51,7 @@ export async function createFormalProjectFromOneDriveSnapshot({ projectNo, proje
   // OneDrive案件の選択から作成までに、他端末が同じ案件を作成した可能性がある。
   const existingRemote = await readProjectMetadataForProject(project);
   if (existingRemote) {
-    return saveProjectSnapshot({
+    return requireProjectSnapshot({
       project: { ...project, ...existingRemote },
       finishRecords: createDefaultFinishRecords(),
       materialRecords: [],
@@ -61,7 +61,7 @@ export async function createFormalProjectFromOneDriveSnapshot({ projectNo, proje
   }
 
   const finishRecords = createDefaultFinishRecords();
-  const snapshot = saveProjectSnapshot({
+  const snapshot = requireProjectSnapshot({
     project,
     finishRecords,
     materialRecords: [],

@@ -4,7 +4,7 @@
  */
 import {
   getCurrentProject,
-  saveProjectSnapshot
+  saveProjectSnapshotWithStatus
 } from './project-store.js';
 import { refreshProjectViewsForChanges } from './project-session.js';
 import {
@@ -389,7 +389,7 @@ export function applyProjectRecordChanges(project, changes = []) {
     return { applied, skipped, persisted: false };
   }
 
-  saveProjectSnapshot({
+  const saved = saveProjectSnapshotWithStatus({
     project,
     finishRecords: finishRecordStore.exportSnapshot(),
     materialRecords: materialRecordStore.exportSnapshot(),
@@ -402,7 +402,7 @@ export function applyProjectRecordChanges(project, changes = []) {
   return {
     applied,
     skipped,
-    persisted: true,
+    persisted: saved.persisted,
     impact: serializeProjectViewImpact(viewImpact)
   };
 }

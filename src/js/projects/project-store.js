@@ -135,6 +135,7 @@ function saveProjectSnapshotInternal({
     syncMeta: { ...(previous?.syncMeta || {}), ...(syncMeta || {}) }
   });
   const persisted = project.isSample ? true : persistLocalProjects(source);
+  if (!persisted && !previous) projects.delete(project.projectId);
   syncDiagnosticLog('LOCAL_SNAPSHOT_AFTER_SAVE', {
     source,
     projectId: project.projectId,
@@ -165,6 +166,17 @@ export function saveProjectSnapshot(options) {
  */
 export function saveProjectSnapshotWithStatus(options) {
   return saveProjectSnapshotInternal(options);
+}
+
+/** Operations requiring a durable snapshot must not continue on storage failure. */
+export function requireProjectSnapshot(options) {
+  const result = saveProjectSnapshotWithStatus(options);
+  if (!result.persisted) {
+    const error = new Error('案件データの端末保存に失敗しました。端末の保存状態を確認してください。');
+    error.name = 'ProjectSnapshotStorageError';
+    throw error;
+  }
+  return result.snapshot;
 }
 
 export function updateProjectFields(projectId, patch = {}) {
