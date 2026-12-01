@@ -198,15 +198,38 @@ export function getProjectSyncMeta(projectId) {
   return { ...(projects.get(String(projectId || ''))?.syncMeta || {}) };
 }
 
-export function updateProjectSyncMeta(projectId, patch = {}) {
+export function updateProjectSyncMetaWithStatus(projectId, patch = {}) {
   const id = String(projectId || '');
   const entry = projects.get(id);
-  if (!entry) return null;
-  entry.syncMeta = { ...(entry.syncMeta || {}), ...(patch || {}) };
+  if (!entry) return { syncMeta: null, persisted: false };
+
+  const previousSyncMeta = { ...(entry.syncMeta || {}) };
+  const nextSyncMeta = { ...previousSyncMeta, ...(patch || {}) };
+  entry.syncMeta = nextSyncMeta;
   projects.set(id, entry);
-  if (!entry.project?.isSample) persistLocalProjects('sync-meta-update');
+
+  const persisted = entry.project?.isSample
+    ? true
+    : persistLocalProjects('sync-meta-update');
+
+  if (!persisted) {
+    entry.syncMeta = previousSyncMeta;
+    projects.set(id, entry);
+    syncDiagnosticLog('SYNC_META_PERSIST_ROLLBACK', {
+      projectId: id,
+      attemptedKeys: Object.keys(patch || {})
+    });
+  }
+
   notify();
-  return { ...entry.syncMeta };
+  return {
+    syncMeta: { ...(persisted ? nextSyncMeta : previousSyncMeta) },
+    persisted
+  };
+}
+
+export function updateProjectSyncMeta(projectId, patch = {}) {
+  return updateProjectSyncMetaWithStatus(projectId, patch).syncMeta;
 }
 
 export function removeProject(projectId) {
