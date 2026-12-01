@@ -260,30 +260,46 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const source=read('../src/js/photos/photo-record-actions.js');
   const helper=source.slice(source.indexOf('function queuePhotoMetadataPersistence('),source.indexOf('export async function importPickedPhotoFiles('));
   const actions=source.slice(source.indexOf('export async function deletePhotos(')).replace(/^export /gm,'');
-  let records=[{photoId:'A',isRepresentative:true},{photoId:'B',isRepresentative:false}];
-  const stored=[], queued=[];
+  let records=[
+    {photoId:'A',photoType:'visual',isRepresentative:true,deleted:false,fieldEditedAt:{}},
+    {photoId:'B',photoType:'visual',isRepresentative:false,deleted:false,fieldEditedAt:{}}
+  ];
+  const storedGroups=[], queuedGroups=[], removed=[];
+  const clone=()=>records.map(record=>({...record,fieldEditedAt:{...(record.fieldEditedAt||{})}}));
   const store={
     get:id=>records.find(x=>x.photoId===id),
     getAll:()=>records,
+    exportSnapshot:()=>clone(),
+    replaceAll:snapshot=>{records=snapshot.map(record=>({...record}));},
     batch:fn=>fn(),
-    markDeleted:id=>{records=records.map(x=>x.photoId===id?{...x,deleted:true,isRepresentative:false}:x);},
-    setRepresentative:id=>{records=records.map(x=>({...x,isRepresentative:x.photoId===id}));return true;},
+    markDeleted:id=>{
+      records=records.map(x=>x.photoId===id?{...x,deleted:true,isRepresentative:false}:x);
+      const active=records.find(x=>!x.deleted);
+      if(active&&!records.some(x=>!x.deleted&&x.isRepresentative)) active.isRepresentative=true;
+    },
+    setRepresentative:id=>{records=records.map(x=>({...x,isRepresentative:!x.deleted&&x.photoId===id}));return true;},
     set:record=>{records=records.map(x=>x.photoId===record.photoId?record:x);return record;}
   };
-  const api=new Function('getCurrentProject','photoRecordStore','removePhotoPreview','touchFieldEditedAt','updateCameraPhotoRecord','persistPhotoForProject','syncDiagnosticLog',
-    helper+actions+';return {deletePhotos,setRepresentativePhoto};')(
-    ()=>({projectId:'P'}),store,()=>{},()=>({}),async record=>{stored.push(record.photoId);},
-    (project,record)=>{queued.push({projectId:project.projectId,id:record.photoId});return new Promise(()=>{});},()=>{});
+  const api=new Function(
+    'getCurrentProject','photoRecordStore','removePhotoPreview','touchFieldEditedAt',
+    'updateCameraPhotoRecord','saveCameraPhotoRecords','persistPhotoForProject','queueRelatedRecordsForProject','syncDiagnosticLog',
+    helper+actions+';return {deletePhotos,setRepresentativePhoto};'
+  )(
+    ()=>({projectId:'P'}),store,id=>removed.push(id),(meta,fields)=>({...meta,touched:fields}),
+    async()=>{},async group=>storedGroups.push(group.map(x=>x.photoId)),
+    ()=>new Promise(()=>{}),(project,entries,source)=>{queuedGroups.push({project,entries,source});return {queuedCount:entries.length};},()=>{}
+  );
   const representative=await api.setRepresentativePhoto('B');
   assert.equal(representative.length,2);
-  assert.equal(stored.length,2);
-  assert.equal(queued.length,2);
+  assert.deepEqual(storedGroups[0].sort(),['A','B']);
+  assert.equal(queuedGroups[0].entries.length,2);
   const deleted=await api.deletePhotos(['B']);
-  assert.equal(deleted.length,1);
-  assert.equal(stored.length,3);
-  assert.equal(queued.length,3);
-  assert.ok(queued.every(x=>x.projectId==='P'));
-  console.log('Photo delete and representative actions do not await network PASS');
+  assert.equal(deleted.length,2);
+  assert.deepEqual(storedGroups[1].sort(),['A','B']);
+  assert.equal(queuedGroups[1].entries.length,2);
+  assert.deepEqual(removed,['B']);
+  assert.ok(queuedGroups.every(group=>group.project.projectId==='P'));
+  console.log('Photo delete and representative changes persist and queue as atomic groups PASS');
 }
 
 // The adapter must invoke the local queue phase before waiting for older writes.
@@ -442,4 +458,32 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   await assert.rejects(fn({finishRecords:[],materialRecords:[],photoRecords:[]},'test-related-operation'),/操作前の状態へ戻しました/);
   assert.equal(rolledBack,1);
   console.log('Related sparse persistence and rollback regression PASS');
+}
+
+// Finish registration must suppress intermediate writes and commit final finish/material state together.
+{
+  const source=read('../src/js/finish-table/finish-table-cell-actions.js');
+  const start=source.indexOf('export function registerMaterialForCell(');
+  assert.ok(start>=0);
+  const body=source.slice(start);
+  assert.ok(body.includes('persistFinish: false'));
+  assert.ok(body.includes('persistMaterialDerived: false'));
+  assert.ok(body.includes('queueRelatedRecordsForProject('));
+  assert.ok(body.includes('materialRecordStore.exportSnapshot()'));
+  assert.ok(body.includes('finishRecordStore.replaceAll(beforeFinishRecords)'));
+  assert.ok(body.includes('materialRecordStore.replaceAll(beforeMaterialRecords)'));
+  assert.ok(!body.includes('persistMaterialForProject('));
+  console.log('Finish/material registration queues only after the related Store state is complete PASS');
+}
+
+// Room copy must batch finish sparse operations and derived material changes.
+{
+  const source=read('../src/js/finish-table/finish-table-room-copy.js');
+  assert.ok(source.includes('finishStructureEntries(project, beforeFinish, afterFinish)'));
+  assert.ok(source.includes('changedMaterialEntries(beforeMaterial)'));
+  assert.ok(source.includes("refreshMaterialUsageDerivedFields('room-copy', { persist: false })"));
+  assert.ok(source.includes("queueRelatedRecordsForProject(project, entries, source)"));
+  assert.ok(source.includes('finishRecordStore.replaceAll(beforeFinish)'));
+  assert.ok(source.includes('materialRecordStore.replaceAll(beforeMaterial)'));
+  console.log('Room copy commits finish and derived material changes as one queue group PASS');
 }
