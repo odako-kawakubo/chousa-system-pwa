@@ -104,11 +104,18 @@ export async function persistUndoRedoSnapshotDiff(before, restored, source = 'fi
   });
   beforeMaterial.forEach((previous, id) => {
     if (finalMaterialMap.has(id)) return;
+    // materialは差分同期で削除を伝えられるよう物理deleteせずtombstoneを保存する。
+    const tombstone = {
+      ...previous,
+      status: 'deleted',
+      updatedAt: new Date().toISOString(),
+      fieldEditedAt: touchFieldEditedAt(previous.fieldEditedAt, 'status')
+    };
     materialEntries.push({
       recordType: 'material',
       recordId: previous.materialId,
-      operation: 'delete',
-      record: previous
+      operation: 'set',
+      record: tombstone
     });
   });
 
