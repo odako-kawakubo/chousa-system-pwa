@@ -379,3 +379,19 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(q.listUnsent().length,3);
   console.log('Related record queue registration is all-or-nothing PASS');
 }
+
+{
+  const source=read('../src/js/sync/project-record-persistence.js');
+  const start=source.indexOf('export function queueRelatedRecordsForProject(');
+  const end=source.indexOf('export const PROJECT_BULK_SYNC_BATCH_SIZE',start);
+  let entries=[], sends=0, fail=true;
+  const queue=new Function('shouldSyncProject','projectEnvironment','putUnsentBatch','syncQueuedRecordsOnRecovery',source.slice(start,end).replace(/^export /gm,'')+';return queueRelatedRecordsForProject;')(p=>!p.isSample,()=> 'production',batch=>{if(fail)throw Error('quota');entries=batch;return batch;},()=>{sends++;return new Promise(()=>{});});
+  const records=[{recordType:'material',recordId:'M',record:{materialId:'M'}},{recordType:'finish',recordId:'F',record:{finishId:'F',materialId:'M'}}];
+  assert.throws(()=>queue({projectId:'P'},records),/quota/);
+  assert.equal(sends,0);
+  fail=false;
+  assert.equal(queue({projectId:'P'},records).queuedCount,2);
+  assert.equal(entries.length,2);
+  assert.equal(sends,1);
+  console.log('Related record operation completes after durable queue registration PASS');
+}

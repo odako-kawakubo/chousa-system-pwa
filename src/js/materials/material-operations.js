@@ -8,7 +8,7 @@
  * - 複数Store更新は runRecordTransaction() 内で1つの業務操作として完成させる。
  * - 重要操作の完成直後に3Storeの現在形をproject-storeへ即Snapshot保存し、再起動耐性を持たせる。
  * - Firestoreへは途中状態を送らず、業務操作完了後の最終差分をRecordごとに1回だけ送る。
- * - 業務操作は、最終差分の各保存要求が「Firestore保存済み」または「未送信キュー登録済み」まで到達してから完了扱いにする。
+ * - 業務操作は、最終差分の一括未送信キュー登録が成功した時点で完了扱いにする。
  * - 統合元／削除元レコードは物理削除せず履歴として保持する。
  * - 削除済み建材の「再登録」は旧Recordをactiveへ戻さず、新しいmaterialId/inputIdで新規作成する。
  * - 再登録では仕上表・写真の旧紐付けは復元しない。
@@ -24,11 +24,7 @@ import { createMaterialRecord, getMaterialDisplayNo, nextMaterialId } from '../r
 import { PHOTO_TYPES, SHOOTING_TYPES } from '../records/photo-record.js';
 import { getCurrentProject, saveProjectSnapshotWithStatus } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import {
-  persistFinishForProject,
-  persistMaterialForProject,
-  persistPhotoForProject
-} from '../sync/project-record-persistence.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 
 /**
  * 業務操作のupdatedAt等に使う現在時刻をISO文字列で返す。
@@ -138,58 +134,25 @@ function saveOperationLocalSnapshot(source, before) {
   return result.snapshot;
 }
 
-/**
- * 保存結果がFirestore保存済みまたは未送信キュー登録済みまで到達したか判定する。重要操作完了条件。
- */
-function isPersistenceSettled(result) {
-  return Boolean(result?.ok || result?.queued || result?.skipped);
-}
-
-/**
- * ローカルtransaction完成後の最終差分だけを既存1Record保存経路へ送る。
- * 統合・削除の途中で生じる派生値や再採番途中のRecordは送らない。
- *
- * 各保存Promiseを最後まで待ち、Firestore保存成功または未送信キュー登録済みを
- * 確認してから業務操作を完了させる。保存経路がどちらにも到達しなかった場合は失敗扱い。
- */
+/** 完成した操作の全差分を一括で未送信キューに確定する。 */
 async function persistOperationSnapshotDiff(before, source) {
   const project = getCurrentProject();
   const finishChanges = changedRecords(before.finishRecords, finishRecordStore.exportSnapshot(), 'finishId');
   const materialChanges = changedRecords(before.materialRecords, materialRecordStore.exportSnapshot(), 'materialId');
   const photoChanges = changedRecords(before.photoRecords, photoRecordStore.exportSnapshot(), 'photoId');
-
-  const tasks = [
-    ...finishChanges.map(async (record) => ({
-      recordType: 'finish',
-      recordId: record.finishId,
-      result: await persistFinishForProject(project, record, `${source}-finish`)
-    })),
-    ...materialChanges.map(async (record) => ({
-      recordType: 'material',
-      recordId: record.materialId,
-      result: await persistMaterialForProject(project, record, `${source}-material`)
-    })),
-    ...photoChanges.map(async (record) => ({
-      recordType: 'photo',
-      recordId: record.photoId,
-      result: await persistPhotoForProject(project, record, `${source}-photo`)
-    }))
+  const entries = [
+    ...materialChanges.map(record => ({recordType:'material',recordId:record.materialId,record})),
+    ...finishChanges.map(record => ({recordType:'finish',recordId:record.finishId,record})),
+    ...photoChanges.map(record => ({recordType:'photo',recordId:record.photoId,record}))
   ];
-
-  const settled = await Promise.all(tasks);
-  const unresolved = settled.filter((entry) => !isPersistenceSettled(entry.result));
-  if (unresolved.length) {
-    const detail = unresolved.map((entry) => `${entry.recordType}:${entry.recordId}`).join(', ');
-    throw new Error(`建材操作の保存状態を確定できませんでした。${detail}`);
-  }
-
+  const result = queueRelatedRecordsForProject(project, entries, source);
   return {
     finishCount: finishChanges.length,
     materialCount: materialChanges.length,
     photoCount: photoChanges.length,
-    queuedCount: settled.filter((entry) => entry.result?.queued).length,
-    savedCount: settled.filter((entry) => entry.result?.ok && !entry.result?.skipped).length,
-    skippedCount: settled.filter((entry) => entry.result?.skipped).length
+    queuedCount: result.queuedCount,
+    savedCount: 0,
+    skippedCount: result.skippedCount
   };
 }
 

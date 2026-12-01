@@ -32,7 +32,7 @@ import {
 import { createMaterialRecord, colorForInputId } from '../records/material-record.js';
 import { createFinishRecord } from '../records/finish-record.js';
 import { createPhotoRecord } from '../records/photo-record.js';
-import { listUnsent, putUnsent, replaceUnsentIfMatching } from './unsent-queue.js';
+import { listUnsent, putUnsent, putUnsentBatch, replaceUnsentIfMatching } from './unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-field-merge.js';
 import { restoreFinishRecordsFromSparse } from './finish-sparse-structure.js';
 import { getProject } from '../projects/project-store.js';
@@ -270,6 +270,22 @@ export function persistPhotoForProject(project, record, source = 'photo-unspecif
     applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
+}
+
+/** Local commit of a related record group; network recovery follows independently. */
+export function queueRelatedRecordsForProject(project, entries, source = 'related-records') {
+  if (!shouldSyncProject(project)) return {queuedCount:0,skippedCount:entries.length};
+  if (!entries.length) return {queuedCount:0,skippedCount:0};
+  const saved = putUnsentBatch(entries.map(entry => ({
+    ...entry, projectId:project.projectId, environment:projectEnvironment(project),
+    operation:entry.operation || 'set'
+  })));
+  void syncQueuedRecordsOnRecovery(project).then(result => {
+    if (!result?.ok && !['manual-offline','network-offline'].includes(result?.reason)) {
+      console.warn('Related record synchronization incomplete', source, result);
+    }
+  }).catch(error => console.warn('Related record synchronization failed', source, error));
+  return {queuedCount:saved.length,skippedCount:0};
 }
 
 export const PROJECT_BULK_SYNC_BATCH_SIZE = BULK_SYNC_BATCH_SIZE;
