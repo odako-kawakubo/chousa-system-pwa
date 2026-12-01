@@ -179,19 +179,41 @@ export function requireProjectSnapshot(options) {
   return result.snapshot;
 }
 
-export function updateProjectFields(projectId, patch = {}) {
+export function updateProjectFieldsWithStatus(projectId, patch = {}) {
   const id = String(projectId || '');
   const entry = projects.get(id);
-  if (!entry?.project) return null;
+  if (!entry?.project) return { project:null, persisted:false };
 
+  const previousProject = { ...entry.project };
+  const previousCurrent = currentProject?.projectId === id ? { ...currentProject } : null;
   const nextProject = { ...entry.project, ...(patch || {}) };
   entry.project = nextProject;
   projects.set(id, entry);
 
   if (currentProject?.projectId === id) currentProject = { ...nextProject };
-  if (!nextProject.isSample) persistLocalProjects('project-fields-update');
+  const persisted = nextProject.isSample
+    ? true
+    : persistLocalProjects('project-fields-update');
+
+  if (!persisted) {
+    entry.project = previousProject;
+    projects.set(id, entry);
+    if (previousCurrent) currentProject = previousCurrent;
+    syncDiagnosticLog('PROJECT_FIELDS_PERSIST_ROLLBACK', {
+      projectId: id,
+      attemptedKeys: Object.keys(patch || {})
+    });
+  }
+
   notify();
-  return { ...nextProject };
+  return {
+    project: { ...(persisted ? nextProject : previousProject) },
+    persisted
+  };
+}
+
+export function updateProjectFields(projectId, patch = {}) {
+  return updateProjectFieldsWithStatus(projectId, patch).project;
 }
 
 export function getProjectSyncMeta(projectId) {
