@@ -401,7 +401,19 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const start=source.indexOf('export function queueRelatedRecordsForProject(');
   const end=source.indexOf('export const PROJECT_BULK_SYNC_BATCH_SIZE',start);
   let entries=[], sends=0, fail=true;
-  const queue=new Function('shouldSyncProject','projectEnvironment','putUnsentBatch','syncQueuedRecordsOnRecovery',source.slice(start,end).replace(/^export /gm,'')+';return queueRelatedRecordsForProject;')(p=>!p.isSample,()=> 'production',batch=>{if(fail)throw Error('quota');entries=batch;return batch;},()=>{sends++;return new Promise(()=>{});});
+  let seq=0;
+  const queue=new Function(
+    'shouldSyncProject','projectEnvironment','relatedOperationWriteCost','RELATED_OPERATION_MAX_WRITES','nextRelatedOperationId','putUnsentBatch','syncQueuedRecordsOnRecovery',
+    source.slice(start,end).replace(/^export /gm,'')+';return queueRelatedRecordsForProject;'
+  )(
+    p=>!p.isSample,
+    ()=> 'production',
+    batch=>batch.reduce((n,e)=>n+(e.recordType==='finish'?2:1),0),
+    450,
+    ()=> 'G-'+(++seq),
+    batch=>{if(fail)throw Error('quota');entries=batch;return batch;},
+    ()=>{sends++;return new Promise(()=>{});}
+  );
   const records=[{recordType:'material',recordId:'M',record:{materialId:'M'}},{recordType:'finish',recordId:'F',record:{finishId:'F',materialId:'M'}}];
   assert.throws(()=>queue({projectId:'P'},records),/quota/);
   assert.equal(sends,0);
