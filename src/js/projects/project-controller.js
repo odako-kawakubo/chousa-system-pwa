@@ -17,7 +17,8 @@ import {
   saveProjectSnapshot,
   saveProjectSnapshotWithStatus,
   getProjectSyncMeta,
-  updateProjectFields
+  updateProjectFields,
+  updateProjectFieldsWithStatus
 } from './project-store.js';
 import {
   readProjectRecordsForProject,
@@ -167,7 +168,11 @@ async function resolveTemporaryProjectNoCollision(project) {
       localProjects,
       remoteEntries.map((item) => item.projectNo)
     );
-    const nextProject = updateProjectFields(project.projectId, { projectNo: nextProjectNo }) || {
+    const projectUpdate = updateProjectFieldsWithStatus(project.projectId, { projectNo: nextProjectNo });
+    if (!projectUpdate.persisted) {
+      throw new Error('仮案件番号の再採番を端末へ保存できませんでした。');
+    }
+    const nextProject = projectUpdate.project || {
       ...project,
       projectNo: nextProjectNo
     };
@@ -302,7 +307,12 @@ async function openFirestoreProjectSession(target) {
           environment: project.environment || remoteProject.environment || 'production'
         };
         target.project = project;
-        updateProjectFields(project.projectId, project);
+        const metadataSave = updateProjectFieldsWithStatus(project.projectId, project);
+        if (!metadataSave.persisted) {
+          throw new Error('受信した案件情報を端末へ保存できませんでした。');
+        }
+        project = metadataSave.project || project;
+        target.project = project;
         syncDiagnosticLog('PROJECT_METADATA_INITIAL_APPLY', {
           projectId: project.projectId,
           projectNo: project.projectNo,
@@ -680,7 +690,7 @@ async function openFirestoreProjectSession(target) {
         if (!current?.projectId || current.projectId !== project.projectId) return;
         const localProjectPatch = listUnsent({ projectId: project.projectId })
           .find((item) => item.recordType === 'project')?.record || {};
-        const nextProject = updateProjectFields(project.projectId, {
+        const projectUpdate = updateProjectFieldsWithStatus(project.projectId, {
           ...remoteProject,
           ...localProjectPatch,
           ...(localProjectPatch.boardSettings ? { boardSettings: { ...(remoteProject.boardSettings || {}), ...localProjectPatch.boardSettings } } : {}),
@@ -688,6 +698,11 @@ async function openFirestoreProjectSession(target) {
           projectId: project.projectId,
           environment: project.environment
         });
+        if (!projectUpdate.persisted) {
+          markError(new Error('受信した案件情報を端末へ保存できませんでした。'));
+          return;
+        }
+        const nextProject = projectUpdate.project;
         if (!nextProject) return;
         // 他端末で追加された空欄の棟も、メタデータ受信時にローカル構造へ復元する。
         const remoteAddedBuilding = Object.keys(nextProject.buildings || {})
