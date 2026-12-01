@@ -395,3 +395,51 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(sends,1);
   console.log('Related record operation completes after durable queue registration PASS');
 }
+
+
+// Related operations must use the same sparse finish decision and roll back if durable queue registration fails.
+{
+  const sparseSource=read('../src/js/finish-table/finish-table-persistence.js');
+  const sparseStart=sparseSource.indexOf('export function sparseFinishEntry(');
+  const sparseEnd=sparseSource.indexOf('export function persistSparseFinishRecord(',sparseStart);
+  assert.ok(sparseStart>=0 && sparseEnd>sparseStart);
+  const sparse=new Function('finishRecordStore','shouldKeepSparseFinishRecord','hasKnownFinishRecord',
+    sparseSource.slice(sparseStart,sparseEnd).replace(/^export /gm,'')+';return sparseFinishEntry;')(
+      {getAll:()=>[]},
+      record=>Boolean(record.keep),
+      (_projectId,finishId)=>finishId==='KNOWN'
+    );
+  const project={projectId:'P'};
+  assert.equal(sparse(project,{finishId:'EMPTY'},[]),null);
+  assert.equal(sparse(project,{finishId:'SET',keep:true},[]).operation,'set');
+  assert.equal(sparse(project,{finishId:'KNOWN'},[]).operation,'delete');
+  assert.equal(sparse(project,{finishId:'RESET'},[],{finishId:'RESET',keep:true},[{finishId:'RESET',keep:true}]).operation,'delete');
+
+  const opSource=read('../src/js/materials/material-operations.js');
+  const opStart=opSource.indexOf('async function persistOperationSnapshotDiff(');
+  const opEnd=opSource.indexOf('/**\n * active建材だけを建材No.順に並べて返す内部helper。',opStart);
+  assert.ok(opStart>=0 && opEnd>opStart);
+  const snapshots={
+    finish:[{finishId:'F',materialId:'M'}],
+    material:[{materialId:'M'}],
+    photo:[]
+  };
+  let rolledBack=0;
+  const fn=new Function(
+    'getCurrentProject','finishRecordStore','materialRecordStore','photoRecordStore','recordMap','changedRecords','sparseFinishEntry','queueRelatedRecordsForProject','rollbackOperationSnapshot',
+    opSource.slice(opStart,opEnd)+';return persistOperationSnapshotDiff;'
+  )(
+    ()=>project,
+    {exportSnapshot:()=>snapshots.finish},
+    {exportSnapshot:()=>snapshots.material},
+    {exportSnapshot:()=>snapshots.photo},
+    (records,idField)=>new Map(records.map(record=>[String(record[idField]||''),record])),
+    (_before,after)=>after,
+    (_project,record)=>({recordType:'finish',recordId:record.finishId,operation:'set',record}),
+    ()=>{throw Error('quota');},
+    ()=>{rolledBack++;}
+  );
+  await assert.rejects(fn({finishRecords:[],materialRecords:[],photoRecords:[]},'test-related-operation'),/操作前の状態へ戻しました/);
+  assert.equal(rolledBack,1);
+  console.log('Related sparse persistence and rollback regression PASS');
+}
