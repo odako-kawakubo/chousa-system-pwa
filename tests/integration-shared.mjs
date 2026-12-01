@@ -711,3 +711,45 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(!block.includes("operation: 'delete'"));
   console.log('Undo material deletion is transmitted as an updatedAt tombstone PASS');
 }
+
+
+// Phase 4: only confirmed finish baselines may be persisted and used for delta restore.
+{
+  const source=read('../src/js/sync/project-record-persistence.js');
+  assert.ok(source.includes('const knownFinishBaselineProjects = new Set();'));
+  assert.ok(source.includes('knownFinishBaselineProjects.forEach((projectId) => {'));
+  assert.ok(source.includes('knownFinishBaselineProjects.add(String(projectId));'));
+  assert.ok(source.includes('knownFinishBaselineProjects.add(id);'));
+  assert.ok(source.includes('hasKnownFinishBaseline(projectId)'));
+  assert.ok(source.includes('&& hasKnownFinishBaseline(projectId)'));
+  console.log('Finish delta restore requires a confirmed sparse baseline PASS');
+}
+
+// Phase 4: received project metadata must roll back on local persistence failure.
+{
+  const store=read('../src/js/projects/project-store.js');
+  assert.ok(store.includes('export function updateProjectFieldsWithStatus('));
+  assert.ok(store.includes("PROJECT_FIELDS_PERSIST_ROLLBACK"));
+  assert.ok(store.includes('entry.project = previousProject;'));
+
+  const controller=read('../src/js/projects/project-controller.js');
+  assert.ok(controller.includes('updateProjectFieldsWithStatus(project.projectId, project)'));
+  assert.ok(controller.includes("受信した案件情報を端末へ保存できませんでした。"));
+  assert.ok(controller.includes("markError(new Error('受信した案件情報を端末へ保存できませんでした。'))"));
+  console.log('Received project metadata requires durable local persistence PASS');
+}
+
+// Phase 4: restart photo recovery must prefer durable IndexedDB edits and requeue them.
+{
+  const controller=read('../src/js/projects/project-controller.js');
+  const start=controller.indexOf('async function recoverCommittedLocalPhotos(');
+  const end=controller.indexOf('async function openFirestoreProjectSession(',start);
+  const block=controller.slice(start,end);
+  assert.ok(block.includes('getSavedCameraPhotosForProject(projectId)'));
+  assert.ok(block.includes("if (!previous && localBlobUploadStatus !== 'pending') return;"));
+  assert.ok(block.includes("mergeRecordByFieldEditedAt('photo', previous, local, { prefer: 'incoming' })"));
+  assert.ok(block.includes("recordType: 'photo', recordId: id, operation: 'set', record: merged"));
+  assert.ok(block.indexOf('await recoverCommittedLocalPhotos(target)') === -1);
+  assert.ok(controller.indexOf('await recoverCommittedLocalPhotos(target)') < controller.indexOf('const syncMeta = target.syncMeta'));
+  console.log('Phase4 sparse baseline, metadata durability and local photo recovery contracts PASS');
+}
