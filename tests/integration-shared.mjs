@@ -329,3 +329,29 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(restarted.acknowledgeUnsentEntries([old]),0);
   console.log('Fresh module restart retains latest unsent records without pagehide PASS');
 }
+
+{
+  const source=read('../src/js/photos/photo-local-store.js');
+  const start=source.indexOf('export async function saveCapturedPhoto(');
+  const end=source.indexOf('export async function updateCameraPhotoRecord(',start);
+  assert.ok(start>=0 && end>start);
+  let fail=true, notified=0, calls=[];
+  const save=new Function('resolveProjectId','saveEditedPhotoLocally','publish',
+    source.slice(start,end).replace(/^export /gm,'')+';return saveCapturedPhoto;')(
+    id=>id||'P',async args=>{calls.push(args);if(fail)throw Error('transaction aborted');},()=>notified++);
+  const record={photoId:'X',fileName:'x.jpg',capturedAt:'2026-01-01T00:00:00Z'};
+  const originalBlob=new Blob(['original']),completedBlob=new Blob(['completed']);
+  const input={record,originalBlob,completedBlob};
+  await assert.rejects(save(input),/transaction aborted/);
+  assert.equal(notified,0);
+  fail=false;
+  await save(input);
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[1].records,[record]);
+  assert.equal(calls[1].originalBlob,originalBlob);
+  assert.equal(calls[1].completedBlob,completedBlob);
+  assert.equal(calls[1].projectId,'P');
+  assert.equal(calls[1].editedAt,record.capturedAt);
+  assert.equal(notified,1);
+  console.log('Capture uses single local image/record transaction and publishes only on success PASS');
+}

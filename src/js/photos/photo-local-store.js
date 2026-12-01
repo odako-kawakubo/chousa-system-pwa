@@ -194,7 +194,7 @@ export async function savePhotoBlob(photoId, variant, blob, metadata = {}) {
 }
 
 /**
- * 電子看板編集・部屋情報更新で共用するローカル確定処理。
+ * 撮影・電子看板編集・部屋情報更新で共用するローカル確定処理。
  * original/completedおよび影響を受ける全cameraPhotoRecordsを
  * 単一IndexedDBトランザクションで保存し、途中失敗時は一括中止する。
  */
@@ -473,16 +473,17 @@ export async function saveCapturedPhoto({ record, originalBlob, completedBlob, p
     throw new Error('写真の保存先案件を確認できませんでした。');
   }
 
-  const metadata = {
+  await saveEditedPhotoLocally({
+    photoId: record.photoId,
     projectId: resolvedProjectId,
-    createdAt: record.capturedAt,
+    originalBlob,
+    completedBlob,
     fileName: record.fileName,
-    uploadStatus: 'pending'
-  };
-
-  await savePhotoBlob(record.photoId, 'original', originalBlob, metadata);
-  await savePhotoBlob(record.photoId, 'completed', completedBlob, metadata);
-  await saveCameraPhotoRecord(record);
+    capturedAt: record.capturedAt,
+    editedAt: record.capturedAt,
+    records: [record]
+  });
+  publish();
 }
 
 /** 撮影後編集でphotoRecordのローカル永続版だけ更新する。 */
