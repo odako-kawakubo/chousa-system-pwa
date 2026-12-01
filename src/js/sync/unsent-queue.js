@@ -7,6 +7,7 @@
  */
 
 const STORAGE_KEY = 'chousa-firestore-unsent-v0161c';
+let queueRevision = 0;
 
 export class UnsentStorageError extends Error {
   constructor(action, cause) {
@@ -109,6 +110,7 @@ export function putUnsentBatch(entries = []) {
   const map = loadMap();
   const keys = entries.map(entry => stageUnsent(map, entry).key);
   persist(map);
+  queueRevision += 1;
   return keys.map(key => map.get(key));
 }
 
@@ -135,7 +137,10 @@ export function acknowledgeUnsentEntries(entries = []) {
     map.delete(key);
     removed += 1;
   }
-  if (removed) persist(map);
+  if (removed) {
+    persist(map);
+    queueRevision += 1;
+  }
   return removed;
 }
 
@@ -158,13 +163,17 @@ export function replaceUnsentIfMatching(expected, replacement = null) {
     });
   } else map.delete(key);
   persist(map);
+  queueRevision += 1;
   return true;
 }
 
 export function removeUnsent(projectId, recordType, recordId) {
   const map = loadMap();
   const deleted = map.delete(makeKey(projectId, recordType, recordId));
-  if (deleted) persist(map);
+  if (deleted) {
+    persist(map);
+    queueRevision += 1;
+  }
   return deleted;
 }
 
@@ -177,8 +186,18 @@ export function listUnsent({ projectId = '', limit = 0 } = {}) {
 
 export function clearUnsentForProject(projectId) {
   const map = loadMap();
+  let changed = false;
   Array.from(map.entries()).forEach(([key, item]) => {
-    if (item.projectId === String(projectId)) map.delete(key);
+    if (item.projectId !== String(projectId)) return;
+    map.delete(key);
+    changed = true;
   });
-  persist(map);
+  if (changed) {
+    persist(map);
+    queueRevision += 1;
+  }
+}
+
+export function getUnsentQueueRevision() {
+  return queueRevision;
 }
