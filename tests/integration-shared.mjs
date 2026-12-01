@@ -128,3 +128,17 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(q.acknowledgeUnsentEntries([item]),1);
   console.log('Unsent queue regression: persistence, acknowledgement, replacement PASS');
 }
+
+// Sync status must remain readable even when the queue cannot be read.
+{
+  const source = read('../src/js/sync/sync-status.js').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
+  const status = new Function('listUnsent','getCurrentProject','getOpenProjectId','localStorage','navigator',
+    source+';return {getSyncStatus};')(
+    ()=>{throw Error('queue unreadable')}, ()=>({projectId:'P'}), ()=> 'P',
+    {getItem:()=>null}, {onLine:true});
+  const state = status.getSyncStatus();
+  assert.equal(state.unsentCount,null);
+  assert.equal(state.lamp,'error');
+  assert.ok(state.queueReadError);
+  console.log('Sync status remains readable on queue failure PASS');
+}

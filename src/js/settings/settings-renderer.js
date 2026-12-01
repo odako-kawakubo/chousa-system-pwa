@@ -182,7 +182,7 @@ export function renderSettingsTab(root, viewModel) {
             <div class="settings-status-list">
               <div><span>Firestore</span><b data-settings-sync-firestore>${escapeHtml(viewModel.sync.text)}</b></div>
               <div><span>最終同期</span><b data-settings-sync-time>${escapeHtml(formatSyncTime(viewModel.sync.lastSyncedAt))}</b></div>
-              <div><span>未送信</span><b data-settings-sync-unsent>${escapeHtml(viewModel.sync.unsentCount)}件</b></div>
+              <div><span>未送信</span><b data-settings-sync-unsent>${viewModel.sync.unsentCount === null ? '読込エラー' : escapeHtml(viewModel.sync.unsentCount) + '件'}</b></div>
             </div>
           </section>
 

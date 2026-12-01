@@ -354,7 +354,14 @@ async function retryUnsentBatchNow({
       ...result, ok: false, completed: false, reason: 'queue-cleanup-failed',
       remoteCommitted: true, remaining: remainingBefore
     };
-    const allAfter = listUnsent({ projectId: id });
+    let allAfter;
+    try {
+      allAfter = listUnsent({ projectId: id });
+    } catch (error) {
+      markError(error);
+      return { ...result, ok: false, remoteCommitted: true, completed: false,
+        remaining: null, totalRemaining: null, reason: 'queue-read-failed', error };
+    }
     const remaining = selectEntries(allAfter).length;
     syncDiagnosticLog('UNSENT_BULK_BATCH_OK', {
       projectId: id,

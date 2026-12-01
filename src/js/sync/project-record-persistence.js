@@ -282,9 +282,7 @@ export function retryUnsentForProject(project, options = {}) {
       recordTypes: options.recordTypes || null,
       excludeRecordTypes: options.excludeRecordTypes || null
     });
-    if (result?.ok) {
-      applyCommittedFinishEntries(project.projectId, result.committedEntries || []);
-    }
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
     return result;
   });
 }
@@ -294,7 +292,7 @@ export function retryUnsentForProject(project, options = {}) {
  * 案件Documentを最初に確定し、その後Record未送信を50件ずつ送り切る。
  * 1batchでも失敗したら停止し、残りはUNSENTへ保持する。
  */
-export async function syncQueuedProjectMetadataOnRecovery(project) {
+async function syncQueuedProjectMetadata(project) {
   if (!shouldSyncProject(project)) {
     return { ok: true, skipped: true, sent: 0, remaining: 0, completed: true };
   }
@@ -341,8 +339,8 @@ export async function syncQueuedProjectMetadataOnRecovery(project) {
   return {
     ...result,
     sent: Number(result?.sent || 0),
-    remaining: listUnsent({ projectId }).length,
-    completed: Boolean(result?.ok)
+    remaining: result?.totalRemaining ?? null,
+    completed: Boolean(result?.ok && result?.completed)
   };
 }
 
@@ -350,7 +348,7 @@ export async function syncQueuedProjectMetadataOnRecovery(project) {
  * M-04のremote merge完了後に、Record未送信だけを50件ずつ自動送信する。
  * 1batch失敗時は停止し、残りをUNSENTへ保持する。
  */
-export async function syncQueuedRecordsOnRecovery(project) {
+async function syncQueuedRecords(project) {
   if (!shouldSyncProject(project)) {
     return { ok: true, skipped: true, sent: 0, remaining: 0, completed: true };
   }
@@ -358,13 +356,15 @@ export async function syncQueuedRecordsOnRecovery(project) {
   const projectId = String(project.projectId);
   let sent = 0;
   while (true) {
-    const remainingRecords = listUnsent({ projectId })
-      .filter((item) => item.recordType !== 'project');
+    let queued;
+    try { queued = listUnsent({ projectId }); }
+    catch (error) { return { ok: false, sent, remaining: null, completed: false, reason: 'queue-read-failed', error }; }
+    const remainingRecords = queued.filter((item) => item.recordType !== 'project');
     if (!remainingRecords.length) {
       return {
         ok: true,
         sent,
-        remaining: listUnsent({ projectId }).length,
+        remaining: queued.length,
         completed: true
       };
     }
@@ -378,7 +378,7 @@ export async function syncQueuedRecordsOnRecovery(project) {
       return {
         ...result,
         sent,
-        remaining: listUnsent({ projectId }).length,
+        remaining: result?.totalRemaining ?? null,
         completed: false
       };
     }
@@ -400,6 +400,20 @@ export async function syncQueuedRecordsOnRecovery(project) {
       };
     }
   }
+}
+
+/** Queue read failure is not an empty queue or a completed recovery. */
+export async function syncQueuedProjectMetadataOnRecovery(project) {
+  try { return await syncQueuedProjectMetadata(project); }
+  catch (error) {
+    if (error?.name !== 'UnsentStorageError') throw error;
+    return { ok: false, sent: 0, remaining: null, completed: false,
+      reason: 'queue-read-failed', error };
+  }
+}
+
+export async function syncQueuedRecordsOnRecovery(project) {
+  return syncQueuedRecords(project);
 }
 
 /**
