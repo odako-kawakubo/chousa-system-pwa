@@ -7,7 +7,7 @@ import * as photoRecordStore from '../store/photo-record-store.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { resolveEditorOriginalPhoto } from './photo-original-source.js';
 import { composeCompletedPhotoBlob } from './photo-completed-composer.js';
-import { saveEditedPhotoLocally, notifyEditedPhotoSaved } from './photo-local-store.js';
+import { saveEditedPhotoLocally, savePhotoOperationLocally, getPhotoBlob, notifyEditedPhotoSaved } from './photo-local-store.js';
 import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { setLocalPhotoPreview } from './photo-preview-manager.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
@@ -65,6 +65,11 @@ export function persistCompletedPhotoUpdate(prepared, nextFields, source, option
     const project = getCurrentProject();
     const current = photoRecordStore.get(photoId);
     if (!current || current.deleted) throw new Error('写真レコードが見つかりません。');
+    const beforeRecords = photoRecordStore.exportSnapshot();
+    const previousCompletedBlob = await getPhotoBlob(photoId, 'completed');
+    const previousOriginalBlob = options.originalBlob instanceof Blob
+      ? await getPhotoBlob(photoId, 'original')
+      : null;
 
     const planned = photoRecordStore.planSet({
       ...current,
@@ -110,7 +115,48 @@ export function persistCompletedPhotoUpdate(prepared, nextFields, source, option
     const updated = photoRecordStore.get(photoId);
     setLocalPhotoPreview(photoId, prepared.completedBlob);
     const persistedRecords = ordered.map((record) => photoRecordStore.get(record.photoId) || record);
-    queueMetadataGroup(project, persistedRecords, source);
+
+    try {
+      queueMetadataGroup(project, persistedRecords, source);
+    } catch (error) {
+      photoRecordStore.replaceAll(beforeRecords);
+      const changedIds = new Set(ordered.map((record) => record.photoId));
+      const rollbackBlobUpdates = [];
+      if (previousCompletedBlob instanceof Blob) {
+        rollbackBlobUpdates.push({
+          photoId,
+          completedBlob:previousCompletedBlob,
+          fileName:current.fileName,
+          capturedAt:current.capturedAt,
+          editedAt:current.lastEditedAt || current.capturedAt
+        });
+      }
+      if (previousOriginalBlob instanceof Blob) {
+        const target = rollbackBlobUpdates[0] || {
+          photoId,
+          fileName:current.fileName,
+          capturedAt:current.capturedAt,
+          editedAt:current.lastEditedAt || current.capturedAt
+        };
+        target.originalBlob = previousOriginalBlob;
+        if (!rollbackBlobUpdates.length) rollbackBlobUpdates.push(target);
+      }
+      try {
+        await savePhotoOperationLocally({
+          projectId:startedProjectId,
+          blobUpdates:rollbackBlobUpdates,
+          records:beforeRecords.filter((record) => changedIds.has(record.photoId))
+        });
+        if (previousCompletedBlob instanceof Blob) {
+          setLocalPhotoPreview(photoId, previousCompletedBlob);
+        }
+        notifyEditedPhotoSaved();
+      } catch (rollbackError) {
+        console.error('写真編集のローカル状態を復元できませんでした。', rollbackError);
+      }
+      throw error;
+    }
+
     notifyEditedPhotoSaved();
     return updated;
   });
