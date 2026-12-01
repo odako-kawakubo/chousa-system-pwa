@@ -753,3 +753,35 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(controller.indexOf('await recoverCommittedLocalPhotos(target)') < controller.indexOf('const syncMeta = target.syncMeta'));
   console.log('Phase4 sparse baseline, metadata durability and local photo recovery contracts PASS');
 }
+
+
+// Phase 4: offline restart restores Snapshot first, then overlays every unsent record type.
+{
+  const persistence=read('../src/js/sync/project-record-persistence.js');
+  assert.ok(persistence.includes('export function restoreLocalProjectSnapshotWithUnsent('));
+  assert.ok(persistence.includes("queued.filter((item) => item.recordType === 'material')"));
+  assert.ok(persistence.includes("queued.filter((item) => item.recordType === 'photo')"));
+  assert.ok(persistence.includes("queued.filter((item) => item.recordType === 'finish')"));
+  assert.ok(persistence.includes('sparseFinishRecordsFromFull(target.finishRecords || [])'));
+  assert.ok(persistence.includes('restoreFinishRecordsFromSparse('));
+
+  const controller=read('../src/js/projects/project-controller.js');
+  const recovery=controller.indexOf('await recoverCommittedLocalPhotos(target)');
+  const overlay=controller.indexOf('target = restoreLocalProjectSnapshotWithUnsent(target)');
+  const baseline=controller.indexOf('const syncMeta = target.syncMeta');
+  assert.ok(recovery>=0 && overlay>recovery && baseline>overlay);
+  console.log('Offline restart overlays unsent project material finish and photo records PASS');
+}
+
+// Phase 4: legacy full project metadata writes must not overwrite an existing remote project blindly.
+{
+  const source=read('../src/js/sync/project-record-persistence.js');
+  const start=source.indexOf('async function syncQueuedProjectMetadata(');
+  const end=source.indexOf('/**\n * M-04のremote merge完了後',start);
+  const block=source.slice(start,end);
+  assert.ok(block.includes('readProjectMetadataForProject(project)'));
+  assert.ok(block.includes("reason: 'project-metadata-full-write-conflict'"));
+  assert.ok(block.includes('subsequentPatch'));
+  assert.ok(block.includes('partialProjectMetadata: true'));
+  console.log('Project metadata recovery guards full-write conflicts PASS');
+}
