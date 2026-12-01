@@ -255,3 +255,33 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(navigations,1);
   console.log('Home navigation requires successful session close PASS');
 }
+
+{
+  const source=read('../src/js/photos/photo-record-actions.js');
+  const helper=source.slice(source.indexOf('function queuePhotoMetadataPersistence('),source.indexOf('export async function importPickedPhotoFiles('));
+  const actions=source.slice(source.indexOf('export async function deletePhotos(')).replace(/^export /gm,'');
+  let records=[{photoId:'A',isRepresentative:true},{photoId:'B',isRepresentative:false}];
+  const stored=[], queued=[];
+  const store={
+    get:id=>records.find(x=>x.photoId===id),
+    getAll:()=>records,
+    batch:fn=>fn(),
+    markDeleted:id=>{records=records.map(x=>x.photoId===id?{...x,deleted:true,isRepresentative:false}:x);},
+    setRepresentative:id=>{records=records.map(x=>({...x,isRepresentative:x.photoId===id}));return true;},
+    set:record=>{records=records.map(x=>x.photoId===record.photoId?record:x);return record;}
+  };
+  const api=new Function('getCurrentProject','photoRecordStore','removePhotoPreview','touchFieldEditedAt','updateCameraPhotoRecord','persistPhotoForProject','syncDiagnosticLog',
+    helper+actions+';return {deletePhotos,setRepresentativePhoto};')(
+    ()=>({projectId:'P'}),store,()=>{},()=>({}),async record=>{stored.push(record.photoId);},
+    (project,record)=>{queued.push({projectId:project.projectId,id:record.photoId});return new Promise(()=>{});},()=>{});
+  const representative=await api.setRepresentativePhoto('B');
+  assert.equal(representative.length,2);
+  assert.equal(stored.length,2);
+  assert.equal(queued.length,2);
+  const deleted=await api.deletePhotos(['B']);
+  assert.equal(deleted.length,1);
+  assert.equal(stored.length,3);
+  assert.equal(queued.length,3);
+  assert.ok(queued.every(x=>x.projectId==='P'));
+  console.log('Photo delete and representative actions do not await network PASS');
+}

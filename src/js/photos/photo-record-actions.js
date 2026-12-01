@@ -32,10 +32,6 @@ function photoWithEditedFields(record, fields = null, confirmedAt = Date.now()) 
   });
 }
 
-function persistPhoto(record, reason = 'photo-actions-save') {
-  return persistPhotoForProject(getCurrentProject(), record, reason);
-}
-
 let lastImportPhotoTimestamp = 0;
 
 /**
@@ -51,10 +47,10 @@ function nextPhotoId() {
  * ローカル保存確定後のFirestoreメタデータ同期。
  * 撮影・ファイル取込のどちらも通信を待たず、失敗時は既存の未送信キューに委ねる。
  */
-function queuePhotoMetadataPersistence(record, reason) {
-  void persistPhoto(record, reason)
+function queuePhotoMetadataPersistence(project, record, reason) {
+  void persistPhotoForProject(project, record, reason)
     .then((result) => {
-      syncDiagnosticLog(result?.ok ? 'PHOTO_FIRESTORE_SAVE_OK' : 'PHOTO_FIRESTORE_SAVE_QUEUED', {
+      syncDiagnosticLog(result?.ok ? 'PHOTO_FIRESTORE_SAVE_OK' : result?.queued ? 'PHOTO_FIRESTORE_SAVE_QUEUED' : 'PHOTO_FIRESTORE_SAVE_ERROR', {
         photoId: record.photoId,
         queued: Boolean(result?.queued),
         reason: result?.reason || ''
@@ -73,6 +69,7 @@ export async function importPickedPhotoFiles(context, fileList) {
   const files = [...(fileList || [])].filter((file) => file instanceof Blob);
   if (!context || !files.length) return [];
 
+  const project = getCurrentProject();
   const storedRecords = [];
   for (const file of files) {
     const photoId = nextPhotoId();
@@ -116,7 +113,7 @@ export async function importPickedPhotoFiles(context, fileList) {
     const stored = photoRecordStore.set(record);
     await updateCameraPhotoRecord(stored);
     storedRecords.push(stored);
-    queuePhotoMetadataPersistence(stored, 'photo-import-save');
+    queuePhotoMetadataPersistence(project, stored, 'photo-import-save');
   }
 
   return storedRecords;
@@ -127,6 +124,7 @@ export async function registerCapturedPhoto({ record, originalBlob, completedBlo
   renderAfter = true
 } = {}) {
   if (!record?.photoId) throw new Error('photoIdがありません。');
+  const project = getCurrentProject();
 
   // 撮影成立の境界はローカル正本（IndexedDB）への保存完了まで。
   // Firestore / OneDrive の通信状態で次の撮影を止めない。
@@ -148,7 +146,7 @@ export async function registerCapturedPhoto({ record, originalBlob, completedBlo
 
   // Firestoreメタデータ保存は未送信キュー付きの後追い処理。
   // 失敗・遅延してもローカル保存済み写真の撮影完了を巻き戻さない。
-  queuePhotoMetadataPersistence(stored, 'photo-camera-save');
+  queuePhotoMetadataPersistence(project, stored, 'photo-camera-save');
 
   return stored;
 }
@@ -165,6 +163,7 @@ export async function startPhotoEditSequence(photoIds) {
 }
 
 export async function deletePhotos(photoIds) {
+  const project = getCurrentProject();
   const ids = [...(photoIds || [])].filter((photoId) => {
     const record = photoRecordStore.get(photoId);
     return record && !record.deleted;
@@ -194,15 +193,14 @@ export async function deletePhotos(photoIds) {
     changed.push(next);
   });
 
-  await Promise.all(changed.map(async (record) => {
-    await updateCameraPhotoRecord(record);
-    await persistPhoto(record, 'photo-delete-save');
-  }));
+  await Promise.all(changed.map((record) => updateCameraPhotoRecord(record)));
+  changed.forEach((record) => queuePhotoMetadataPersistence(project, record, 'photo-delete-save'));
 
   return changed;
 }
 
 export async function setRepresentativePhoto(photoId) {
+  const project = getCurrentProject();
   const before = new Map(photoRecordStore.getAll().map((record) => [record.photoId, { ...record }]));
   if (!photoRecordStore.setRepresentative(photoId)) return [];
 
@@ -217,6 +215,7 @@ export async function setRepresentativePhoto(photoId) {
     changed.push(next);
   });
 
-  await Promise.all(changed.map((record) => persistPhoto(record, 'photo-representative-save')));
+  await Promise.all(changed.map((record) => updateCameraPhotoRecord(record)));
+  changed.forEach((record) => queuePhotoMetadataPersistence(project, record, 'photo-representative-save'));
   return changed;
 }
