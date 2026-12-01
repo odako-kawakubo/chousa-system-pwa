@@ -60,19 +60,60 @@ jobs:
           node --check tests/output-11L.mjs
           node --check tests/integration-shared.mjs
 
-      - name: Run shared regression suite
+      - name: Run multi-building regression group
         shell: bash
         run: |
           set -euo pipefail
           node tests/multi-building-11A.mjs
           node tests/multi-building-11G.mjs
           node tests/multi-building-11G-service.mjs
+
+      - name: Mark multi-building group passed
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          payload='{"state":"success","context":"firebase-review-multibuilding","description":"Multi-building regressions passed"}'
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+
+      - name: Run output regression group
+        shell: bash
+        run: |
+          set -euo pipefail
           node tests/output-11H.mjs
           node tests/output-11I.mjs
           node tests/output-11J.mjs
           node tests/multi-building-11K.mjs
           node tests/output-11L.mjs
-          node tests/integration-shared.mjs
+
+      - name: Mark output group passed
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          payload='{"state":"success","context":"firebase-review-output","description":"Output regressions passed"}'
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+
+      - name: Run shared integration contract
+        shell: bash
+        run: node tests/integration-shared.mjs
+
+      - name: Mark integration contract passed
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          payload='{"state":"success","context":"firebase-review-integration","description":"Shared integration contract passed"}'
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
 
       - name: Mark review tests passed
         shell: bash
