@@ -55,7 +55,7 @@ import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { applyProjectRecordChanges } from './project-record-apply.js';
 import * as boardSettingsStore from '../settings/board-settings-store.js';
 import { refreshSettingsTab } from '../settings/settings-controller.js';
-import { listUnsent, putUnsent } from '../sync/unsent-queue.js';
+import { listUnsent, putUnsent, getUnsentQueueRevision } from '../sync/unsent-queue.js';
 import { getSavedCameraPhotosForProject } from '../photos/photo-local-store.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from '../sync/record-field-merge.js';
 import { resolveVisualPhotoMetadata } from '../sync/photo-visual-metadata.js';
@@ -355,20 +355,46 @@ async function openFirestoreProjectSession(target) {
 
   try {
     syncDiagnosticLog('SYNC_CATCHUP_START', { projectId: project.projectId, useLocalSnapshot });
-    const remote = await readProjectRecordsForProject(project, {
-      cursors: useLocalSnapshot ? cursors : null,
-      finishChangeCursor: useLocalSnapshot ? finishChangeCursor : null,
-      baseRecords: useLocalSnapshot ? {
-        finishRecords: target.finishRecords || [],
-        materialRecords: target.materialRecords || [],
-        photoRecords: target.photoRecords || []
-      } : null
-    });
-    const typeModes = remote.typeModes || {
-      finish: remote.mode,
-      material: remote.mode,
-      photo: remote.mode
-    };
+    let remote = null;
+    let typeModes = null;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      remote = await readProjectRecordsForProject(project, {
+        cursors: useLocalSnapshot ? cursors : null,
+        finishChangeCursor: useLocalSnapshot ? finishChangeCursor : null,
+        baseRecords: useLocalSnapshot ? {
+          finishRecords: finishRecordStore.exportSnapshot(),
+          materialRecords: materialRecordStore.exportSnapshot(),
+          photoRecords: photoRecordStore.exportSnapshot()
+        } : null
+      });
+      typeModes = remote.typeModes || {
+        finish: remote.mode,
+        material: remote.mode,
+        photo: remote.mode
+      };
+
+      const hasFullReplacement = Object.values(typeModes).some((mode) => mode === 'full');
+      const currentUnsentRevision = getUnsentQueueRevision();
+      const stableForApply = !useLocalSnapshot
+        || !hasFullReplacement
+        || currentUnsentRevision === Number(remote.unsentRevision || 0);
+
+      if (stableForApply) break;
+
+      syncDiagnosticLog('SYNC_CATCHUP_RETRY_LOCAL_EDIT', {
+        projectId: project.projectId,
+        attempt,
+        readUnsentRevision: Number(remote.unsentRevision || 0),
+        currentUnsentRevision,
+        typeModes
+      });
+
+      if (attempt === 3) {
+        const error = new Error('同期復元中に端末編集が続いたため、ローカル変更を保護して同期適用を中止しました。');
+        error.name = 'ProjectCatchupLocalEditRaceError';
+        throw error;
+      }
+    }
     syncDiagnosticLog('SYNC_TYPE_READ_PLAN', {
       projectId: project.projectId,
       typeModes,
