@@ -163,3 +163,33 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
    assert.equal(sent.projectName,'new');
    console.log('Delayed settings send preserves newer queued edit PASS');
  }
+
+{
+  const source = read('../src/js/firestore/firestore-repository.js');
+  const start = source.indexOf('function writeWithQueue(');
+  const end = source.indexOf('function normalizeBoardSettings(',start);
+  assert.ok(start>=0 && end>start);
+  const entries = new Map(), sent = [];
+  let release;
+  let chain = new Promise(resolve=>{release=resolve;});
+  const api = new Function('putUnsent','listUnsent','enqueueRepositoryWrite','commitRecordEntries','isManualOffline','isNetworkOnline','syncDiagnosticLog','markError','beginFirestoreActivity','endFirestoreActivity','retryPastUnsent','PASSIVE_RETRY_LIMIT',
+    source.slice(start,end).replace(/^export /gm,'')+';return {saveFinishRecord,saveMaterialRecord,savePhotoRecord,deleteFinishRecord};')(
+    entry=>{const saved=JSON.parse(JSON.stringify(entry));entries.set(entry.recordType+'|'+entry.recordId,saved);return saved;},
+    ()=>[...entries.values()],
+    run=>{const next=chain.then(run,run);chain=next.catch(()=>{});return next;},
+    async batch=>{sent.push(...batch);for(const item of batch){const key=item.recordType+'|'+item.recordId;if(entries.get(key)===item)entries.delete(key);}return {ok:true,committedEntries:batch};},
+    ()=>false,()=>true,()=>{},()=>{},()=>{},()=>{},async()=>({ok:true,sent:0}),3);
+  const first=api.saveFinishRecord({projectId:'P',record:{finishId:'F',value:'old'}});
+  const second=api.saveFinishRecord({projectId:'P',record:{finishId:'F',value:'new'}});
+  const third=api.saveMaterialRecord({projectId:'P',record:{materialId:'M',name:'material'}});
+  const fourth=api.savePhotoRecord({projectId:'P',record:{photoId:'X'}});
+  assert.equal(entries.size,3);
+  assert.equal(entries.get('finish|F').record.value,'new');
+  assert.equal(sent.length,0);
+  release();
+  await Promise.all([first,second,third,fourth]);
+  assert.equal(sent.filter(item=>item.recordType==='finish').length,1);
+  assert.equal(sent.find(item=>item.recordType==='finish').record.value,'new');
+  assert.equal(entries.size,0);
+  console.log('Local queue persists immediately despite blocked network chain PASS');
+}

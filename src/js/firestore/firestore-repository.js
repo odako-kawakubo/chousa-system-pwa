@@ -470,7 +470,7 @@ function toTimestamp(value) {
 /**
  * 単一Firestore書き込みを実行し、失敗時は未送信キューへ残す。成功時は該当キュー項目を除去し、同期状態を更新する。
  */
-async function writeWithQueue({
+function writeWithQueue({
   projectId,
   environment,
   recordType,
@@ -500,14 +500,29 @@ async function writeWithQueue({
     networkOnline: isNetworkOnline()
   });
 
-  let pending;
   try {
-    pending = putUnsent(entry);
+    putUnsent(entry);
   } catch (error) {
     markError(error);
     syncDiagnosticLog('WRITE_QUEUE_ERROR', { projectId, recordType, recordId, operation, source, message: error?.message || String(error) });
-    return { ok: false, queued: false, operation, reason: 'queue-save-failed', error };
+    return Promise.resolve({ ok: false, queued: false, operation, reason: 'queue-save-failed', error });
   }
+  return enqueueRepositoryWrite(() => sendQueuedRecord(entry, source));
+}
+
+/** Network phase: use the latest durable entry, not the original request payload. */
+async function sendQueuedRecord(entry, source) {
+  const { projectId, environment, recordType, recordId, operation } = entry;
+  let pending;
+  try {
+    pending = listUnsent({ projectId }).find(item =>
+      item.recordType === recordType && item.recordId === String(recordId)
+      && (item.environment || 'production') === environment);
+  } catch (error) {
+    markError(error);
+    return { ok: false, queued: false, operation, reason: 'queue-read-failed', error };
+  }
+  if (!pending) return { ok: true, skipped: true, operation, committedEntries: [], reason: 'already-drained' };
   if (isManualOffline() || !isNetworkOnline()) {
     return { ok: false, queued: true, operation, offline: true,
       reason: isManualOffline() ? 'manual-offline' : 'network-offline' };
@@ -544,7 +559,7 @@ async function writeWithQueue({
  * finish RecordをFirestoreへ保存する公開API。Record本体とfinish change logを同時に書く。
  */
 export function saveFinishRecord({ projectId, environment = 'production', record, source = 'finish-unspecified' }) {
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'finish',
@@ -552,7 +567,7 @@ export function saveFinishRecord({ projectId, environment = 'production', record
     operation: 'set',
     localRecord: record,
     source
-  }));
+  });
 }
 
 /**
@@ -560,7 +575,7 @@ export function saveFinishRecord({ projectId, environment = 'production', record
  */
 export function deleteFinishRecord({ projectId, environment = 'production', record, source = 'finish-delete-unspecified' }) {
   if (!record?.finishId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'finish',
@@ -568,14 +583,14 @@ export function deleteFinishRecord({ projectId, environment = 'production', reco
     operation: 'delete',
     localRecord: record,
     source
-  }));
+  });
 }
 
 /**
  * material RecordをFirestoreへ保存する公開API。失敗時は未送信キューへ残す。
  */
 export function saveMaterialRecord({ projectId, environment = 'production', record, source = 'material-unspecified' }) {
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'material',
@@ -583,7 +598,7 @@ export function saveMaterialRecord({ projectId, environment = 'production', reco
     operation: 'set',
     localRecord: record,
     source
-  }));
+  });
 }
 
 /**
@@ -592,7 +607,7 @@ export function saveMaterialRecord({ projectId, environment = 'production', reco
  */
 export function deleteMaterialRecord({ projectId, environment = 'production', record, source = 'material-delete-unspecified' }) {
   if (!record?.materialId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'material',
@@ -600,14 +615,14 @@ export function deleteMaterialRecord({ projectId, environment = 'production', re
     operation: 'delete',
     localRecord: record,
     source
-  }));
+  });
 }
 
 /**
  * photo RecordをFirestoreへ保存する公開API。写真binaryではなくRecordメタデータを扱う。
  */
 export function savePhotoRecord({ projectId, environment = 'production', record, source = 'photo-unspecified' }) {
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'photo',
@@ -615,7 +630,7 @@ export function savePhotoRecord({ projectId, environment = 'production', record,
     operation: 'set',
     localRecord: record,
     source
-  }));
+  });
 }
 
 function normalizeBoardSettings(board = {}, project = {}) {

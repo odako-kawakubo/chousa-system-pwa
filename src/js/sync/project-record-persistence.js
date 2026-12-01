@@ -180,18 +180,16 @@ function applyRetryResultToKnownFinish(projectId, result) {
  */
 export function persistFinishForProject(project, record, source = 'finish-unspecified') {
   if (!shouldSyncProject(project) || !record?.finishId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await saveFinishRecord({
+  const request = saveFinishRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) {
-      knownFinishMap(project.projectId).set(String(record.finishId), { ...record });
-      persistSparseCache();
-      applyRetryResultToKnownFinish(project.projectId, result);
-    }
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
@@ -201,18 +199,16 @@ export function persistFinishForProject(project, record, source = 'finish-unspec
  */
 export function deleteFinishForProject(project, record, source = 'finish-delete-unspecified') {
   if (!shouldSyncProject(project) || !record?.finishId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await deleteFinishRecord({
+  const request = deleteFinishRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) {
-      knownFinishMap(project.projectId).delete(String(record.finishId));
-      persistSparseCache();
-      applyRetryResultToKnownFinish(project.projectId, result);
-    }
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
@@ -223,14 +219,16 @@ export function deleteFinishForProject(project, record, source = 'finish-delete-
  */
 export function persistMaterialForProject(project, record, source = 'material-unspecified') {
   if (!shouldSyncProject(project) || !record?.materialId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await saveMaterialRecord({
+  const request = saveMaterialRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) applyRetryResultToKnownFinish(project.projectId, result);
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
@@ -241,14 +239,16 @@ export function persistMaterialForProject(project, record, source = 'material-un
  */
 export function deleteMaterialForProject(project, record, source = 'material-history-delete') {
   if (!shouldSyncProject(project) || !record?.materialId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await deleteMaterialRecord({
+  const request = deleteMaterialRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) applyRetryResultToKnownFinish(project.projectId, result);
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
@@ -258,14 +258,16 @@ export function deleteMaterialForProject(project, record, source = 'material-his
  */
 export function persistPhotoForProject(project, record, source = 'photo-unspecified') {
   if (!shouldSyncProject(project) || !record?.photoId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await savePhotoRecord({
+  const request = savePhotoRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) applyRetryResultToKnownFinish(project.projectId, result);
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
