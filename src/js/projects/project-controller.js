@@ -15,6 +15,7 @@ import {
   getProject,
   getProjectList,
   saveProjectSnapshot,
+  saveProjectSnapshotWithStatus,
   getProjectSyncMeta,
   updateProjectFields
 } from './project-store.js';
@@ -70,7 +71,8 @@ import {
   recordProjectSyncDeviceContact,
   cleanupProjectFinishChangeLogIfDue,
   getProjectRecordCursors,
-  updateProjectRecordCursors
+  updateProjectRecordCursors,
+  persistProjectSyncProgress
 } from './project-sync-meta.js';
 
 let stopActiveProjectRecords = null;
@@ -413,7 +415,12 @@ async function openFirestoreProjectSession(target) {
         },
         source: 'initial-firestore-restore'
       };
-      saveProjectSnapshot(restored);
+      const restoredSave = saveProjectSnapshotWithStatus(restored);
+      if (!restoredSave.persisted) {
+        const error = new Error('Firestoreから受信した案件データを端末へ保存できませんでした。同期位置は更新していません。');
+        error.name = 'ProjectSnapshotStorageError';
+        throw error;
+      }
       openProjectSession(restored);
       refreshMaterialUsageDerivedFields('remote-rebuild');
       refreshMaterialList();
@@ -436,24 +443,29 @@ async function openFirestoreProjectSession(target) {
         refreshMaterialUsageDerivedFields('remote-rebuild', { persist: false });
       }
 
-      if (remote.changes?.length) applyProjectRecordChanges(project, remote.changes);
+      let receiveApplyResult = { durable:true };
+      if (remote.changes?.length) {
+        receiveApplyResult = applyProjectRecordChanges(project, remote.changes);
+        if (!receiveApplyResult.durable) {
+          const error = new Error('Firestore差分を端末へ保存できませんでした。同期位置は更新していません。');
+          error.name = 'ProjectSnapshotStorageError';
+          throw error;
+        }
+      }
 
       if (replacedFullType) {
-        saveProjectSnapshot({
+        const fullSave = saveProjectSnapshotWithStatus({
           project,
           finishRecords: finishRecordStore.exportSnapshot(),
           materialRecords: materialRecordStore.exportSnapshot(),
           photoRecords: photoRecordStore.exportSnapshot(),
-          syncMeta: {
-            ...(target.syncMeta || {}),
-            recordCursors: normalizeProjectRecordCursors(remote.cursors),
-            finishChangeCursor: normalizeProjectFinishChangeCursor(remote.finishChangeCursor),
-            lastSyncedAt: Number(remote.lastSyncedAt || 0),
-            hasSyncedOnce: true,
-            lastSyncCompletedAt: Date.now()
-          },
           source: 'catchup-full-type-replace'
         });
+        if (!fullSave.persisted) {
+          const error = new Error('Firestore全件復元結果を端末へ保存できませんでした。同期位置は更新していません。');
+          error.name = 'ProjectSnapshotStorageError';
+          throw error;
+        }
         // full取得でも全画面refreshへ戻さない。置換されたRecord種別の影響だけを反映する。
         refreshProjectViewsForChanges(fullImpact);
       }
@@ -520,12 +532,16 @@ async function openFirestoreProjectSession(target) {
     });
 
     const caughtUpCursors = normalizeProjectRecordCursors(remote.cursors || cursors);
-    updateProjectRecordCursors(project.projectId, caughtUpCursors, {
+    const progressResult = persistProjectSyncProgress(project.projectId, {
+      recordCursors: caughtUpCursors,
+      finishChangeCursor: remote.finishChangeCursor || finishChangeCursor || null,
       completed: true,
       source: 'catchup'
     });
-    if (remote.finishChangeCursor) {
-      updateProjectFinishChangeCursor(project.projectId, remote.finishChangeCursor);
+    if (!progressResult.persisted) {
+      const error = new Error('同期位置を端末へ保存できませんでした。次回は前回位置から再取得します。');
+      error.name = 'ProjectSyncCursorStorageError';
+      throw error;
     }
 
     const deviceContactResult = await recordProjectSyncDeviceContact(
@@ -552,7 +568,10 @@ async function openFirestoreProjectSession(target) {
       onFinishCursor: (cursor) => {
         syncDiagnosticLog('SYNC_FINISH_CURSOR_ADVANCE', { projectId: project.projectId, cursor });
         if (token !== activeProjectStreamToken) return;
-        updateProjectFinishChangeCursor(project.projectId, cursor);
+        const result = updateProjectFinishChangeCursor(project.projectId, cursor);
+        if (result?.persisted === false) {
+          markError(new Error('finish同期位置を端末へ保存できませんでした。'));
+        }
       },
       onState: ({ recordType, fromCache }) => {
         syncDiagnosticLog('SYNC_LISTENER_STATE', {
@@ -577,7 +596,7 @@ async function openFirestoreProjectSession(target) {
           count: changes?.length || 0,
           types: (changes || []).map((change) => `${change.recordType}:${change.changeType}`)
         });
-        if (token !== activeProjectStreamToken) return;
+        if (token !== activeProjectStreamToken) return { durable:false };
         beginFirestoreActivity();
         try {
           const applyResult = applyProjectRecordChanges(project, changes);
@@ -585,13 +604,22 @@ async function openFirestoreProjectSession(target) {
             projectId: project.projectId,
             ...applyResult
           });
+          if (!applyResult.durable) {
+            markError(new Error('受信差分を端末へ保存できませんでした。同期位置は更新していません。'));
+            return applyResult;
+          }
           const nextCursors = newestCursorsFromChanges(
             changes,
             getProjectRecordCursors(project.projectId)
           );
-          updateProjectRecordCursors(project.projectId, nextCursors, {
+          const cursorResult = updateProjectRecordCursors(project.projectId, nextCursors, {
             source: 'listener-received-changes'
           });
+          if (!cursorResult.persisted) {
+            markError(new Error('受信差分の同期位置を端末へ保存できませんでした。'));
+            return { ...applyResult, durable:false, cursorPersisted:false };
+          }
+          return { ...applyResult, cursorPersisted:true };
         } finally {
           endFirestoreActivity(newestProjectChangeUpdatedAt(changes));
         }
