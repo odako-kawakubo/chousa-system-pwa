@@ -11,11 +11,11 @@
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626` |
-| 開発（develop） | v0.2.0 / `87de0bcb98f1c079961c04f6b1ce9ef530f8eded`（文書更新前の検証済みSHA） |
+| 開発（develop） | v0.2.0 / `aa1603e38d5be981040ad23ce8f4c442c472c168`（A＋B作業開始前の文書更新済みSHA） |
 | レビュー（review/current） | v0.2.0 / `87de0bcb98f1c079961c04f6b1ce9ef530f8eded` |
 | main・developの関係 | 文書更新前でdevelopが2コミット先行。差分はレビュー用Actionsのみ、アプリ本体一致 |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 46809878454](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46809878454) 成功（Node 22・24、文書更新前のSHA） |
+| develop CI | [run 46811572569](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46811572569) 成功（Node 22・24、文書更新後） |
 | review | [run 46810116017](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46810116017) 承認後公開成功、ユーザー実機起動確認済み。URLはTECHNICAL_OPERATIONS参照 |
 | 正式版タグ | 未確認（タグ一覧の取得エラー） |
 | 次の開発 | 新しい番号体系を適用。次の通常開発版はv0.2.0.1を想定（未着手） |
@@ -38,6 +38,13 @@
 - `a6f91287`：レビュー自動公開をdevelopから分離、旧 `deploy-review.yml` をdevelopから削除。`review` 単体は既存review/*との競合で作成不可（HTTP 422）。ユーザー承認後、`87de0bcb` で `review/current` に統一。
 - developのCI合格、承認前の自動公開が起動しないこと、review/currentの新設と承認後のfast-forward、公開前再テスト、固定URLでの公開成功を確認。ユーザーは実機起動を確認済み。詳細な機能テストは未実施。
 - 状況：3ブランチ構成は動作確認済み。6文書の更新案を作成。文書の適用・プロジェクト指示の差し替えが残る。
+
+### A＋B 開発基盤・安全な実機テスト環境整備（現スレッド担当）
+
+- 承認：2026-12-02、A＋Bの実装・テストを進める指示あり。対象は旧Workflow整理、共通CI、公開保護・AI権限、タグ運用確認、既存Firebase内のテスト案件／OneDrive分離の確認・整備。Firebaseプロジェクト完全分離、PWA更新、保存同期・Record仕様の変更、レビュー公開・本番公開は対象外。
+- 開始時：develop `aa1603e38d5be981040ad23ce8f4c442c472c168`、CI [46811572569](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46811572569) Node 22/24合格。main `7ad51610`、review/current `87de0bcb`、3ブランチともprotected=false。リポジトリ読取・push権限確認、Actions結果取得可。
+- developの主要3 Workflowと旧14 Workflowの起動条件を棚卸し済み。旧検証の保持を確認しながら共通化する。アプリ本体・公開環境は未変更。
+- 状態：作業中。承認済み範囲内で実装・テストを継続する。公開は個別承認を得る。
 
 ## 3. main側修正の取り込み
 
