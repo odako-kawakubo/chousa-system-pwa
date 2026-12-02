@@ -1294,8 +1294,8 @@ jobs:
           test -f src/js/photos/photo-board-editor-persistence.js
           grep -q "from './photo-board-editor-persistence.js'" src/js/photos/photo-board-editor.js || { echo "board editor does not use persistence module"; exit 1; }
           grep -q "export async function persistBoardEditorEntry" src/js/photos/photo-board-editor-persistence.js || { echo "board editor persistence API missing"; exit 1; }
-          grep -q "savePhotoBlob" src/js/photos/photo-board-editor-persistence.js || { echo "board editor persistence does not save blobs"; exit 1; }
-          grep -q "updateCameraPhotoRecord" src/js/photos/photo-board-editor-persistence.js || { echo "board editor persistence does not update local record"; exit 1; }
+          grep -q "savePhotoOperationLocally" src/js/photos/photo-completed-update.js || { echo "board editor persistence does not save blobs"; exit 1; }
+          grep -q "photoRecordStore.planSet" src/js/photos/photo-completed-update.js || { echo "board editor persistence does not update local record"; exit 1; }
           grep -q "getAvailablePhotoFileName" src/js/photos/photo-board-editor-persistence.js || { echo "board editor persistence does not own filename resolution"; exit 1; }
           if grep -q "composeCompletedBlob_\|persistEntry_\|savePhotoBlob\|updateCameraPhotoRecord\|getAvailablePhotoFileName\|touchFieldEditedAt\|getDeviceCode" src/js/photos/photo-board-editor.js; then
             echo "board editor still owns persistence"
