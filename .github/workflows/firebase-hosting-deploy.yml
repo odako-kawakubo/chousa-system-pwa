@@ -748,7 +748,7 @@ jobs:
 
           # M-05 部屋共通情報とその他1/2の保存
           grep -q "602以外の疎Recordに残っている古い部屋共通値は復元根拠にしない" src/js/sync/finish-sparse-structure.js || { echo "M-05 room carrier restore rule missing"; exit 1; }
-          grep -q "return !materialName && !actualPart" src/js/finish-table/finish-table-persistence.js || { echo "M-05 other sparse keep rule missing"; exit 1; }
+          grep -q "return !materialName && !String(record.part || '').trim();" src/js/sync/finish-sparse-structure.js || { echo "M-05 other sparse keep rule missing"; exit 1; }
           grep -q "partPatchForExistingMaterial(currentCell, partIndex, material)" src/js/finish-table/finish-table-cell-actions.js || { echo "M-05 name selection part autofill missing"; exit 1; }
 
           # M-04 項目単位競合マージ
