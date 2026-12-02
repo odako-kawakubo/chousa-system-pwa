@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   createPhotoRecord, getVisualPhotoRoomKey, getVisualPhotoTargetKey,
-  getPhotoRepresentativeGroupKey
+  getPhotoRepresentativeGroupKey, PHOTO_TYPES
 } from '../src/js/records/photo-record.js';
 import { classifyOrphanPhotos } from '../src/js/photos/photo-orphan-classifier.js';
 import { getCollisionPhotoFileName, getPhotoFileBase } from '../src/js/photos/photo-filename.js';
@@ -127,12 +127,56 @@ test('外部取込IDは同一ミリ秒でも重複せず従来のI-接頭辞を�
   assert.match(actions,/lastImportPhotoTimestamp = Math\.max\(Date\.now\(\), lastImportPhotoTimestamp \+ 1\)/);
   assert.match(actions,/return `I-\$\{getDeviceCode\(\)\}-\$\{lastImportPhotoTimestamp\}`/);
 });
-test('撮影・外部取込は同じ後追いメタデータ同期処理を使う',()=>{
+// 実際の登録関数を、通信を返さないテスト用アダプターで動作検証する。
+{
+  const calls=[];
+  const project={projectId:'TEST-PHOTO-REGRESSION',environment:'test'};
+  let localFailure=false;
+  const blob=new Blob(['photo']);
+  const deps={
+    photoRecordStore:{set(record){calls.push(['store',record.photoId]);return record;}},
+    createPhotoRecord,PHOTO_TYPES,
+    async saveCapturedPhoto({record}){
+      calls.push(['local',record.photoId]);
+      if(localFailure)throw Error('local-save-failed');
+    },
+    async updateCameraPhotoRecord(record){calls.push(['local-record',record.photoId]);},
+    setLocalPhotoPreview(id){calls.push(['preview',id]);},
+    getDeviceCode:()=> 'TEST',
+    getCurrentProject:()=>project,
+    touchFieldEditedAt:()=>({}),
+    persistPhotoForProject(p,record,reason){
+      calls.push(['metadata',p,record.photoId,reason]);
+      return new Promise(()=>{}); // 通信未完了でも操作は完了する。
+    },
+    syncDiagnosticLog:()=>{}
+  };
   const actions=read('src/js/photos/photo-record-actions.js');
-  assert.match(actions,/storedRecords\.push\(stored\);\s*queuePhotoMetadataPersistence\(stored, 'photo-import-save'\)/);
-  assert.match(actions,/queuePhotoMetadataPersistence\(stored, 'photo-camera-save'\)/);
-  assert.doesNotMatch(actions,/await persistPhoto\(stored, 'photo-import-save'\)/);
-});
+  const api=new Function(...Object.keys(deps),
+    actions.replace(/^import[^\n]*\n/gm,'').replace(/^export /gm,'')+
+    ';return {importPickedPhotoFiles,registerCapturedPhoto};')(...Object.values(deps));
+  const imported=await api.importPickedPhotoFiles({
+    photoType:PHOTO_TYPES.VISUAL,buildingId:'B',areaCode:'I',
+    roomPosition:'101',roomNo:'1-1',partSlot:3,part:'壁'
+  },[blob]);
+  assert.equal(imported.length,1);
+  assert.equal(imported[0].buildingId,'B');
+  assert.deepEqual(calls.map(c=>c[0]),['local','preview','store','local-record','metadata']);
+  assert.deepEqual(calls.at(-1),['metadata',project,imported[0].photoId,'photo-import-save']);
+  calls.length=0;
+  const captured=await api.registerCapturedPhoto({record:b,originalBlob:blob,completedBlob:blob});
+  assert.equal(captured.photoId,b.photoId);
+  assert.deepEqual(calls.map(c=>c[0]),['local','store','preview','metadata']);
+  assert.deepEqual(calls.at(-1),['metadata',project,b.photoId,'photo-camera-save']);
+  calls.length=0;
+  localFailure=true;
+  await assert.rejects(api.registerCapturedPhoto({record:b,originalBlob:blob,completedBlob:blob}),/local-save-failed/);
+  assert.deepEqual(calls.map(c=>c[0]),['local']);
+  calls.length=0;
+  await assert.rejects(api.importPickedPhotoFiles({photoType:PHOTO_TYPES.VISUAL},[blob]),/local-save-failed/);
+  assert.deepEqual(calls.map(c=>c[0]),['local']);
+  passed++;console.log('PASS 撮影・外部取込はローカル保存後に案件を固定して通信を待たず同期');
+}
 test('看板編集・再生成は同じローカル一括確定経路へ集約',()=>{
   const editor=read('src/js/photos/photo-board-editor-persistence.js');
   const shared=read('src/js/photos/photo-completed-update.js');
@@ -184,13 +228,55 @@ test('撮影・編集・自動再生成の看板で棟と外部表示を共用',
   assert.match(editor,/buildingId: entry\.record\.photoType === PHOTO_TYPES\.VISUAL/);
   assert.match(regen,/showBuildingName: projectBuildingIds\(getCurrentProject\(\)\)\.length > 1/);
 });
-test('Firestore通信はローカル保存済み写真を巻き戻さない',()=>{
-  const shared=read('src/js/photos/photo-completed-update.js');
-  const locallySaved=shared.indexOf('await saveEditedPhotoLocally(');
-  const queued=shared.lastIndexOf('queueMetadata(project');
-  assert.ok(locallySaved >= 0 && queued > locallySaved);
-  assert.match(shared,/void persistPhotoForProject\(/);
-});
+// 現行の関連レコード一括キューを検証。通信失敗とローカルキュー失敗を区別する。
+{
+  const project={projectId:'TEST-PHOTO-EDIT',environment:'test'};
+  const calls=[];
+  const original=new Blob(['old']);
+  const edited=new Blob(['new']);
+  let savedBlob=original;
+  let failQueue=false;
+  const deps={
+    photoRecordStore,
+    getCurrentProject:()=>project,
+    getPhotoBlob:async()=>savedBlob,
+    async saveEditedPhotoLocally(input){calls.push('local');savedBlob=input.completedBlob;},
+    async savePhotoOperationLocally(input){calls.push('rollback');savedBlob=input.blobUpdates[0].completedBlob;},
+    setLocalPhotoPreview:()=>{},
+    notifyEditedPhotoSaved:()=>{},
+    touchFieldEditedAt:fields=>fields||{},
+    queueRelatedRecordsForProject(p,entries,source){
+      calls.push('queue');
+      assert.equal(p,project);
+      assert.equal(source,'photo-edit-test');
+      assert.ok(entries.some(entry=>entry.recordId===b.photoId&&entry.recordType==='photo'));
+      if(failQueue)throw Error('queue-save-failed');
+      return {queuedCount:entries.length};
+    }
+  };
+  const source=read('src/js/photos/photo-completed-update.js');
+  const persist=new Function(...Object.keys(deps),
+    source.replace(/^import[^\n]*\n/gm,'').replace(/^export /gm,'')+
+    ';return persistCompletedPhotoUpdate;')(...Object.values(deps));
+  photoRecordStore.replaceAll([b],{notify:false});
+  try {
+    const prepared={photo:b,projectId:project.projectId,completedBlob:edited};
+    const result=await persist(prepared,{fileName:'updated.jpg'},'photo-edit-test');
+    assert.deepEqual(calls,['local','queue']);
+    assert.equal(result.fileName,'updated.jpg');
+    assert.equal(savedBlob,edited);
+    calls.length=0;
+    failQueue=true;
+    await assert.rejects(persist({...prepared,completedBlob:new Blob(['third'])},{fileName:'rejected.jpg'},'photo-edit-test'),/queue-save-failed/);
+    assert.deepEqual(calls,['local','queue','rollback']);
+    assert.equal(photoRecordStore.get(b.photoId).fileName,'updated.jpg');
+    assert.equal(savedBlob,edited);
+    const persistence=read('src/js/sync/project-record-persistence.js');
+    const queue=persistence.slice(persistence.indexOf('export function queueRelatedRecordsForProject('),persistence.indexOf('export const PROJECT_BULK_SYNC_BATCH_SIZE'));
+    assert.ok(queue.indexOf('putUnsentBatch(')>=0&&queue.indexOf('putUnsentBatch(')<queue.indexOf('void syncQueuedRecordsOnRecovery(project)'));
+  } finally {photoRecordStore.clearAll();}
+  passed++;console.log('PASS 完成写真はローカル確定後に一括キュー登録し、キュー保存失敗時のみ復元');
+}
 test('同名写真だけにphotoIdを付け通常ファイル名を維持する',()=>{
   const regular=getPhotoFileBase({photoType:'visual',buildingId:'B',roomNo:'1-1',part:'壁'})+'.jpg';
   assert.equal(regular,'B棟_1-1-壁-5.jpg');
