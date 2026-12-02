@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Check JavaScript syntax
+printf '%s\n' "Check JavaScript syntax"
+while IFS= read -r -d '' file; do
+  node --check "$file"
+done < <(find src/js src/config -type f -name '*.js' -print0)
+node --check src/service-worker.js
+node --check tests/multi-building-11A.mjs
+node --check tests/multi-building-11G.mjs
+node --check tests/multi-building-11G-service.mjs
+node --check tests/output-11H.mjs
+node --check tests/output-11I.mjs
+node --check tests/output-11J.mjs
+node --check tests/multi-building-11K.mjs
+node --check tests/output-11L.mjs
+node --check tests/integration-shared.mjs
+
+# Check module and offline app shell references
+printf '%s\n' "Check module and offline app shell references"
+node <<'NODE'
+const fs = require('fs');
+const path = require('path');
+const files = [];
+for (const root of ['src/js', 'src/config']) {
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.js')) files.push(full);
+    }
+  }
+  walk(root);
+}
+for (const file of files) {
+  const text = fs.readFileSync(file, 'utf8');
+  for (const match of text.matchAll(/(?:from\s*|import\s*\()\s*['"](\.[^'"]+)['"]/g)) {
+    const resolved = path.resolve(path.dirname(file), match[1]);
+    if (![resolved, resolved + '.js', path.join(resolved, 'index.js')].some(fs.existsSync)) {
+      throw new Error('Missing JS module: ' + file + ' -> ' + match[1]);
+    }
+  }
+}
+const sw = fs.readFileSync('src/service-worker.js', 'utf8');
+const shell = [...sw.matchAll(/['"]\.\/([^'"]+)['"]/g)].map(m => m[1]);
+for (const rel of shell) {
+  if (rel && !fs.existsSync(path.join('src', rel))) {
+    throw new Error('Missing app shell: ' + rel);
+  }
+}
+const shellSet = new Set(shell);
+for (const file of files.filter(x => x.startsWith('src/js/'))) {
+  const rel = file.slice(4);
+  if (!shellSet.has(rel)) throw new Error('Uncached JS module: ' + rel);
+}
+NODE
+
+# Run multi-building regression suite
+printf '%s\n' "Run multi-building regression suite"
+node tests/multi-building-11A.mjs
+
+# Run 11G offline building and report regression suite
+printf '%s\n' "Run 11G offline building and report regression suite"
+node tests/multi-building-11G.mjs
+
+# Run actual 11G building service offline integration tests
+printf '%s\n' "Run actual 11G building service offline integration tests"
+node tests/multi-building-11G-service.mjs
+
+# Run 11H output grouping regression suite
+printf '%s\n' "Run 11H output grouping regression suite"
+node tests/output-11H.mjs
+
+# Run 11I output layout regression suite
+printf '%s\n' "Run 11I output layout regression suite"
+node tests/output-11I.mjs
+
+# Run 11J output finishing regression suite
+printf '%s\n' "Run 11J output finishing regression suite"
+node tests/output-11J.mjs
+
+# Run 11K building-aware room and record regression suite
+printf '%s\n' "Run 11K building-aware room and record regression suite"
+node tests/multi-building-11K.mjs
+
+# Run named custom parts regression suite
+printf '%s\n' "Run named custom parts regression suite"
+node tests/output-11L.mjs
+
+# Verify shared integration contract
+printf '%s\n' "Verify shared integration contract"
+node tests/integration-shared.mjs
