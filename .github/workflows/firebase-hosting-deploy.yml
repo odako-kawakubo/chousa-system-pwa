@@ -242,7 +242,7 @@ jobs:
           }
           NODE
 
-          grep -q "return !materialName && !actualPart" src/js/finish-table/finish-table-persistence.js || { echo "other part/materialName independent sparse keep missing"; exit 1; }
+          grep -q "return !materialName && !String(record.part || '').trim();" src/js/sync/finish-sparse-structure.js || { echo "other part/materialName independent sparse keep missing"; exit 1; }
           grep -q "partPatchForExistingMaterial(currentCell, partIndex, material)" src/js/finish-table/finish-table-cell-actions.js || { echo "name-selection other part autofill missing"; exit 1; }
 
       - name: M-06 project metadata and board settings checks
