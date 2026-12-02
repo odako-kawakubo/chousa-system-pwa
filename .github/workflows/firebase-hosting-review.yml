@@ -1,10 +1,10 @@
 name: Deploy Approved Review
 
-# Only an explicit, approved fast-forward of review publishes. develop runs test-work.yml only.
+# Only an explicit, approved fast-forward of review/current publishes. develop runs test-work.yml only.
 on:
   push:
     branches:
-      - review
+      - review/current
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    if: github.ref == 'refs/heads/review'
+    if: github.ref == 'refs/heads/review/current'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -130,7 +130,7 @@ jobs:
 
   deploy-review:
     needs: test
-    if: github.ref == 'refs/heads/review'
+    if: github.ref == 'refs/heads/review/current'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tested review commit
@@ -143,10 +143,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch origin develop review
+          git fetch origin develop review/current
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/develop
-          test "$(git rev-parse origin/review)" = "$GITHUB_SHA"
+          test "$(git rev-parse origin/review/current)" = "$GITHUB_SHA"
           node -e "const fs=require('node:fs');const v=require('./src/version.json').version;const c=fs.readFileSync('./src/config/app-config.js','utf8');const sw=fs.readFileSync('./src/service-worker.js','utf8');if(!c.includes(\"version: '\"+v+\"'\" )||!sw.includes('chousa-app-v'+v))process.exit(1)"
 
       - name: Deploy approved commit to Firebase Hosting review channel
