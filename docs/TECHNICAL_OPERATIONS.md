@@ -1,6 +1,6 @@
 # しらべ — 技術運用（環境・URL・ワークフロー）
 
-最終照合：2026-12-02（3ブランチ構成の動作確認後・適用前確認版）
+最終照合：2026-12-02（A＋Bのdevelop実装・自動テスト確認後。公開側は従来版）
 環境情報はこの文書に集約し、他の文書には書かない。権限ルールは [DEVELOPMENT_RULES.md](./DEVELOPMENT_RULES.md)、現在地は [CURRENT_HANDOFF.md](./CURRENT_HANDOFF.md)。
 **記載は確認済みの事実に限る。** 未確認の事項は「未確認」と明記する。秘密鍵・トークンは記録しない。
 
@@ -27,40 +27,61 @@
 
 ## 3. データの分離（重要）
 
-- レビュー環境と本番は**同じFirebaseプロジェクト・同じ接続設定**を使用する。配信先は分かれているが、**Hostingチャンネルだけでは業務データは分離されない**。
-- Firestoreの区分：本番データ `projects`、テストデータ `testProjects`。
-- 通常の案件作成は `project-factory.js` で `environment: production` となる。`testProjects` はリポジトリの分岐として存在するが、テスト案件作成経路・権限・OneDrive側の分離は未確認。実機テストは接続先と分離を確認済みのテスト案件、または外部非接続のサンプルを使う。本番案件を使用しない。
-- そのため、レビュー公開は個別承認とする（DEVELOPMENT_RULES 2章）。
-- Firestoreセキュリティルールの内容：**未確認**。
-- 環境の分離（レビュー用Firebaseプロジェクトなど）は別途検討事項。
+- レビュー環境と本番は**同じFirebaseプロジェクト・同じ接続設定**を使用する。Hostingチャンネルだけでは業務データは分離されない。
+- Firestoreには本番 `projects` とテスト `testProjects` の参照分岐がある。テスト区分のRecord・変更履歴・同期端末・削除経路も `testProjects` 配下となることをモックテストで確認した。
+- 通常の新規作成・OneDrive案件作成は `project-factory.js` で `environment: 'production'`。仮案件番号の照会もproduction、`firestore-project-list.js` の案件一覧も `projects` のみ。現行UIから安全にテスト案件を新規作成・選択する経路は確認できない。
+- OneDriveの `connectCurrentProjectOneDrive` はサンプルを除外するが、test/productionでルートを分岐しない。`getUsableSurveyRoot` と案件IDごとの既存bindingを使用するため、Firestore側だけtestにしてもOneDriveの保存先は分離されない。写真送信・システムデータバックアップも含めて本番保存先への書き込みを防ぐ必要がある。
+- 端末の案件・未送信管理はprojectIdを使用する。同じIDの未送信Recordに異なる環境区分が来た場合は拒否するが、案件ID全体の環境別名前空間を保証する設計ではない。テスト用には本番と衝突しない固有IDが必要。
+- リポジトリにFirestoreルールの正本はなく、`firebase.json` はHosting設定のみ。稼働中のFirestoreセキュリティルール、テストアカウント権限、OneDriveテスト用ルートとアクセス権は未確認。
+- **現時点で安全に使用できるのは外部非接続のサンプル。** `tests/environment-boundaries.mjs` はSDK・ストレージをモック化して参照先、削除ガード、キュー衝突、サンプルのOneDrive非接続を検証する。実サーバーの権限・書込隔離は証明しない。通常の案件作成をテストに使わない。実案件・本番フォルダへの試験書込みは禁止。
+
+### 実通信テストを解禁するための確認項目（未実施）
+
+1. Firestoreの稼働中ルールとテストアカウントのアクセス権を管理画面で確認し、専用のテスト案件IDで `testProjects` のみ読み書きできることを確認する。
+2. 本番とは異なるOneDriveテストルート（driveId/itemId）を準備し、専用アカウントの権限と本番側への書込み拒否を確認する。既存本番案件のbindingを流用しない。
+3. テスト案件の作成・選択、保存先ルーティング、写真・バックアップ・統合経路、オフライン再開と案件IDの衝突回避について、必要なPWA変更の範囲を提示し承認を得る。既存Firebase内での分離を優先する。
+4. 先に外部非接続テスト、次に専用のテスト案件で単一端末・複数端末・通信断復帰・写真送信を検証し、実際の接続先と書込み先を記録する。試験データの削除は対象を照合したうえで別途承認する。
 
 ## 4. GitHub Actions
 
+### developに置かれた次回公開用の構成
+
 | ワークフロー | 起動条件 | 内容 |
 |---|---|---|
-| `.github/workflows/test-work.yml` | developへのpush | Node.js 22・24で構文・モジュール依存・Service Workerのオフライン資材・回帰テストを検証。名称の `work` は旧運用の名残 |
-| `.github/workflows/firebase-hosting-review.yml` | **review/currentへのpush**（develop側の新構成） | 承認対象SHAをチェックアウト、developの祖先であることを確認、Node.js 22・24で再テスト、対象SHAとreview/currentの一致・版番号を確認し、reviewチャンネルに公開（30日） |
-| `.github/workflows/firebase-hosting-deploy.yml` | **mainへのpush** | テストと本番の自動デプロイ。文書だけの変更でも本番デプロイが起動する |
+| `.github/workflows/test-work.yml` | developへのpush／developでの手動テスト | Node.js 22・24の共通回帰テストのみ |
+| `.github/workflows/firebase-hosting-review.yml` | review/currentへのpush | 承認SHAがdevelopの祖先であることを照合し、共通CI合格後、現在のreview/currentとSHA一致・版整合を確認してreviewチャンネルへ公開 |
+| `.github/workflows/firebase-hosting-deploy.yml` | mainへのpush | 共通CI合格後に正式版番号・設定を検証。公開直前にmainの現在SHAと一致することを確認し本番へ公開 |
 
-### 公開操作と移行状態
+- 3本とも共通実行入口は `bash tests/run-regression.sh`。本番CIに蓄積されていた14ステップの検証は `tests/run-legacy-regression.sh` へ移した。旧grep検証は代替挙動テストが整うまで保持し、固定版番号検査のみ共通の数値版整合検査と本番の正式版条件へ置換した。
+- 旧11C/11D/11E/11Fの回帰検証も維持。11Cは11Aから実行する。旧11Mのモーダル・OneDriveルート・版整合検証は `integration-shared.mjs` が引き継ぐ。旧写真テストは現行のローカル保存・案件固定・関連Recordキューの挙動検証へ更新した。
+- `tests/workflow-contract.mjs` で3本の起動条件、共有CI、公開前のSHA照合を検証する。`tests/environment-boundaries.mjs` で外部非接続の環境境界を検証する。
+- developの旧14ワークフローは削除済み（Git履歴に保持）。旧 `deploy-review.yml` は以前の移行時にdevelopから削除済み。
+- developへのpushで実行されたのは自動テストのみ。CI [46816125460](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816125460) は対象 `a6c0fc8a91ac64d5bcedea0c2550ea7670940694` のNode.js 22・24が合格。
+- レビュー用のステータス書込み権限は公開jobだけに限定した。develop CIはcontents: readのみ。Actionsのpush起動結果は実行一覧APIとjobログから取得できる。
+- **main・review/currentは今回更新していない。** 上表はdevelopの新設定。現在の公開側のワークフローは従来版のまま。新しい公開jobの実行・Firebase配信は未検証で、個別承認なしには実行しない。
 
-- developでCI合格後、変更点・結果・対象SHAを報告し、公開承認を得る。AIはreview/currentの現在SHAと対象SHAを比較し、承認済みdevelopコミットへ非強制fast-forwardする。直接開発はしない。公開用Actionsが再テストしてから配信し、`firebase-review` のcommit statusとActionsで対象SHA・公開結果・URLを確認する。
-- developへのpushによるレビュー自動公開は停止済み。旧 `deploy-review.yml` はdevelopから削除済み。mainには旧設定が残るため、旧手動公開経路を使用しない。mainへの設定取り込みは次回の正式版・本番公開承認時に行う。mainの設定・本番公開は今回変更しない。
-- review/currentの新設・非強制更新・公開は2026-12-02に実動作確認済み。旧review/*は保存したまま。レビューURLとFirebase設定は変更していない。
+### 公開操作と残っている旧経路
 
-版ごとの旧ワークフロー（`test-only-11g.yml`・`test-only-11h.yml`・`firebase-hosting-preview-*.yml` 等）の整理は別途検討事項。上表は新体制の主要ワークフロー。旧ワークフローの起動条件・競合は公開前に実際の設定を確認する。
+- develop CI合格後、対象SHA・変更点・結果を示し公開承認を得る。review/currentへ非強制fast-forwardした後、公開用Actionsが再テストして配信する。本番は正式版・本番公開承認後のみmainへ反映する。
+- 旧review/*・work/*等のブランチは保持する。旧ワークフローがそれらやmain・現review/currentに残るため、developからの削除だけで全リポジトリの旧公開経路が無効化されたことにはならない。
+- 旧14本のうち11本は旧公開経路（deploy-review-11g〜11m、firebase-hosting-preview-v0163a、firebase-hosting-review-photo-pdf-11a、review-v01911d、review-v01911f）。mainには旧 `deploy-review.yml` の手動公開も残る。不要な旧ワークフローのリポジトリ側無効化は未実施。
+- main上の旧 `firebase-hosting-review.yml` にはworkflow_dispatchも残る。同名の新レビュー経路があるため、この標準名を一律無効化しない。承認された次回main更新で新設定へ置換するまで旧手動実行を禁止する。
+
+### 公開権限・タグ（管理設定の残作業）
+
+- 2026-12-02、ブランチ一覧でmain・review/current・developはいずれもprotected=false、ルールセット一覧は空。接続のリポジトリ情報はpush/admin=trueだが、管理APIによるmain保護詳細の取得はHTTP 403（Resource not accessible by integration）、review/current詳細取得はURL制約400。管理設定の書込み手段もない。強制的な承認ゲートは未整備。
+- 管理者側でmain/review/currentへの更新権限を承認済み公開担当または限定された公開用認証に絞ること、強制push・削除の禁止、対象SHAのCI・承認照合が必要。通常開発用のAI権限と公開権限を分ける。review/currentの承認済みSHAへのfast-forwardを壊さない設定を確認する。
+- タグ参照一覧は空で、`refs/tags/v0.2.0` は404。正式版タグは未作成。確認済み本番SHAは `7ad51610469c92c0373a62347f5e5f08bdc52626`。タグ作成は実施していない（作成手段なし）。既存タグの移動・削除は個別承認が必要。
 
 ### 標準CIの実行方法
 
-テスト対象・実行コマンドの正本は `.github/workflows/test-work.yml` とする。文書に全コマンドを転記しない。ローカルでの確認例（リポジトリ直下、現行CIと同じNode.js環境）：
+リポジトリ直下でNode.js 22または24を使用し、次を実行する。
 
 ```bash
-node --check src/service-worker.js
-# 対象の実在するテストファイルを指定する例
-node tests/integration-shared.mjs
+bash tests/run-regression.sh
 ```
 
-構文・依存関係・オフライン資材・回帰テストの全体を再現する際は現行ワークフローを参照する。
+これは自動テストのみであり、Firebase Hostingデプロイや実Firestore・OneDrive通信は行わない。
 
 ## 5. 認証方式（成功実績のある方式）
 

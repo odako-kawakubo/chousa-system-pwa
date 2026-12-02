@@ -4,20 +4,20 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-02　更新者：ChatGPT（3ブランチ構成確認後の適用前確認版）
+最終確認：2026-12-02　更新者：ChatGPT（A＋B引継ぎ・develop実装確認）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
-| 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626` |
-| 開発（develop） | v0.2.0 / `aa1603e38d5be981040ad23ce8f4c442c472c168`（A＋B作業開始前の文書更新済みSHA） |
-| レビュー（review/current） | v0.2.0 / `87de0bcb98f1c079961c04f6b1ce9ef530f8eded` |
-| main・developの関係 | 文書更新前でdevelopが2コミット先行。差分はレビュー用Actionsのみ、アプリ本体一致 |
+| 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
+| 開発（develop） | v0.2.0 / `a6c0fc8a91ac64d5bcedea0c2550ea7670940694`（A＋Bの検証済みコードSHA。後続の文書コミットは別） |
+| レビュー（review/current） | v0.2.0 / `87de0bcb98f1c079961c04f6b1ce9ef530f8eded`（今回変更なし） |
+| main・developの関係 | 検証済みSHA時点でdevelopが13コミット先行・behind 0。差分は文書・Workflow・テスト、src/差分なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 46811572569](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46811572569) 成功（Node 22・24、文書更新後） |
+| develop CI | [run 46816125460](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816125460) Node 22・24成功（旧本番検証、Workflow契約、環境境界モックを含む） |
 | review | [run 46810116017](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46810116017) 承認後公開成功、ユーザー実機起動確認済み。URLはTECHNICAL_OPERATIONS参照 |
-| 正式版タグ | 未確認（タグ一覧の取得エラー） |
+| 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
 | 次の開発 | 新しい番号体系を適用。次の通常開発版はv0.2.0.1を想定（未着手） |
 
 ## 2. 作業別ブロック（承認範囲・状態）
@@ -39,12 +39,18 @@
 - developのCI合格、承認前の自動公開が起動しないこと、review/currentの新設と承認後のfast-forward、公開前再テスト、固定URLでの公開成功を確認。ユーザーは実機起動を確認済み。詳細な機能テストは未実施。
 - 状況：3ブランチ構成は動作確認済み。6文書の更新案を作成。文書の適用・プロジェクト指示の差し替えが残る。
 
-### A＋B 開発基盤・安全な実機テスト環境整備（現スレッド担当）
+### A＋B 開発基盤・安全な実機テスト環境整備（引継ぎ担当）
 
-- 承認：2026-12-02、A＋Bの実装・テストを進める指示あり。対象は旧Workflow整理、共通CI、公開保護・AI権限、タグ運用確認、既存Firebase内のテスト案件／OneDrive分離の確認・整備。Firebaseプロジェクト完全分離、PWA更新、保存同期・Record仕様の変更、レビュー公開・本番公開は対象外。
-- 開始時：develop `aa1603e38d5be981040ad23ce8f4c442c472c168`、CI [46811572569](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46811572569) Node 22/24合格。main `7ad51610`、review/current `87de0bcb`、3ブランチともprotected=false。リポジトリ読取・push権限確認、Actions結果取得可。
-- developの主要3 Workflowと旧14 Workflowの起動条件を棚卸し済み。旧検証の保持を確認しながら共通化する。アプリ本体・公開環境は未変更。
-- 状態：作業中。承認済み範囲内で実装・テストを継続する。公開は個別承認を得る。
+- 承認：2026-12-02、A＋Bの実装・テストを進める指示あり。ユーザーが承認済み範囲の引継ぎ・再承認不要を明示。対象は旧Workflow整理、共通CI、公開保護・AI権限、タグ運用確認、既存Firebase内のテスト案件／OneDrive分離の確認・整備。Firebaseプロジェクト完全分離、PWA更新、保存同期・Record仕様の変更、レビュー公開・本番公開は対象外。
+- 再開時：develop `27d9b016bc29d728bd3ca85a1c389fe69b00bde2`、リポジトリ読取・push・Actions結果とログ取得可。管理設定の実際のアクセスは制限あり（下記）。main/review/currentは変更しない。
+- A-1／A-2実施済み：develop・review・今後のmainの回帰テストを `tests/run-regression.sh` に共通化、旧本番の14ステップを `tests/run-legacy-regression.sh` へ移行。固定版チェックを動的整合・本番正式版ゲートへ整理。旧11D/E/FもCIに追加、11Cは11A経由、11Mはintegration-sharedで置換し旧ファイル削除。旧14Workflowをdevelopから削除（旧ブランチは保持）。旧grep検証は同等の挙動テストが整うまで保持。
+- A-3実施済み（develop上の構成のみ）：main公開前の現在SHA照合、Node 22/24共通CI、review公開jobだけにstatuses: writeを限定。新 `workflow-contract.mjs` で3本の起動条件・SHA照合を検証。main・review/currentは既存の公開済みコミットのまま。
+- A-4未完了：3ブランチprotected=false、rulesets空。接続のリポジトリ情報はadmin/push=trueだが、main保護詳細APIは403、review/current詳細はURL制約400。管理設定の書込みツールなし。旧Workflowのリポジトリ側無効化、main・review/currentの保護、通常AIと限定公開権限の分離は管理者側の残作業。mainに旧deploy-review.ymlと旧同名レビュー手動経路が残る。
+- A-5確認済み：タグ一覧は空、v0.2.0タグ参照404。本番SHA `7ad51610` に対するタグ作成は未実施（タグ作成手段なし）。
+- B確認・モック検証済み：FirestoreのtestProjectsルート、3Record・履歴・端末・テスト削除、同一IDの異環境キュー拒否、サンプルのOneDrive非接続を `tests/environment-boundaries.mjs` で検証。通常の案件作成・一覧はproduction固定、OneDriveはtest/production共通ルートと案件ID別binding。稼働中のFirestoreルール・実権限・テスト用OneDriveルートは未確認。既存アプリで安全な実通信テストの分離は未完了。実データへの書込みや削除は行っていない。
+- テスト経過：`d2c5ed7c` [46815235910](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46815235910) 合格。全CI共通化 `a21bd3db` [46815616843](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46815616843) 不合格（旧11F写真テストの旧引数・保存経路依存）。現行挙動に合わせたテスト修正 `45895348` [46815787124](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46815787124) Node 22/24合格。旧Workflow削除と境界テスト `bc0541d1` [46816051361](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816051361) 不合格（新テストのYAML抽出不具合）。抽出修正 `a6c0fc8a` [46816125460](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816125460) Node 22/24合格、両方のログで新境界検証・旧本番検証の実行を確認した。
+- 対応上の判断：一時的にdevelopのCI結果をcommit statusへ書くjobを追加したが、実行一覧APIで取得できることが判明し、権限最小化のため削除した。旧テストの必要な検証を無効化して合格させる変更は行っていない。
+- 状態：Aのdevelopコード整備とBの非接続確認は自動テスト合格。Aの管理設定とBの実接続分離は未完了（DEVELOPMENT_RULES 6.2の権限・範囲外変更条件）。今後は管理者による公開保護・旧公開経路無効化・タグ作成、Firestoreルール／OneDriveテスト先の確認、テスト案件作成と保存先ルーティングに必要なPWA変更範囲の提示・別途承認。詳細はTECHNICAL_OPERATIONS 3・4章。src/と版番号は未変更。レビュー・本番公開は行わない。
 
 ### 途中報告後の作業継続ルールの明文化（本スレッド担当）
 
