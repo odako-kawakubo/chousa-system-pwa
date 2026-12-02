@@ -54,6 +54,8 @@
 
 - 最終整理：develop `c41c69c3006c6f1b77c66e93a6731a70600e0240` のCI [46816320817](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816320817) Node 22/24合格、main/review/currentは従来SHAのまま。3Workflowの起動条件を再照合。今回のユーザー指示に沿って担当ブロックを更新し、他担当の記録は保持する。下部の旧検討事項は本ブロックの最新決定を優先する。src/・版番号・権限・公開環境は変更しない。
 
+- 追加承認（2026-12-02）：ユーザーがv0.2.0.1の版番号更新、自動テスト合格後のreview/currentへのfast-forward・レビュー公開を明示承認。基点 `a97ef7978c133ab337d7f4b6f99b6941ef10b6ce` のCI [46818239784](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46818239784) Node 22/24合格。変更は版番号・アプリキャッシュ名・本担当記録のみ。main、本番公開、機能変更、データ構造変更は対象外。版更新後のCI結果を確認してから公開する。
+
 ### 途中報告後の作業継続ルールの明文化（本スレッド担当）
 
 - 承認：2026-12-02、ユーザーが AGENTS.md と DEVELOPMENT_RULES.md への追記を承認。文書のみ変更し、A＋B担当の作業範囲・アプリ本体・ワークフロー・公開設定・main・review/currentは変更しない。
