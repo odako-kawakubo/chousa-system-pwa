@@ -4,14 +4,14 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-02　更新者：ChatGPT（A＋B引継ぎ・develop実装確認）
+最終確認：2026-12-03　更新者：ChatGPT（Q-07・Q-21データ保護）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.1 / `34ee5fcae3b679bbc68b4ca9ac6db26bde4f4580`（検証済み公開対象SHA。後続の完了記録コミットは別） |
+| 開発（develop） | v0.2.0.2 / `f291f49b1d9bd1c86189f06e4490e3a30746e387`（Q-07・Q-21修正、自動テスト合格。完了記録追記のコミットは別） |
 | レビュー（review/current） | v0.2.0.1 / `34ee5fcae3b679bbc68b4ca9ac6db26bde4f4580`（公開成功） |
 | main・developの関係 | 検証済みSHA時点でdevelopが13コミット先行・behind 0。差分は文書・Workflow・テスト、src/差分なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
@@ -64,6 +64,19 @@
 - 開始時：develop `26970dae0be11c450fc1eeaafba8d1d47fcf4deb`、[CI 46813513510](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46813513510) 合格。現行の全ワークフローの起動条件を照合し、developへの文書pushはテストのみと確認。
 - 変更：AGENTS.md の最重要原則と DEVELOPMENT_RULES.md 2.3に、途中報告後の継続・次の作業を宣言するだけでの終了禁止・実行不能時の具体的な報告を追記。文書の差分確認と反映後CIで検証する。
 - 本コミットのCI結果は反映後にGitHubで確認する。レビュー公開・本番公開は対象外。並行するA＋Bの進捗は上の担当ブロックを参照。
+
+
+### v0.2.0.2 Q-07・Q-21 端末データ保護（本スレッド担当）
+
+- 承認：2026-12-03、ユーザーがQ-07とQ-21を一組の修正範囲として承認し、開発版の番号更新を指示。対象は案件JSON取込時の未送信データ保護、Firestore送信ack前後の端末Snapshot・未送信キューの整合性、同内容の受信時の保存、直接関係するテスト・版番号・引継ぎ記録。UI仕様・Record ID/構造・OneDrive・他のQ項目・レビュー公開・本番公開は対象外。
+- 開始時：develop `d9be446d78c49e80445257f57beea834d42264ba`。GitHubの読取・書込権限、Actions結果・ログ取得を確認。開発CIはdevelop pushのテストのみで公開は起動しない。
+- Q-07：`src/js/sync/unsent-queue.js`に案件単位の単一永続書込み `replaceUnsentForProject` を追加。`src/js/projects/project-transfer.js`で破壊的な全削除→個別追加を廃止し、環境区分を検証。受信側の未送信Recordと端末側の未送信RecordをSnapshotへ重ね、同一Recordは端末側を優先。キューを先に安全に確定しSnapshot確定を確認、失敗時は旧キューの復旧を試みる。クラッシュ窓では未送信キューを残し再起動時の復元を可能にする。
+- Q-21：`src/js/firestore/firestore-repository.js`で送信成功後の未送信キューack前に、`src/js/sync/project-record-persistence.js`のSnapshot永続化ガードを呼ぶ。保存失敗時はキューを削除せず、Firestore送信成功とローカル確定失敗を区別する。`src/js/projects/project-record-apply.js`で受信内容が同一でも端末Snapshot保存を確認し、失敗時はdurable=falseにする。`src/js/projects/project-store.js`で既存Snapshot保存失敗時のメモリ上のロールバックを整備。
+- v0.2.0.2：`src/config/app-config.js`、`src/version.json`、`src/service-worker.js` の版表示とキャッシュ名を整合。
+- テスト：`tests/integration-shared.mjs`に失敗注入・案件間分離・JSON取込ロールバック・ローカル優先・ack前のSnapshot確定検証を追加。`tests/run-legacy-regression.sh`の旧実装に依存した文字列検査を新方式へ更新。Snapshot保存失敗時の旧テスト期待値を、ロールバックする安全仕様へ更新。既存チェックの無効化はなし。
+- 開発コミット：実装 `8b8c76b560218d3e0fb8e27506c76093bdcdc489`、テスト期待値修正 `f291f49b1d9bd1c86189f06e4490e3a30746e387`。実装直後のCI [46996407439](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996407439) は旧Snapshot失敗期待値（メモリ保持）により不合格。修正後の [46996487938](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996487938) はNode 22/24とも合格、Q-07/Q-21専用テストのPASSをジョブログで確認。
+- 未実施：Firestore実通信、実iPad/PC/スマートフォンでの圏外再起動・二端末編集・端末強制終了、保存容量不足の実機検証。稼働中Firestore権限とOneDrive分離は未確認のため、本番案件で試験しない。
+- 公開状況：review/current・mainには変更なし。v0.2.0.2のレビュー公開・本番公開は未承認、未実施。次段階はCI合格済み版のレビュー公開承認、テスト用環境の制約を踏まえた実機検証。
 
 ## 3. main側修正の取り込み
 
