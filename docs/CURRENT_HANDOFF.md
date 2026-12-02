@@ -11,14 +11,14 @@
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0 / `a6c0fc8a91ac64d5bcedea0c2550ea7670940694`（A＋Bの検証済みコードSHA。後続の文書コミットは別） |
-| レビュー（review/current） | v0.2.0 / `87de0bcb98f1c079961c04f6b1ce9ef530f8eded`（今回変更なし） |
+| 開発（develop） | v0.2.0.1 / `34ee5fcae3b679bbc68b4ca9ac6db26bde4f4580`（検証済み公開対象SHA。後続の完了記録コミットは別） |
+| レビュー（review/current） | v0.2.0.1 / `34ee5fcae3b679bbc68b4ca9ac6db26bde4f4580`（公開成功） |
 | main・developの関係 | 検証済みSHA時点でdevelopが13コミット先行・behind 0。差分は文書・Workflow・テスト、src/差分なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 46816125460](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816125460) Node 22・24成功（旧本番検証、Workflow契約、環境境界モックを含む） |
-| review | [run 46810116017](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46810116017) 承認後公開成功、ユーザー実機起動確認済み。URLはTECHNICAL_OPERATIONS参照 |
+| develop CI | [run 46818635439](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46818635439) Node 22・24成功（v0.2.0.1） |
+| review | [run 46818686774](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46818686774) 共通CI・Firebase配信成功。従来URL。実機未確認 |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | 新しい番号体系を適用。次の通常開発版はv0.2.0.1を想定（未着手） |
+| 次の開発 | 通常開発へ移行。次回レビュー版はv0.2.0.2を想定 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -55,6 +55,8 @@
 - 最終整理：develop `c41c69c3006c6f1b77c66e93a6731a70600e0240` のCI [46816320817](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816320817) Node 22/24合格、main/review/currentは従来SHAのまま。3Workflowの起動条件を再照合。今回のユーザー指示に沿って担当ブロックを更新し、他担当の記録は保持する。下部の旧検討事項は本ブロックの最新決定を優先する。src/・版番号・権限・公開環境は変更しない。
 
 - 追加承認（2026-12-02）：ユーザーがv0.2.0.1の版番号更新、自動テスト合格後のreview/currentへのfast-forward・レビュー公開を明示承認。基点 `a97ef7978c133ab337d7f4b6f99b6941ef10b6ce` のCI [46818239784](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46818239784) Node 22/24合格。変更は版番号・アプリキャッシュ名・本担当記録のみ。main、本番公開、機能変更、データ構造変更は対象外。版更新後のCI結果を確認してから公開する。
+
+- 完了（2026-12-02）：v0.2.0.1、公開対象SHA `34ee5fcae3b679bbc68b4ca9ac6db26bde4f4580`。develop CI [46818635439](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46818635439) とレビュー公開 [46818686774](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46818686774) はNode 22/24・SHA照合・Firebase配信すべて成功。review/currentを非強制fast-forwardし、firebase-review statusで従来URLを確認。有効期限2027-01-01（CLI表示）。配信先version.jsonとService Workerの直接取得はWebツールのアクセス制約で未確認、端末キャッシュ・実機機能は未検証。main `7ad51610469c92c0373a62347f5e5f08bdc52626` / v0.2.0は変更なし。開発基盤の承認範囲は完了、通常開発へ移行可。旧公開経路・権限設定・タグは前記方針に従う。今回の完了記録のみdevelopに追記し、review/currentは公開済みSHAを保持する。
 
 ### 途中報告後の作業継続ルールの明文化（本スレッド担当）
 
