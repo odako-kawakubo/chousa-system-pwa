@@ -1,192 +1,162 @@
-# CLAUDE.md
+# CLAUDE.md — 技術構成文書（全AI共通）
 
-このファイルはClaude Code向けの技術的構成・開発注意事項です。
-**作業権限・承認・ブランチ・レビューURL・公開運用は `docs/DEVELOPMENT_RULES.md` と `AGENTS.md` を優先**してください。技術面は現行の `src/`、`firebase.json`、GitHub Actionsと照合してください。旧バージョンの記載を現行仕様と誤認しないこと。
+この文書は、ChatGPT・Claude・Codexを含む**すべてのAIが参照する技術構成文書**です（ファイル名は既存のまま維持）。
+作業権限・承認・開発フローは扱いません。それらは `docs/DEVELOPMENT_RULES.md` に従ってください。
 
-## このリポジトリについて
+@AGENTS.md
 
-小田原鉱石株式会社向けのアスベスト調査システムPWA本開発版です。
-ビルドツールやbundlerは使わず、HTML / CSS / JavaScript（ES Modules）をFirebase Hostingで静的配信します。
-Firebase Authentication、Firestore、Microsoft Graph / SharePoint等との連携を段階的に実装します。
+（↑ Claude Code が AGENTS.md を自動で取り込むための記述。他のAIは AGENTS.md を直接読む）
 
-## 最重要: `src/` が唯一の本開発正本
+> 記載と現行コード（`src/`・`firebase.json`・`tests/`・GitHub Actions）が異なる場合は、現行コードを確認してユーザーに報告してください。この文書だけを根拠に構成を戻さないでください。
 
-**アプリ本体の新規開発・修正は、すべて `src/` 配下だけで行います。**
+## 1. システム概要
 
-- `src/app.html` が本開発アプリ本体です。
-- `src/index.html` はFirebase Hostingのドメイン直下 `/` から `./app.html` へ遷移する最小入口です。
-- `src/config/`、`src/css/`、`src/js/`、`src/version.json` が本開発で使用する実ファイルです。
-- リポジトリ直下に `app.html`、`index.html`、`camera.html`、`survey-map.html`、`assets/`、`config/`、`css/`、`js/`、`version.json` などのアプリ本体コピーを作らないでください。
-- `src/` の内容をリポジトリ直下へコピー・同期する運用は禁止です。二重の正本を作らないでください。
+- 小田原鉱石株式会社向けの石綿（アスベスト）事前調査の現場記録PWA
+- HTML / CSS / JavaScript（ES Modules）。ビルドツール・bundlerは使わない
+- Firebase Hostingで静的配信
+- 業務データの正本はFirestore。端末内保存（localStorage・IndexedDB）でオフライン作業と通信復帰後の同期を行う
+- OneDrive：写真保存・案件情報連携・バックアップ
+- Firebase AuthとMicrosoft Graph/MSALによる認証・外部連携（それぞれの認証責務を区別する）
+- 複数端末（iPad・PC・スマートフォン）での共同編集
 
-旧v0.15.10は本開発リポジトリ内では管理しません。別途保管済みです。
-旧版比較のために直下 `app.html` や `archive/v0.15.10/` を復活させないでください。
-過去挙動の確認が必要な場合は、ユーザーから明示的に提供された旧版ファイルを参照してください。
+## 2. `src/` が唯一の正本
 
-## Firebase Hosting
+- アプリ本体の開発・修正はすべて `src/` 配下で行う。
+- `firebase.json` の `hosting.public` は `"src"`。公開先を `.` に戻さない。デプロイ時に `src/` を直下へ展開する処理を追加しない。
+- リポジトリ直下にアプリ本体のコピー（`app.html`・`js/`・`css/` 等）を作らない。
+- 旧版（v0.15.10等）はこのリポジトリで管理しない。過去の挙動の確認には、ユーザーから提供された旧版ファイルを使う。
 
-`firebase.json` の公開対象は次です。
+| URL | 実ファイル |
+|---|---|
+| `/` | `src/index.html`（`./app.html` へ遷移） |
+| `/app.html` | `src/app.html` |
+| `/js/...` `/css/...` `/config/...` | `src/` 配下の同名パス |
+| `/version.json` | `src/version.json` |
+| `/service-worker.js` | `src/service-worker.js` |
 
-```json
-{
-  "hosting": {
-    "public": "src"
-  }
-}
-```
+2026-12-02のdevelop直下には `404.html` が残るが、`manifest.json`・`service-worker.js` は存在しない。Hosting公開対象は `src/` のため直下の404.htmlも配信対象外。
 
-したがってFirebase HostingのURL構造は、`src/` をサイトルートとして扱います。
+## 3. モジュール構成
 
-- `/` -> `src/index.html` -> `./app.html` へ遷移
-- `/app.html` -> `src/app.html`
-- `/css/...` -> `src/css/...`
-- `/js/...` -> `src/js/...`
-- `/config/...` -> `src/config/...`
-- `/version.json` -> `src/version.json`
+`src/app.html` は画面の土台に留め、機能ロジックを巨大なinline scriptに戻さない。
 
-Firebase Hostingの公開先を `.` に戻さないでください。
-デプロイ前に `src/` を直下へ展開する処理も追加しないでください。
+| ディレクトリ | 責務 |
+|---|---|
+| `src/js/app-init.js` | アプリ起動の唯一の入口 |
+| `src/js/ui/` | タブ・ドロワー・モーダル・認証UI等の共通部品 |
+| `src/js/finish-table/` | 仕上表のstate / view-model / renderer / controller / actions / history、建材使用箇所の導出 |
+| `src/js/materials/` | 簡易リスト・建材リスト・統合／削除 |
+| `src/js/records/` | Recordの構造・生成・正規化 |
+| `src/js/store/` | Record Store |
+| `src/js/projects/` | 案件・棟の管理、受信差分の適用 |
+| `src/js/sync/` | 未送信キュー・永続化・同期 |
+| `src/js/firestore/` | Firestoreリポジトリ |
+| `src/js/output/` | PDF・印刷・Excel出力（表示用の派生処理） |
+| `src/js/record-view/` | レコード確認画面 |
+| `src/config/` | Firebase / Microsoft / アプリ設定 |
+| `src/css/` | 機能単位のスタイル |
+| `src/js/photos/` | 写真管理・編集・表示・保存 |
+| `src/js/camera/` | 撮影・電子看板 |
+| `src/js/onedrive/` | OneDrive接続・ファイル操作 |
+| `src/js/excel/` | Excel連携・転記 |
+| `src/js/analysis/` | 分析結果取り込み |
+| `src/js/settings/` | 設定管理 |
+| `src/js/auth/` | 認証 |
+| `src/js/pwa/` | PWA関連処理 |
 
-GitHubの `main` へのpushで `.github/workflows/firebase-hosting-deploy.yml` がFirebase Hostingのlive channelへ自動デプロイします。
-このworkflowはFirebase Actionにリポジトリを渡すだけで、アプリファイルのコピー処理は行いません。
+### 責務の分離
 
-## ルート直下に残る補助ファイル
+- Store：Recordの保持・更新・購読
+- ViewModel：Recordから表示用データを作る
+- Renderer：DOMを描画する（Storeを直接書き換えない）
+- Controller：ユーザー操作とStore更新をつなぐ
+- 永続化・同期：対応するsync / firestoreモジュールが担う
 
-現時点で `404.html`、`manifest.json`、`service-worker.js` はルート直下に残っていますが、`public: "src"` のためFirebase Hostingの本開発配信対象ではありません。
-これらは本開発で正式利用する段階で、仕様を確認したうえで `src/` 側へ正式実装・移行します。
-今は勝手に `src/` へコピーしたり、旧内容を本開発から参照したりしないでください。
+## 4. Record方針
 
-`archive/README.md` はアーカイブ運用方針のメモとして残っています。`archive/v0.15.10/` は存在しません。
+主Recordは次の3種類のみ。独立した部屋Recordは作らない。派生できる値は正本Recordから派生させ、同じ情報を複数の正本として持たない。
 
-## バージョン・開発運用について
+### finishRecord（仕上表）
 
-この文書に過去バージョン時点の説明が含まれる場合があるため、現在の確定版は `src/config/app-config.js`・`src/version.json`・mainの実データを確認してください。
+- 1入力枠 = 1仕上表レコード（ランタイム上）
+- **Firestoreへは疎保存**：初期構造はコードで生成して保存せず、変更されたレコードと、追加構造の復元に必要な最小限のレコードだけを保存する
+- 部屋IDは構造に基づく。**部屋の途中挿入とIDの再採番は廃止**し、部屋は末尾追加を基本とする
+- 建材との紐付けは `materialId`
+- 内部IDを写真看板・帳票にそのまま表示しない
 
-通常開発は `work` を継続利用します。英字枝番のレビュー版は固定ルールではなく、並行開発など必要時だけ採用します。確定、main統合、タグ作成、公開はすべて `docs/DEVELOPMENT_RULES.md` の承認フローに従います。
+### materialRecord（建材）
 
-## `src/` の構成原則
+- `materialId` は固定。建材No.は現在の一覧位置
+- 部位・使用箇所はfinishRecordから派生する。現行main・developの `serializeMaterialRecord` は `part` と `usageLocation` をFirestoreへ保存している。保存継続の要否・受信後の再計算との整合性は未確認事項としてHANDOFFに記録する。
+- 通常UIは `status = active` のみ表示。`merged` / `deleted` は履歴として残す
+- 建材・採取・分析は案件全体で共通（棟に属さない）
 
-`src/app.html` は画面の土台に留め、機能ロジックを巨大なinline scriptへ戻さないでください。
+### photoRecord（写真）
 
-### 主な構成
+- 写真本体（端末IndexedDB・OneDrive）とFirestoreのメタ情報を分離
+- 目視写真：部屋・部位の位置情報を基準にし、`materialId` を正本として持たない。v0.2.0では区分・部屋位置・部位枠に加え、B棟以降の棟IDも含む。A棟は従来キーと互換。部位枠1〜4は部位枠で、5〜6は実際の部位名も含めて識別する（`records/photo-record.js` の `getVisualPhotoTargetKey`）。
+- 採取写真：`materialId`、採取場所（部屋の内部参照を保持）、採取枝番、試料No.、部位、撮影区分
+- 撮影区分のUI表示：施工前 / 施工中 / 施工後 / 断面
 
-- `src/js/app-init.js`
-  - アプリ起動の唯一の入口
-  - 各UI/機能の初期化を呼び出す
-- `src/js/ui/`
-  - タブ、ドロワー、モーダル、認証UIなど共通画面部品
-- `src/js/finish-table/`
-  - 仕上表のstate / view-model / renderer / controller / actions / history
-- `src/js/materials/`
-  - 簡易リスト、建材リスト、統合・削除UI/業務処理
-- `src/js/records/`
-  - Recordの構造・生成・正規化
-- `src/js/store/`
-  - Record Store
-- `src/js/record-view/`
-  - レコード確認画面
-- `src/js/demo/`
-  - 現段階の確認用サンプル案件・サンプルデータ
-- `src/config/`
-  - Firebase / Microsoft / アプリ設定
-- `src/css/`
-  - 機能単位のスタイル
+### 複数棟（v0.2.0正式版）
 
-## コード変更の原則
+- 1案件に複数棟。棟IDと棟名称を分ける（名称は表示用で、IDを変えない）
+- A棟は従来IDとの互換を維持し、B棟以降は棟を識別できるIDにする
+- 仕上表と写真タブの棟選択は独立
+- 棟削除機能はなし。棟追加はUndo/Redoの対象外
+- オフラインで複数端末が同じ案件に同時追加した場合のID衝突は、運用で回避する（検出機能はない）
 
-### 1. 継ぎ足しパッチではなく、責務単位で整理して書き換える
+## 5. 保存・同期の原則
 
-既存関数の末尾へ例外処理を積み重ねたり、同じ責務の別関数を増やして回避したりしないでください。
-修正対象の責務を確認し、必要ならそのモジュール・関数を整理した上で適切に書き換えます。
+### 確定済みの基本設計
 
-### 2. 一つの正本を守る
+- Firestoreを業務データの正本とし、端末スナップショット・未送信キューで圏外作業と復帰同期を扱う。
+- 仕上表は疎保存と変更履歴、建材・写真はレコードと更新時刻による同期を基本とする。
+- 項目単位の競合処理には `fieldEditedAt` を使う。全経路の正しさは別途検証する。
 
-同じ情報を複数Storeや複数ファイルで別々の正本として持たないでください。
-派生できる値は正本Recordから派生させます。
+### v0.2.0で本番反映された保存・同期の実装（自動テスト合格、実機の詳細は未確認）
 
-現在の主Recordは次の3つです。
+以下はv0.2.0の実装方針。公開・CI合格と全異常系の実機検証は区別する。今後の未確認事項はHANDOFFを参照する。
 
-- 仕上表レコード（finishRecord）
-- 建材レコード（materialRecord）
-- 写真レコード（photoRecord）
+- 端末への永続化を先に行い、その後にネットワーク送信する
+- 未送信キューの削除は、送信した内容と一致する場合に限る（送信中の新しい編集を消さない）
+- 受信データは、端末に永続化できたことを確認してから同期カーソルを進める
+- 関連する複数レコードの変更は、一つの操作としてまとめて永続化・送信する
+- 帳票用の集約処理は表示用の派生処理とし、元レコード・ID・同期データへ書き戻さない
 
-独立した部屋Recordは作りません。
+## 6. UI上の注意
 
-### 3. Store / ViewModel / Renderer / Controllerの責務を分ける
+- 仕上表・建材リストでは、Apple Pencilの単純タップとスクロールドラッグを区別し、ドラッグ中に編集を開始しない
+- 編集セルの再描画でカーソル位置や選択状態を壊さない
 
-- Store: Recordの保持・更新・購読
-- ViewModel: Recordから表示用データを作る
-- Renderer: DOMを描画する
-- Controller: ユーザー操作とStore更新をつなぐ
+## 7. 認証・秘密情報
 
-表示都合の処理をRecordへ混ぜたり、Rendererから直接Storeを書き換えたりしないでください。
-
-### 4. 既存の確定済み機能を不用意に触らない
-
-新しい機能を追加するときは、既にレビュー済みの仕上表・建材リスト・統合削除等を必要なく書き換えないでください。
-必要な変更範囲を先に明確化します。
-
-### 5. iPad / Apple Pencil操作を維持する
-
-仕上表・建材リストでは、Pencilの単純タップとスクロールドラッグを区別し、ドラッグ中に不用意な編集開始をしない設計を維持します。
-編集セルの再描画でカーソル位置や選択状態を壊さないでください。
-
-## Record方針
-
-### finishRecord
-
-- `1入力枠 = 1仕上表レコード`
-- 空の入力枠もRecordとして存在する
-- finishIdは位置を表すIDで、部屋追加・挿入等により変わり得る
-- 建材との紐付けはmaterialIdを使用する
-
-### materialRecord
-
-- materialIdは固定
-- 建材No.は現在の一覧位置
-- 部位・使用箇所はfinishRecordから派生
-- 通常UIに表示するのは `status = active` の建材
-- `merged` / `deleted` は履歴としてRecordには残すが通常UIから除外
-
-### photoRecord
-
-写真機能は次段階で正式実装します。
-目視写真は部屋位置＋部位を基準にし、materialIdを正本として持たせない方針です。
-採取写真はmaterialId、採取場所、採取枝番、試料No.、部位、撮影区分を基準にします。
-撮影区分のUI表示は `施工前 / 施工中 / 施工後 / 断面` とします。
-
-## 認証・外部連携
-
-- Firebase AuthのMicrosoftログインを使用
-- Microsoft Graph access tokenは `sessionStorage` のみ
-- client secret、service account key、access token等の秘密情報をコミットしない
+- Microsoft Graphのaccess tokenの保存先・寿命・ログ出力は現行認証コードを確認する。秘密情報を永続化・出力する変更は承認なしに行わない。
+- client secret・service account key・access token等をコミットしない
 - Firebase Web API keyはクライアント設定として扱う
 
-OneDrive / Firestore / 端末間同期等は、実装段階ごとの正式仕様に従って追加します。
-古い旧版コードの保存・同期方式をそのまま持ち込まないでください。
+## 8. バージョン表記の更新箇所
 
-## 開発・確認
+バージョンを変更するときは、次の箇所を同時に更新する（Service Workerのキャッシュ更新に必要）。
 
-このリポジトリにはpackage.jsonやbuild stepはありません。
-HTML/CSS/JSを直接編集します。
+- `src/config/app-config.js`
+- `src/version.json`
+- `src/service-worker.js`
 
-ローカル確認時は静的HTTPサーバーのルートを `src/` にするのが最も本番に近い構成です。
-例:
+## 9. ローカル確認とテスト
+
+- リポジトリ直下に `package.json` はなく、静的配信構成である
+- ローカル確認：
 
 ```bash
 cd src
 python -m http.server 8000
+# http://localhost:8000/ から index.html 経由で app.html が開く
 ```
 
-その場合、`http://localhost:8000/` から `index.html` 経由で `app.html` が開きます。
+- テスト：`tests/*.mjs` をNode.js（22・24）で実行する。標準CIの実行内容の正本は `.github/workflows/test-work.yml` とする。技術運用の詳細は `docs/TECHNICAL_OPERATIONS.md` を参照する。全ての過去テストを無条件に一括実行するのではなく、現行ワークフローの対象と追加検証を確認する。
 
-## ドキュメントについて
+## 10. その他
 
-`docs/` には過去時点の計画・仕様メモも含まれます。
-特に `docs/project-structure.md` は現在の実構成と一致しない箇所が残っている可能性があります。
-古いドキュメントだけを根拠に、現在の `src/` 構成やFirebase設定を戻さないでください。
-構成判断は **このCLAUDE.md、現在のfirebase.json、現在のsrc/** を優先します。
-
-## 言語
-
-ユーザー向け文言、コードコメント、開発メモは原則として日本語を使用します。
+- ユーザー向け文言・コードコメント・開発メモは原則として日本語
+- `docs/` には過去の計画メモも含まれる。古い文書だけを根拠に構成を変更しない
