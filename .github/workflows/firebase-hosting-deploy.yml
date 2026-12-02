@@ -326,7 +326,7 @@ jobs:
           grep -q "subscribeProjectMetadataForProject" src/js/projects/project-controller.js || { echo "project metadata realtime subscription missing"; exit 1; }
           grep -q "PROJECT_METADATA_BOARD_MIGRATED" src/js/projects/project-controller.js || { echo "legacy board migration missing"; exit 1; }
           grep -q "updateProjectFields(currentProject.projectId" src/js/settings/settings-controller.js || { echo "settings projectStore update missing"; exit 1; }
-          grep -q "persistProjectMetadataForProject(snapshot)" src/js/settings/settings-controller.js || { echo "settings Firestore metadata save missing"; exit 1; }
+          grep -q "syncQueuedProjectMetadataOnRecovery(project)" src/js/settings/settings-controller.js || { echo "settings Firestore metadata save missing"; exit 1; }
           grep -q "applyProjectMetadata" src/js/settings/board-settings-store.js || { echo "board settings realtime apply missing"; exit 1; }
           grep -q "String(item.projectId || '') === projectInfo.projectNo" src/js/projects/onedrive-project-browser.js || { echo "OneDrive stable projectId matching missing"; exit 1; }
 
