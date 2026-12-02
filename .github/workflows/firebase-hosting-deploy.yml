@@ -1439,8 +1439,8 @@ jobs:
           grep -q "OutputPdfPreview" src/js/output/output-pdf-preview-controller.js
           grep -q "formatSamplingCode" src/js/output/output-pdf-renderer.js
           grep -q "formatSamplingCode" src/js/output/output-export-controller.js
-          grep -q "MATERIAL_WIDTHS.*6,33,12,42,6,19,19,53" src/js/output/output-pdf-renderer.js
-          grep -q "ROOM_WIDTHS.*10,12,22,12,6,38,35,6,19,30" src/js/output/output-pdf-renderer.js
+          grep -Fq "['no','建材No.',6],['name','建材名称',33],['part','部位',12]," src/js/output/output-table-layout.js && grep -Fq "['location','施工範囲',42],['level','建材Lv.',6],['required','分析の要否',19]," src/js/output/output-table-layout.js || { echo "material table width defaults missing"; exit 1; }
+          grep -Fq "['floor','階',10],['roomNo','部屋No.',12],['roomName','部屋名',22]," src/js/output/output-table-layout.js && grep -Fq "['part','部位',12],['no','建材No.',6],['name','建材名称',38]," src/js/output/output-table-layout.js || { echo "room table width defaults missing"; exit 1; }
 
           if grep -R "output-report-renderer\|output-photo-layout" -n src; then
             echo "obsolete HTML output path remains"
