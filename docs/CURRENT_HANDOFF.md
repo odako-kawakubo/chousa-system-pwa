@@ -50,7 +50,9 @@
 - B確認・モック検証済み：FirestoreのtestProjectsルート、3Record・履歴・端末・テスト削除、同一IDの異環境キュー拒否、サンプルのOneDrive非接続を `tests/environment-boundaries.mjs` で検証。通常の案件作成・一覧はproduction固定、OneDriveはtest/production共通ルートと案件ID別binding。稼働中のFirestoreルール・実権限・テスト用OneDriveルートは未確認。既存アプリで安全な実通信テストの分離は未完了。実データへの書込みや削除は行っていない。
 - テスト経過：`d2c5ed7c` [46815235910](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46815235910) 合格。全CI共通化 `a21bd3db` [46815616843](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46815616843) 不合格（旧11F写真テストの旧引数・保存経路依存）。現行挙動に合わせたテスト修正 `45895348` [46815787124](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46815787124) Node 22/24合格。旧Workflow削除と境界テスト `bc0541d1` [46816051361](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816051361) 不合格（新テストのYAML抽出不具合）。抽出修正 `a6c0fc8a` [46816125460](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816125460) Node 22/24合格、両方のログで新境界検証・旧本番検証の実行を確認した。
 - 対応上の判断：一時的にdevelopのCI結果をcommit statusへ書くjobを追加したが、実行一覧APIで取得できることが判明し、権限最小化のため削除した。旧テストの必要な検証を無効化して合格させる変更は行っていない。
-- 状態：Aのdevelopコード整備とBの非接続確認は自動テスト合格。Aの管理設定とBの実接続分離は未完了（DEVELOPMENT_RULES 6.2の権限・範囲外変更条件）。今後は管理者による公開保護・旧公開経路無効化・タグ作成、Firestoreルール／OneDriveテスト先の確認、テスト案件作成と保存先ルーティングに必要なPWA変更範囲の提示・別途承認。詳細はTECHNICAL_OPERATIONS 3・4章。src/と版番号は未変更。レビュー・本番公開は行わない。
+- 状態：Aのdevelopコード整備・共通CI・Bの非接続モック検証は合格。2026-12-02のユーザー最新指示により、開発継続性を最優先し、ブランチ保護・AI権限は現行維持。Firebase・OneDriveも現行構成を維持し、サンプル案件・専用テスト案件を活用する。専用環境新設・ルーティング改修・実機機能検証は開発基盤の完了条件から外す。実案件での試験は禁止、実通信時の対象案件・保存先確認は引き続き必要。旧公開経路の管理側無効化は未実施、使用禁止を維持し次回承認済みmain更新時に新設定へ置換。タグは次回正式版から対応。管理APIの403は管理設定に限られ、通常開発を止める理由にしない。新共通CIによるレビュー公開の実行確認のみ残る。公開は別途承認。
+
+- 最終整理：develop `c41c69c3006c6f1b77c66e93a6731a70600e0240` のCI [46816320817](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816320817) Node 22/24合格、main/review/currentは従来SHAのまま。3Workflowの起動条件を再照合。今回のユーザー指示に沿って担当ブロックを更新し、他担当の記録は保持する。下部の旧検討事項は本ブロックの最新決定を優先する。src/・版番号・権限・公開環境は変更しない。
 
 ### 途中報告後の作業継続ルールの明文化（本スレッド担当）
 
