@@ -765,9 +765,9 @@ jobs:
           test -f src/js/finish-table/finish-table-history-persistence.js
           grep -q "persistUndoRedoSnapshotDiff" src/js/finish-table/finish-table-controller.js || { echo "M-02 undo/redo persistence hook missing"; exit 1; }
           grep -q "touchFieldEditedAt" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 history restore does not refresh fieldEditedAt"; exit 1; }
-          grep -q "deleteMaterialForProject" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material undo delete adapter missing"; exit 1; }
-          grep -q "export function deleteMaterialRecord" src/js/firestore/firestore-repository.js || { echo "M-02 material delete repository API missing"; exit 1; }
-          grep -q "export function deleteMaterialForProject" src/js/sync/project-record-persistence.js || { echo "M-02 material delete sync adapter missing"; exit 1; }
+          grep -q "status: 'deleted'" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone status missing"; exit 1; }
+          grep -q "operation: 'set'" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone set operation missing"; exit 1; }
+          grep -q "touchFieldEditedAt(previous.fieldEditedAt, 'status')" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone edit metadata missing"; exit 1; }
           grep -q "return persistFinishForProject" src/js/finish-table/finish-table-persistence.js || { echo "M-02 sparse finish persistence is not awaitable"; exit 1; }
           grep -q "finish-table-history-persistence.js" src/service-worker.js || { echo "M-02 history persistence module missing from app shell"; exit 1; }
 
