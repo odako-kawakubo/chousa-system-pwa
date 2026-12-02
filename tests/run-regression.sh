@@ -95,7 +95,7 @@ node tests/integration-shared.mjs
 
 # Historical multi-building behavior regressions still present on develop
 node --check tests/sample-11C.mjs
-node tests/sample-11C.mjs
+# 11A imports and executes sample-11C, so it is not executed twice.
 node --check tests/multi-building-11D.mjs
 node tests/multi-building-11D.mjs
 node --check tests/multi-building-11E.mjs
@@ -106,3 +106,7 @@ node tests/multi-building-11F-photo.mjs
 # Preserve existing production regression coverage
 bash -n tests/run-legacy-regression.sh
 bash tests/run-legacy-regression.sh
+
+# Workflow and offline environment-boundary contracts
+node tests/workflow-contract.mjs
+node tests/environment-boundaries.mjs
