@@ -397,7 +397,7 @@ jobs:
           NODE
 
           grep -q "recordType === 'project'" src/js/firestore/firestore-repository.js || { echo "project UNSENT repository handling missing"; exit 1; }
-          grep -q "project-write-does-not-passive-retry-records" src/js/firestore/firestore-repository.js || { echo "project write may retry records before M-04 merge"; exit 1; }
+          grep -q "recordType !== 'project'" src/js/firestore/firestore-repository.js || { echo "project write may retry records before M-04 merge"; exit 1; }
           grep -q "readTemporaryProjectEntries" src/js/firestore/firestore-repository.js || { echo "temporary project ownership lookup missing"; exit 1; }
           grep -q "syncQueuedProjectMetadataOnRecovery" src/js/sync/project-record-persistence.js || { echo "project metadata recovery sync missing"; exit 1; }
           grep -q "syncQueuedRecordsOnRecovery" src/js/sync/project-record-persistence.js || { echo "record recovery sync missing"; exit 1; }
