@@ -8,7 +8,7 @@ const read=name=>readFileSync(new URL(name,folder),'utf8');
 const dev=read('test-work.yml');
 const review=read('firebase-hosting-review.yml');
 const main=read('firebase-hosting-deploy.yml');
-const trigger=text=>text.match(/^on:\n([\s\S]*?)(?=^\S|\s*$)/m)?.[1]||'';
+const trigger=text=>{ const lines=text.split('\n'); const start=lines.indexOf('on:'); assert.ok(start>=0); const block=[]; for(let i=start+1;i<lines.length&&(!lines[i]||/^\s/.test(lines[i]));i++)block.push(lines[i]); return block.join('\n').trim(); };
 assert.equal(trigger(dev).trim(),'push:\n    branches:\n      - develop\n  workflow_dispatch:');
 assert.equal(trigger(review).trim(),'push:\n    branches:\n      - review/current');
 assert.equal(trigger(main).trim(),'push:\n    branches:\n      - main');
