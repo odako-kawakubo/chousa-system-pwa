@@ -1,46 +1,46 @@
-name: Deploy Develop Review
+name: Deploy Approved Review
 
+# Only an explicit, approved fast-forward of review publishes. develop runs test-work.yml only.
 on:
   push:
     branches:
-      - develop
-  workflow_dispatch:
+      - review
 
 permissions:
   contents: read
   statuses: write
 
 concurrency:
-  group: develop-review-deploy
+  group: review-channel-fixed
   cancel-in-progress: true
 
 jobs:
   test:
-    if: github.ref == 'refs/heads/develop'
+    if: github.ref == 'refs/heads/review'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22', '24']
     steps:
-      - name: Mark review workflow started
+      - name: Checkout approved review commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Verify approved review commit belongs to develop
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          payload='{"state":"pending","context":"firebase-review-test","description":"Review tests running"}'
-          curl --fail-with-body --silent --show-error \
-            -X POST \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-            -d "${payload}"
+          git fetch origin develop
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/develop
 
-      - name: Checkout develop
-        uses: actions/checkout@v5
-
-      - name: Use Node 22
+      - name: Use fixed Node version for regression tests
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node-version }}
 
       - name: Check JavaScript syntax
         shell: bash
@@ -60,116 +60,96 @@ jobs:
           node --check tests/output-11L.mjs
           node --check tests/integration-shared.mjs
 
-      - name: Run multi-building regression group
+      - name: Check module and offline app shell references
         shell: bash
         run: |
           set -euo pipefail
-          node tests/multi-building-11A.mjs
-          node tests/multi-building-11G.mjs
-          node tests/multi-building-11G-service.mjs
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const files = [];
+          for (const root of ['src/js', 'src/config']) {
+            function walk(dir) {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (entry.isFile() && entry.name.endsWith('.js')) files.push(full);
+              }
+            }
+            walk(root);
+          }
+          for (const file of files) {
+            const text = fs.readFileSync(file, 'utf8');
+            for (const match of text.matchAll(/(?:from\s*|import\s*\()\s*['"](\.[^'"]+)['"]/g)) {
+              const resolved = path.resolve(path.dirname(file), match[1]);
+              if (![resolved, resolved + '.js', path.join(resolved, 'index.js')].some(fs.existsSync)) {
+                throw new Error('Missing JS module: ' + file + ' -> ' + match[1]);
+              }
+            }
+          }
+          const sw = fs.readFileSync('src/service-worker.js', 'utf8');
+          const shell = [...sw.matchAll(/['"]\.\/([^'"]+)['"]/g)].map(m => m[1]);
+          for (const rel of shell) {
+            if (rel && !fs.existsSync(path.join('src', rel))) {
+              throw new Error('Missing app shell: ' + rel);
+            }
+          }
+          const shellSet = new Set(shell);
+          for (const file of files.filter(x => x.startsWith('src/js/'))) {
+            const rel = file.slice(4);
+            if (!shellSet.has(rel)) throw new Error('Uncached JS module: ' + rel);
+          }
+          NODE
 
-      - name: Mark multi-building group passed
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          payload='{"state":"success","context":"firebase-review-multibuilding","description":"Multi-building regressions passed"}'
-          curl --fail-with-body --silent --show-error -X POST \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+      - name: Run multi-building regression suite
+        run: node tests/multi-building-11A.mjs
 
-      - name: Run output regression group
-        shell: bash
-        run: |
-          set -euo pipefail
-          node tests/output-11H.mjs
-          node tests/output-11I.mjs
-          node tests/output-11J.mjs
-          node tests/multi-building-11K.mjs
-          node tests/output-11L.mjs
+      - name: Run 11G offline building and report regression suite
+        run: node tests/multi-building-11G.mjs
 
-      - name: Mark output group passed
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          payload='{"state":"success","context":"firebase-review-output","description":"Output regressions passed"}'
-          curl --fail-with-body --silent --show-error -X POST \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+      - name: Run actual 11G building service offline integration tests
+        run: node tests/multi-building-11G-service.mjs
 
-      - name: Run shared integration contract
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set +e
-          node tests/integration-shared.mjs > integration-shared.log 2>&1
-          code=$?
-          cat integration-shared.log
-          if [ "${code}" -ne 0 ]; then
-            line="$(grep -Eo 'integration-shared\.mjs:[0-9]+:[0-9]+' integration-shared.log | tail -n 1 || true)"
-            compare="$(grep -E '^[[:space:]]*[0-9]+ !== [0-9]+' integration-shared.log | tail -n 1 | tr -d ' ' || true)"
-            if [ -n "${line}" ] && [ -n "${compare}" ]; then
-              context="integration-fail-${line}-${compare}"
-            elif [ -n "${line}" ]; then
-              context="integration-fail-${line}"
-            else
-              context="integration-fail-unknown-line"
-            fi
-            payload="$(node -e 'console.log(JSON.stringify({state:"failure",context:process.argv[1],description:"integration-shared failed"}))' "${context}")"
-            curl --fail-with-body --silent --show-error -X POST \
-              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
-            exit "${code}"
-          fi
+      - name: Run 11H output grouping regression suite
+        run: node tests/output-11H.mjs
 
-      - name: Mark integration contract passed
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          payload='{"state":"success","context":"firebase-review-integration","description":"Shared integration contract passed"}'
-          curl --fail-with-body --silent --show-error -X POST \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+      - name: Run 11I output layout regression suite
+        run: node tests/output-11I.mjs
 
-      - name: Mark review tests passed
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          payload='{"state":"success","context":"firebase-review-test","description":"Review regression tests passed"}'
-          curl --fail-with-body --silent --show-error \
-            -X POST \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-            -d "${payload}"
+      - name: Run 11J output finishing regression suite
+        run: node tests/output-11J.mjs
 
-          payload='{"state":"pending","context":"firebase-review-deploy","description":"Deploying fixed review channel"}'
-          curl --fail-with-body --silent --show-error \
-            -X POST \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-            -d "${payload}"
+      - name: Run 11K building-aware room and record regression suite
+        run: node tests/multi-building-11K.mjs
+
+      - name: Run named custom parts regression suite
+        run: node tests/output-11L.mjs
+
+      - name: Verify shared integration contract
+        run: node tests/integration-shared.mjs
 
   deploy-review:
     needs: test
+    if: github.ref == 'refs/heads/review'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout tested develop commit
+      - name: Checkout tested review commit
         uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
 
-      - name: Deploy develop to Firebase Hosting review channel
+      - name: Verify tested commit and current review branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin develop review
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/develop
+          test "$(git rev-parse origin/review)" = "$GITHUB_SHA"
+          node -e "const fs=require('node:fs');const v=require('./src/version.json').version;const c=fs.readFileSync('./src/config/app-config.js','utf8');const sw=fs.readFileSync('./src/service-worker.js','utf8');if(!c.includes(\"version: '\"+v+\"'\" )||!sw.includes('chousa-app-v'+v))process.exit(1)"
+
+      - name: Deploy approved commit to Firebase Hosting review channel
         shell: bash
         run: |
           set -euo pipefail
@@ -211,36 +191,3 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ODAKO_CHOUSA_SYSTEM_PWA }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  report-failure:
-    if: always() && needs.deploy-review.result != 'success'
-    needs:
-      - test
-      - deploy-review
-    runs-on: ubuntu-latest
-    steps:
-      - name: Mark review workflow failed
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ "${{ needs.test.result }}" != "success" ]; then
-            context="firebase-review-test"
-            description="Review regression tests failed"
-          else
-            context="firebase-review-deploy"
-            description="Firebase review deploy failed"
-          fi
-          payload="$(node -e 'console.log(JSON.stringify({
-            state:"failure",
-            context:process.argv[1],
-            description:process.argv[2]
-          }))' "${context}" "${description}")"
-          curl --fail-with-body --silent --show-error \
-            -X POST \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-            -d "${payload}"
