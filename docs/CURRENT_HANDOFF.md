@@ -76,7 +76,9 @@
 - テスト：`tests/integration-shared.mjs`に失敗注入・案件間分離・JSON取込ロールバック・ローカル優先・ack前のSnapshot確定検証を追加。`tests/run-legacy-regression.sh`の旧実装に依存した文字列検査を新方式へ更新。Snapshot保存失敗時の旧テスト期待値を、ロールバックする安全仕様へ更新。既存チェックの無効化はなし。
 - 開発コミット：実装 `8b8c76b560218d3e0fb8e27506c76093bdcdc489`、テスト期待値修正 `f291f49b1d9bd1c86189f06e4490e3a30746e387`。実装直後のCI [46996407439](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996407439) は旧Snapshot失敗期待値（メモリ保持）により不合格。修正後の [46996487938](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996487938) はNode 22/24とも合格、Q-07/Q-21専用テストのPASSをジョブログで確認。
 - 未実施：Firestore実通信、実iPad/PC/スマートフォンでの圏外再起動・二端末編集・端末強制終了、保存容量不足の実機検証。稼働中Firestore権限とOneDrive分離は未確認のため、本番案件で試験しない。
-- 公開状況：review/current・mainには変更なし。v0.2.0.2のレビュー公開・本番公開は未承認、未実施。次段階はCI合格済み版のレビュー公開承認、テスト用環境の制約を踏まえた実機検証。
+- レビュー公開：2026-12-03、ユーザーが直前に提示したv0.2.0.2のレビュー公開を明示承認。公開対象 `b083e3c62b93c8be457df2917cdcc062ccc9ab6c` はdevelopのCI [46996599902](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996599902) のNode 22/24合格済み。review/currentの旧SHA `34ee5fcae3b679bbc68b4ca9ac6db26bde4f4580` から非強制fast-forwardし、レビュー公開Actions [46996802877](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996802877) のNode 22/24・deploy-reviewがすべてsuccess。GitHub commit status `firebase-review` がsuccessで固定URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app` を返した。レビュー配信は完了。
+- 公開後検証：配信先 `version.json` / `service-worker.js` の直接取得はWeb側アクセス制約により未確認。iPad・PC・スマートフォンでの実機起動、圏外再起動、複数端末同期、Firestore実通信は未検証。レビューと本番はFirebaseプロジェクトが共通であるため、実案件をテストに使用しない。main `7ad51610469c92c0373a62347f5e5f08bdc52626` は変化なし。本番公開・版の正式確定は未承認、未実施。
+- HANDOFF追記のためのdevelopの新規コミットは公開対象とは別であり、review/currentは検証済みSHA `b083e3c62b93c8be457df2917cdcc062ccc9ab6c` を維持する。
 
 ## 3. main側修正の取り込み
 
