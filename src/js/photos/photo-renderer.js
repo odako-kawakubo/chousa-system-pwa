@@ -196,9 +196,12 @@ export function renderVisualView(container, view, state) {
   const cards = view.targets.map((target) => renderVisualTargetBlock(target, state.openVisualKeys)).join('');
 
   container.innerHTML = `<div class="photo-target-layout">
-    <aside class="photo-target-list">
-      <div class="photo-target-list-head">調査場所</div>
-      ${renderVisualRoomList(view.rooms, room?.roomKey || '', state.collapsedLocationGroups)}
+    <aside class="photo-target-list" data-building-id="${esc(room.buildingId || 'A')}">
+      <div class="photo-target-list-head"><span>調査場所</span>${view.buildings.length > 1
+        ? `<select data-photo-building-select aria-label="表示する棟">${view.buildings.map((building) =>
+          `<option value="${esc(building.id)}" ${building.id === (room.buildingId || '') ? 'selected' : ''}>${esc(building.label)}棟</option>`
+        ).join('')}</select>` : ''}</div>
+      ${renderVisualRoomList(view.rooms.filter((item) => (item.buildingId || '') === (room.buildingId || '')), room?.roomKey || '', state.collapsedLocationGroups)}
     </aside>
     <section class="photo-review-panel">
       <div class="photo-review-panel-head">
@@ -319,7 +322,7 @@ export function renderOrphanPhotoView(container, view) {
   const cards = view.items.map(({ photo, reason }) => {
     const type = photo.photoType === 'visual' ? '目視' : '採取';
     const source = photo.photoType === 'visual'
-      ? `${photo.roomNo || photo.roomPosition || '-'}／${photo.part || '部位未設定'}`
+      ? `${photo.buildingId ? photo.buildingId + '：' : ''}${photo.roomNo || photo.roomPosition || '-'}／${photo.part || '部位未設定'}`
       : `${photo.materialId || '建材未設定'}／箇所${photo.samplingBranch || '-'}`;
     return `<article class="photo-frame-card visual-compact">
       <div class="visual-info-line">

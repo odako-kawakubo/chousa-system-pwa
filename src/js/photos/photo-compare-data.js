@@ -6,13 +6,14 @@
  *
  * 目視比較は「部位 -> 建材ベース名 -> 場所」で絞り込めるよう、
  * 各比較targetへ part / baseNames / room情報を付与する。
- * targetのidentityは基本4部位では areaCode + roomPosition + partSlot、
- * その他1/2では areaCode + roomPosition + partSlot + part を使う。
+ * targetのidentityは棟ID + areaCode + roomPosition + partSlotを基本とし、
+ * その他1/2では実部位partも含む。既存A棟は棟ID空欄で互換維持。
  * 比較上の部位分類も実際のpart名を使う。
  */
 
 import * as photoRecordStore from '../store/photo-record-store.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
+import { findRoomByLocationKey } from '../finish-table/room-location.js';
 import * as materialRecordStore from '../store/material-record-store.js';
 import {
   PHOTO_TYPES,
@@ -39,11 +40,13 @@ function visualRoomInfo() {
     if (record.status !== 'active' || !record.areaCode || !record.roomPosition) return;
     const key = getVisualPhotoRoomKey(record);
     if (rooms.has(key)) return;
+    const shared = findRoomByLocationKey(key) || record;
     rooms.set(key, {
       areaCode: record.areaCode,
+      buildingId: record.buildingId || '',
       roomPosition: record.roomPosition,
-      roomNo: text(record.roomNo),
-      roomName: text(record.roomName)
+      roomNo: text(shared.roomNo),
+      roomName: text(shared.roomName)
     });
   });
 
@@ -67,6 +70,7 @@ function finishRecordsByVisualTarget() {
     if (!partSlot) return;
     const key = getVisualPhotoTargetKey({
       areaCode: record.areaCode,
+      buildingId: record.buildingId || '',
       roomPosition: record.roomPosition,
       partSlot,
       part: record.part
@@ -140,6 +144,7 @@ export function buildVisualCompareTargets() {
         photoGroups.set(key, {
           key,
           photoType: PHOTO_TYPES.VISUAL,
+          buildingId: photo.buildingId || '',
           areaCode: photo.areaCode,
           roomPosition: photo.roomPosition,
           partSlot: Number(photo.partSlot || 0),
@@ -158,7 +163,7 @@ export function buildVisualCompareTargets() {
     const materials = targetMaterials(finishRecords, materialsById);
     const finishPart = text(finishRecords.find((record) => text(record.part))?.part);
     const part = group.part || finishPart || `部位${group.partSlot}`;
-    const label = roomLabel(room, group.roomPosition);
+    const label = `${group.buildingId ? group.buildingId + '：' : ''}${roomLabel(room, group.roomPosition)}`;
     const baseNames = uniqueOptions(materials.map((material) => material.baseName));
 
     return {

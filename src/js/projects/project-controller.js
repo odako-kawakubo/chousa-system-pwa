@@ -7,6 +7,7 @@
 import {
   openProjectSession,
   saveCurrentProjectSession,
+  saveCurrentProjectSessionWithStatus,
   refreshProjectViewsForChanges
 } from './project-session.js';
 import {
@@ -14,8 +15,9 @@ import {
   getProject,
   getProjectList,
   saveProjectSnapshot,
+  saveProjectSnapshotWithStatus,
   getProjectSyncMeta,
-  updateProjectFields
+  updateProjectFieldsWithStatus
 } from './project-store.js';
 import {
   readProjectRecordsForProject,
@@ -28,7 +30,8 @@ import {
   getRemoteTemporaryProjectEntries,
   syncQueuedProjectMetadataOnRecovery,
   syncQueuedRecordsOnRecovery,
-  persistPhotoForProject
+  persistPhotoForProject,
+  restoreLocalProjectSnapshotWithUnsent
 } from '../sync/project-record-persistence.js';
 import { refreshMaterialUsageDerivedFields } from '../finish-table/material-usage-derived.js';
 import { nextTemporaryProjectNo } from './project-factory.js';
@@ -53,7 +56,11 @@ import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { applyProjectRecordChanges } from './project-record-apply.js';
 import * as boardSettingsStore from '../settings/board-settings-store.js';
 import { refreshSettingsTab } from '../settings/settings-controller.js';
+import { listUnsent, putUnsent, getUnsentQueueRevision } from '../sync/unsent-queue.js';
+import { getSavedCameraPhotosForProject } from '../photos/photo-local-store.js';
+import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from '../sync/record-field-merge.js';
 import { resolveVisualPhotoMetadata } from '../sync/photo-visual-metadata.js';
+import { ensureDeclaredBuildingFinishRecords } from './project-building-service.js';
 import {
   createFullTypeProjectViewImpact
 } from './project-view-impact.js';
@@ -65,7 +72,8 @@ import {
   recordProjectSyncDeviceContact,
   cleanupProjectFinishChangeLogIfDue,
   getProjectRecordCursors,
-  updateProjectRecordCursors
+  updateProjectRecordCursors,
+  persistProjectSyncProgress
 } from './project-sync-meta.js';
 
 let stopActiveProjectRecords = null;
@@ -160,7 +168,11 @@ async function resolveTemporaryProjectNoCollision(project) {
       localProjects,
       remoteEntries.map((item) => item.projectNo)
     );
-    const nextProject = updateProjectFields(project.projectId, { projectNo: nextProjectNo }) || {
+    const projectUpdate = updateProjectFieldsWithStatus(project.projectId, { projectNo: nextProjectNo });
+    if (!projectUpdate.persisted) {
+      throw new Error('仮案件番号の再採番を端末へ保存できませんでした。');
+    }
+    const nextProject = projectUpdate.project || {
       ...project,
       projectNo: nextProjectNo
     };
@@ -182,14 +194,65 @@ async function resolveTemporaryProjectNoCollision(project) {
 }
 
 /**
- * 選択案件をFirestore正本として開く中核処理。初回Record読込→Store反映→cursor保存→Realtime購読開始→端末接触/履歴整理まで一連で行う。
+ * オフライン編集直後の端末終了でも、IndexedDBの保存済み写真を案件へ復元する。
+ * 古い端末キャッシュは優先せず、既存のfieldEditedAt競合解決を使う。
  */
+async function recoverCommittedLocalPhotos(target) {
+  const projectId = String(target?.project?.projectId || '');
+  if (!projectId) return;
+  let cached;
+  try {
+    cached = await getSavedCameraPhotosForProject(projectId);
+  } catch (error) {
+    console.warn('写真の端末内復元候補を読み込めませんでした', error);
+    return;
+  }
+  const byId = new Map((target.photoRecords || [])
+    .filter((record) => record?.photoId)
+    .map((record) => [String(record.photoId), record]));
+  let recovered = 0;
+  cached.forEach(({ localBlobUploadStatus, ...local }) => {
+    const id = String(local.photoId || '');
+    if (!id) return;
+    const previous = byId.get(id);
+    // 新規写真は画像未送信の場合だけ復元する。送信済みの古い端末写真を復活させない。
+    if (!previous && localBlobUploadStatus !== 'pending') return;
+    const lastEdited = (record) => Math.max(
+      Date.parse(record?.lastEditedAt || record?.capturedAt || '') || 0,
+      ...Object.values(record?.fieldEditedAt || {}).map((value) => Number(value) || 0)
+    );
+    const localEditedAt = lastEdited(local);
+    const previousEditedAt = lastEdited(previous);
+    if (previous && localEditedAt <= previousEditedAt) return;
+    const merged = previous
+      ? mergeRecordByFieldEditedAt('photo', previous, local, { prefer: 'incoming' }).record
+      : local;
+    if (previous && sameMergedBusinessRecord('photo', previous, merged)) return;
+    byId.set(id, merged);
+    putUnsent({
+      projectId,
+      environment: target.project?.environment === 'test' ? 'test' : 'production',
+      recordType: 'photo', recordId: id, operation: 'set', record: merged
+    });
+    recovered += 1;
+  });
+  if (recovered) {
+    target.photoRecords = [...byId.values()];
+    syncDiagnosticLog('PHOTO_LOCAL_RESTART_RECOVERY', { projectId, recovered });
+  }
+}
+
 async function openFirestoreProjectSession(target) {
+  const token = ++activeProjectStreamToken;
+  await recoverCommittedLocalPhotos(target);
+  if (token !== activeProjectStreamToken) return target;
+
+  // Snapshotより新しい未送信Recordを全種別へ重ねた状態を、オンライン/オフライン共通の復元基準にする。
+  target = restoreLocalProjectSnapshotWithUnsent(target);
   let project = target.project;
   // M-07: 案件metadata未確定時はRecord未送信の自動再送を止める。
   // 後段でも参照するため、Firestore可否ブロックの外でsession全体の状態として保持する。
   let projectQueueReady = true;
-  const token = ++activeProjectStreamToken;
   syncDiagnosticLog('SYNC_OPEN_START', {
     projectId: project?.projectId || '',
     projectName: project?.projectName || ''
@@ -223,14 +286,26 @@ async function openFirestoreProjectSession(target) {
         if (token !== activeProjectStreamToken) return target;
       }
       if (remoteProject) {
+        const localProjectPatch = listUnsent({ projectId: project.projectId })
+          .find((item) => item.recordType === 'project')?.record || {};
         project = {
           ...project,
           ...remoteProject,
+          ...localProjectPatch,
+          ...(localProjectPatch.boardSettings ? { boardSettings: { ...(remoteProject.boardSettings || {}), ...localProjectPatch.boardSettings } } : {}),
+          buildings: { ...(project.buildings || {}), ...(remoteProject.buildings || {}), ...(localProjectPatch.buildings || {}) },
           projectId: project.projectId,
           environment: project.environment || remoteProject.environment || 'production'
         };
         target.project = project;
-        updateProjectFields(project.projectId, project);
+        const metadataSave = updateProjectFieldsWithStatus(project.projectId, project);
+        if (!metadataSave.persisted) {
+          const error = new Error('受信した案件情報を端末へ保存できませんでした。');
+          error.name = 'ProjectMetadataStorageError';
+          throw error;
+        }
+        project = metadataSave.project || project;
+        target.project = project;
         syncDiagnosticLog('PROJECT_METADATA_INITIAL_APPLY', {
           projectId: project.projectId,
           projectNo: project.projectNo,
@@ -242,6 +317,7 @@ async function openFirestoreProjectSession(target) {
         projectId: project?.projectId || '',
         message: error?.message || String(error)
       });
+      if (error?.name === 'ProjectMetadataStorageError') throw error;
     }
   }
 
@@ -283,20 +359,46 @@ async function openFirestoreProjectSession(target) {
 
   try {
     syncDiagnosticLog('SYNC_CATCHUP_START', { projectId: project.projectId, useLocalSnapshot });
-    const remote = await readProjectRecordsForProject(project, {
-      cursors: useLocalSnapshot ? cursors : null,
-      finishChangeCursor: useLocalSnapshot ? finishChangeCursor : null,
-      baseRecords: useLocalSnapshot ? {
-        finishRecords: target.finishRecords || [],
-        materialRecords: target.materialRecords || [],
-        photoRecords: target.photoRecords || []
-      } : null
-    });
-    const typeModes = remote.typeModes || {
-      finish: remote.mode,
-      material: remote.mode,
-      photo: remote.mode
-    };
+    let remote = null;
+    let typeModes = null;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      remote = await readProjectRecordsForProject(project, {
+        cursors: useLocalSnapshot ? cursors : null,
+        finishChangeCursor: useLocalSnapshot ? finishChangeCursor : null,
+        baseRecords: useLocalSnapshot ? {
+          finishRecords: finishRecordStore.exportSnapshot(),
+          materialRecords: materialRecordStore.exportSnapshot(),
+          photoRecords: photoRecordStore.exportSnapshot()
+        } : null
+      });
+      typeModes = remote.typeModes || {
+        finish: remote.mode,
+        material: remote.mode,
+        photo: remote.mode
+      };
+
+      const hasFullReplacement = Object.values(typeModes).some((mode) => mode === 'full');
+      const currentUnsentRevision = getUnsentQueueRevision();
+      const stableForApply = !useLocalSnapshot
+        || !hasFullReplacement
+        || currentUnsentRevision === Number(remote.unsentRevision || 0);
+
+      if (stableForApply) break;
+
+      syncDiagnosticLog('SYNC_CATCHUP_RETRY_LOCAL_EDIT', {
+        projectId: project.projectId,
+        attempt,
+        readUnsentRevision: Number(remote.unsentRevision || 0),
+        currentUnsentRevision,
+        typeModes
+      });
+
+      if (attempt === 3) {
+        const error = new Error('同期復元中に端末編集が続いたため、ローカル変更を保護して同期適用を中止しました。');
+        error.name = 'ProjectCatchupLocalEditRaceError';
+        throw error;
+      }
+    }
     syncDiagnosticLog('SYNC_TYPE_READ_PLAN', {
       projectId: project.projectId,
       typeModes,
@@ -316,7 +418,8 @@ async function openFirestoreProjectSession(target) {
       finishRecords: remote.finishRecords?.length || 0,
       materialRecords: remote.materialRecords?.length || 0,
       photoRecords: remote.photoRecords?.length || 0,
-      finishHistoryMode: remote.finishHistoryMode || ''
+      finishHistoryMode: remote.finishHistoryMode || '',
+      finishCachePersisted: remote.finishCachePersisted !== false
     });
     if (token !== activeProjectStreamToken) {
       syncDiagnosticLog('SYNC_CATCHUP_DISCARDED_TOKEN', {
@@ -336,14 +439,21 @@ async function openFirestoreProjectSession(target) {
         syncMeta: {
           ...(target.syncMeta || {}),
           recordCursors: normalizeProjectRecordCursors(remote.cursors),
-          finishChangeCursor: normalizeProjectFinishChangeCursor(remote.finishChangeCursor),
+          finishChangeCursor: remote.finishCachePersisted === false
+            ? normalizeProjectFinishChangeCursor(target.syncMeta?.finishChangeCursor)
+            : normalizeProjectFinishChangeCursor(remote.finishChangeCursor),
           lastSyncedAt: Number(remote.lastSyncedAt || 0),
           hasSyncedOnce: true,
           lastSyncCompletedAt: Date.now()
         },
         source: 'initial-firestore-restore'
       };
-      saveProjectSnapshot(restored);
+      const restoredSave = saveProjectSnapshotWithStatus(restored);
+      if (!restoredSave.persisted) {
+        const error = new Error('Firestoreから受信した案件データを端末へ保存できませんでした。同期位置は更新していません。');
+        error.name = 'ProjectSnapshotStorageError';
+        throw error;
+      }
       openProjectSession(restored);
       refreshMaterialUsageDerivedFields('remote-rebuild');
       refreshMaterialList();
@@ -366,24 +476,29 @@ async function openFirestoreProjectSession(target) {
         refreshMaterialUsageDerivedFields('remote-rebuild', { persist: false });
       }
 
-      if (remote.changes?.length) applyProjectRecordChanges(project, remote.changes);
+      let receiveApplyResult = { durable:true };
+      if (remote.changes?.length) {
+        receiveApplyResult = applyProjectRecordChanges(project, remote.changes);
+        if (!receiveApplyResult.durable) {
+          const error = new Error('Firestore差分を端末へ保存できませんでした。同期位置は更新していません。');
+          error.name = 'ProjectSnapshotStorageError';
+          throw error;
+        }
+      }
 
       if (replacedFullType) {
-        saveProjectSnapshot({
+        const fullSave = saveProjectSnapshotWithStatus({
           project,
           finishRecords: finishRecordStore.exportSnapshot(),
           materialRecords: materialRecordStore.exportSnapshot(),
           photoRecords: photoRecordStore.exportSnapshot(),
-          syncMeta: {
-            ...(target.syncMeta || {}),
-            recordCursors: normalizeProjectRecordCursors(remote.cursors),
-            finishChangeCursor: normalizeProjectFinishChangeCursor(remote.finishChangeCursor),
-            lastSyncedAt: Number(remote.lastSyncedAt || 0),
-            hasSyncedOnce: true,
-            lastSyncCompletedAt: Date.now()
-          },
           source: 'catchup-full-type-replace'
         });
+        if (!fullSave.persisted) {
+          const error = new Error('Firestore全件復元結果を端末へ保存できませんでした。同期位置は更新していません。');
+          error.name = 'ProjectSnapshotStorageError';
+          throw error;
+        }
         // full取得でも全画面refreshへ戻さない。置換されたRecord種別の影響だけを反映する。
         refreshProjectViewsForChanges(fullImpact);
       }
@@ -411,9 +526,18 @@ async function openFirestoreProjectSession(target) {
         boardSettings: migratedBoard
       };
       target.project = project;
-      updateProjectFields(project.projectId, project);
+      const boardMetadataSave = updateProjectFieldsWithStatus(project.projectId, project);
+      if (!boardMetadataSave.persisted) {
+        throw new Error('看板設定の移行内容を端末へ保存できませんでした。');
+      }
+      project = boardMetadataSave.project || project;
+      target.project = project;
       try {
-        const migrateResult = await persistProjectMetadataForProject(project);
+        const migrateResult = await persistProjectMetadataForProject(project, { patch: {
+          surveyDate: migratedBoard.surveyDate,
+          surveyor: migratedBoard.surveyor,
+          boardSettings: migratedBoard
+        } });
         if (migrateResult?.ok) {
           syncDiagnosticLog('PROJECT_METADATA_BOARD_MIGRATED', {
             projectId: project.projectId
@@ -446,17 +570,24 @@ async function openFirestoreProjectSession(target) {
     });
 
     const caughtUpCursors = normalizeProjectRecordCursors(remote.cursors || cursors);
-    updateProjectRecordCursors(project.projectId, caughtUpCursors, {
+    const durableFinishChangeCursor = remote.finishCachePersisted === false
+      ? (finishChangeCursor || null)
+      : (remote.finishChangeCursor || finishChangeCursor || null);
+    const progressResult = persistProjectSyncProgress(project.projectId, {
+      recordCursors: caughtUpCursors,
+      finishChangeCursor: durableFinishChangeCursor,
       completed: true,
       source: 'catchup'
     });
-    if (remote.finishChangeCursor) {
-      updateProjectFinishChangeCursor(project.projectId, remote.finishChangeCursor);
+    if (!progressResult.persisted) {
+      const error = new Error('同期位置を端末へ保存できませんでした。次回は前回位置から再取得します。');
+      error.name = 'ProjectSyncCursorStorageError';
+      throw error;
     }
 
     const deviceContactResult = await recordProjectSyncDeviceContact(
       project,
-      remote.finishChangeCursor || finishChangeCursor
+      progressResult.finishChangeCursor
     );
     if (deviceContactResult?.ok !== false) {
       await cleanupProjectFinishChangeLogIfDue(project);
@@ -467,18 +598,25 @@ async function openFirestoreProjectSession(target) {
     }
 
     const serverReadyTypes = new Set();
+    const sessionFinishChangeCursor = normalizeProjectFinishChangeCursor(
+      remote.finishChangeCursor || finishChangeCursor
+    );
     syncDiagnosticLog('SYNC_LISTENER_START', {
       projectId: project.projectId,
       caughtUpCursors,
-      finishChangeCursor: normalizeProjectFinishChangeCursor(remote.finishChangeCursor || finishChangeCursor)
+      finishChangeCursor: sessionFinishChangeCursor,
+      durableFinishChangeCursor: progressResult.finishChangeCursor
     });
     const stop = subscribeRealtimeProjectRecordsForProject(project, {
       afterByType: caughtUpCursors,
-      finishChangeCursor: normalizeProjectFinishChangeCursor(remote.finishChangeCursor || finishChangeCursor),
+      finishChangeCursor: sessionFinishChangeCursor,
       onFinishCursor: (cursor) => {
         syncDiagnosticLog('SYNC_FINISH_CURSOR_ADVANCE', { projectId: project.projectId, cursor });
         if (token !== activeProjectStreamToken) return;
-        updateProjectFinishChangeCursor(project.projectId, cursor);
+        const result = updateProjectFinishChangeCursor(project.projectId, cursor);
+        if (result?.persisted === false) {
+          markError(new Error('finish同期位置を端末へ保存できませんでした。'));
+        }
       },
       onState: ({ recordType, fromCache }) => {
         syncDiagnosticLog('SYNC_LISTENER_STATE', {
@@ -497,13 +635,13 @@ async function openFirestoreProjectSession(target) {
           markReady(latestCursorValue(getProjectRecordCursors(project.projectId)));
         }
       },
-      onChanges: (changes) => {
+      onChanges: (changes, streamMeta = {}) => {
         syncDiagnosticLog('SYNC_LISTENER_CHANGES', {
           projectId: project.projectId,
           count: changes?.length || 0,
           types: (changes || []).map((change) => `${change.recordType}:${change.changeType}`)
         });
-        if (token !== activeProjectStreamToken) return;
+        if (token !== activeProjectStreamToken) return { durable:false };
         beginFirestoreActivity();
         try {
           const applyResult = applyProjectRecordChanges(project, changes);
@@ -511,13 +649,25 @@ async function openFirestoreProjectSession(target) {
             projectId: project.projectId,
             ...applyResult
           });
+          if (!applyResult.durable) {
+            markError(new Error('受信差分を端末へ保存できませんでした。同期位置は更新していません。'));
+            return applyResult;
+          }
+          if (streamMeta.recordType === 'finish' && applyResult.finishCachePersisted === false) {
+            markError(new Error('finish疎保存cacheを端末へ保存できませんでした。finish同期位置は更新していません。'));
+          }
           const nextCursors = newestCursorsFromChanges(
             changes,
             getProjectRecordCursors(project.projectId)
           );
-          updateProjectRecordCursors(project.projectId, nextCursors, {
+          const cursorResult = updateProjectRecordCursors(project.projectId, nextCursors, {
             source: 'listener-received-changes'
           });
+          if (!cursorResult.persisted) {
+            markError(new Error('受信差分の同期位置を端末へ保存できませんでした。'));
+            return { ...applyResult, durable:false, cursorPersisted:false };
+          }
+          return { ...applyResult, cursorPersisted:true };
         } finally {
           endFirestoreActivity(newestProjectChangeUpdatedAt(changes));
         }
@@ -537,12 +687,29 @@ async function openFirestoreProjectSession(target) {
         if (token !== activeProjectStreamToken) return;
         const current = getCurrentProject();
         if (!current?.projectId || current.projectId !== project.projectId) return;
-        const nextProject = updateProjectFields(project.projectId, {
+        const localProjectPatch = listUnsent({ projectId: project.projectId })
+          .find((item) => item.recordType === 'project')?.record || {};
+        const projectUpdate = updateProjectFieldsWithStatus(project.projectId, {
           ...remoteProject,
+          ...localProjectPatch,
+          ...(localProjectPatch.boardSettings ? { boardSettings: { ...(remoteProject.boardSettings || {}), ...localProjectPatch.boardSettings } } : {}),
+          buildings: { ...(current.buildings || {}), ...(remoteProject.buildings || {}), ...(localProjectPatch.buildings || {}) },
           projectId: project.projectId,
           environment: project.environment
         });
+        if (!projectUpdate.persisted) {
+          markError(new Error('受信した案件情報を端末へ保存できませんでした。'));
+          return;
+        }
+        const nextProject = projectUpdate.project;
         if (!nextProject) return;
+        // 他端末で追加された空欄の棟も、メタデータ受信時にローカル構造へ復元する。
+        const remoteAddedBuilding = Object.keys(nextProject.buildings || {})
+          .some((id) => !Object.prototype.hasOwnProperty.call(current.buildings || {}, id));
+        if (remoteAddedBuilding) {
+          ensureDeclaredBuildingFinishRecords(nextProject);
+          saveCurrentProjectSession();
+        }
         boardSettingsStore.applyProjectMetadata(nextProject);
         refreshSettingsTab();
         syncDiagnosticLog('PROJECT_METADATA_REALTIME_APPLY', {
@@ -594,7 +761,10 @@ export async function openProjectById(projectId) {
   const current = getCurrentProject();
   if (!targetId || targetId === current?.projectId) return;
 
-  saveCurrentProjectSession();
+  if (!saveCurrentProjectSessionWithStatus().persisted) {
+    window.alert('現在の案件データを端末へ保存できませんでした。案件を切り替えずに保持します。');
+    return;
+  }
   stopProjectRecordStream();
   const target = getProject(targetId);
   if (!target) return;
@@ -622,7 +792,10 @@ async function recoverCurrentProjectAfterNetworkReturn() {
   const current = getCurrentProject();
   if (!current?.projectId || current.isSample) return;
 
-  saveCurrentProjectSession();
+  if (!saveCurrentProjectSessionWithStatus().persisted) {
+    markError(new Error('通信復帰前の案件データの端末保存に失敗しました。'));
+    return;
+  }
   const target = getProject(current.projectId);
   if (!target) return;
 
@@ -649,7 +822,9 @@ export async function setProjectManualOfflineMode(enabled) {
     return;
   }
 
-  saveCurrentProjectSession();
+  if (!saveCurrentProjectSessionWithStatus().persisted) {
+    throw new Error('案件データの端末保存に失敗しました。');
+  }
   setManualOffline(false);
   if (!current?.projectId || current.isSample) {
     markLocalOnly();
@@ -666,7 +841,7 @@ export async function setProjectManualOfflineMode(enabled) {
  * アプリ起動時に現在案件の初期session状態を確定する。前回案件の復元や初期表示の基準を作る。
  */
 export function captureInitialProjectSession() {
-  saveCurrentProjectSession();
+  return saveCurrentProjectSessionWithStatus();
 }
 
 /**

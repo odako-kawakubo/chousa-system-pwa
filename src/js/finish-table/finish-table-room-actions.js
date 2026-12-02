@@ -5,8 +5,10 @@ import * as finishRecordStore from '../store/finish-record-store.js';
 import { roomIdFor } from '../records/room-id.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { roomCarrierRecord, persistSparseFinishRecord } from './finish-table-persistence.js';
+import { roomCarrierRecord, sparseFinishEntry } from './finish-table-persistence.js';
 import { refreshMaterialUsageDerivedFields } from './material-usage-derived.js';
+import * as materialRecordStore from '../store/material-record-store.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { roomLocationKey, roomLocationDisplay } from './room-location.js';
 import { getMaterialRoomNameMode } from '../materials/material-room-display-state.js';
 import { refreshSamplingLocationsForRoom } from '../photos/sampling-location-change.js';
@@ -15,13 +17,13 @@ import { refreshVisualPhotoBoardsForRoom } from '../photos/room-photo-regenerati
 export function findRepresentativeByRoomKey(roomKey) {
   if (!roomKey) return null;
   return finishRecordStore.getAll().find((record) =>
-    roomIdFor(record.areaCode, record.roomPosition) === roomKey && record.status === 'active'
+    roomIdFor(record.areaCode, record.roomPosition, record.buildingId) === roomKey && record.status === 'active'
   ) || null;
 }
 
 export function getRoomRecords(roomKey) {
   return finishRecordStore.getAll()
-    .filter((record) => roomIdFor(record.areaCode, record.roomPosition) === roomKey && record.status === 'active')
+    .filter((record) => roomIdFor(record.areaCode, record.roomPosition, record.buildingId) === roomKey && record.status === 'active')
     .sort((a, b) => a.position - b.position);
 }
 
@@ -41,7 +43,9 @@ export function commitRoomField(roomKey, field, rawValue) {
   const changed = records.filter((record) => String(record[dataField] ?? '') !== value);
   if (!changed.length) return;
 
-  const beforeAllRecords = finishRecordStore.getAll();
+  const beforeAllRecords = finishRecordStore.exportSnapshot();
+  const beforeMaterialRecords = materialRecordStore.exportSnapshot();
+  const beforeMaterialMap = new Map(beforeMaterialRecords.map((record) => [String(record.materialId || ''), record]));
   const previousCarrier = roomCarrierRecord(records);
   const confirmedAt = Date.now();
   const nextRecords = changed.map((record) => ({
@@ -49,32 +53,54 @@ export function commitRoomField(roomKey, field, rawValue) {
     [dataField]: value,
     fieldEditedAt: touchFieldEditedAt(record.fieldEditedAt, dataField, confirmedAt)
   }));
-  finishRecordStore.batch(() => nextRecords.forEach((record) => finishRecordStore.set(record)));
 
-  const project = getCurrentProject();
-  const currentRoomRecords = getRoomRecords(roomKey);
-  const carrier = roomCarrierRecord(currentRoomRecords);
-  if (carrier) {
-    persistSparseFinishRecord(
-      project,
-      carrier,
-      finishRecordStore.getAll(),
-      previousCarrier,
-      beforeAllRecords
-    );
-  }
+  try {
+    finishRecordStore.batch(() => nextRecords.forEach((record) => finishRecordStore.set(record)));
 
-  if (dataField === 'roomNo' || dataField === 'roomName') {
-    refreshMaterialUsageDerivedFields('room-common-edit');
-    const locationKey = roomLocationKey(carrier || currentRoomRecords[0]);
-    const previousRoom = previousCarrier || records[0];
-    const currentRoom = carrier || currentRoomRecords[0];
-    const preferRoomName = getMaterialRoomNameMode();
-    const oldBoardName = roomLocationDisplay(previousRoom, { preferRoomName, context:'photo' });
-    const newBoardName = roomLocationDisplay(currentRoom, { preferRoomName, context:'photo' });
-    if (oldBoardName !== newBoardName) {
-      void refreshSamplingLocationsForRoom(locationKey);
-      void refreshVisualPhotoBoardsForRoom(locationKey);
+    if (dataField === 'roomNo' || dataField === 'roomName') {
+      refreshMaterialUsageDerivedFields('room-common-edit', { persist: false });
     }
+
+    const project = getCurrentProject();
+    const afterFinish = finishRecordStore.exportSnapshot();
+    const currentRoomRecords = getRoomRecords(roomKey);
+    const carrier = roomCarrierRecord(currentRoomRecords);
+    const finishEntry = carrier
+      ? sparseFinishEntry(project, carrier, afterFinish, previousCarrier, beforeAllRecords)
+      : null;
+    const materialEntries = materialRecordStore.exportSnapshot()
+      .filter((record) => {
+        const previous = beforeMaterialMap.get(String(record.materialId || ''));
+        return !previous || JSON.stringify(previous) !== JSON.stringify(record);
+      })
+      .map((record) => ({
+        recordType:'material',
+        recordId:record.materialId,
+        operation:'set',
+        record
+      }));
+
+    queueRelatedRecordsForProject(
+      project,
+      [...(finishEntry ? [finishEntry] : []), ...materialEntries],
+      'room-common-edit'
+    );
+
+    if (dataField === 'roomNo' || dataField === 'roomName') {
+      const locationKey = roomLocationKey(carrier || currentRoomRecords[0]);
+      const previousRoom = previousCarrier || records[0];
+      const currentRoom = carrier || currentRoomRecords[0];
+      const preferRoomName = getMaterialRoomNameMode();
+      const oldBoardName = roomLocationDisplay(previousRoom, { preferRoomName, context:'photo' });
+      const newBoardName = roomLocationDisplay(currentRoom, { preferRoomName, context:'photo' });
+      if (oldBoardName !== newBoardName) {
+        void refreshSamplingLocationsForRoom(locationKey);
+        void refreshVisualPhotoBoardsForRoom(locationKey);
+      }
+    }
+  } catch (error) {
+    finishRecordStore.replaceAll(beforeAllRecords);
+    materialRecordStore.replaceAll(beforeMaterialRecords);
+    throw error;
   }
 }

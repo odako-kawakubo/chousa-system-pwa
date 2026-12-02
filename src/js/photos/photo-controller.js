@@ -12,6 +12,7 @@
 
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { PHOTO_TYPES, SHOOTING_TYPES } from '../records/photo-record.js';
+import { normalizeRoomId } from '../records/room-id.js';
 import { buildVisualPhotoView, buildSamplingPhotoView, buildOrphanPhotoView } from './photo-view-model.js';
 import { getMaterialUsageRoomOptions } from '../finish-table/material-usage-derived.js';
 import { resolveSamplingBoardPlace } from '../finish-table/room-location.js';
@@ -213,6 +214,7 @@ function externalImportContext() {
   return {
     photoType: PHOTO_TYPES.VISUAL,
     areaCode: view.activeRoom.areaCode,
+    buildingId: view.activeRoom.buildingId || '',
     roomPosition: view.activeRoom.roomPosition,
     roomNo: view.activeRoom.roomNo || ''
   };
@@ -235,7 +237,7 @@ function visualContextFromKey(key) {
   const view = buildVisualPhotoView(state.selectedRoomKey);
   const target = view.targets.find((item) => item.key === key);
   if (!target) return null;
-  return { photoType: PHOTO_TYPES.VISUAL, areaCode: target.areaCode, roomPosition: target.roomPosition, partSlot: target.partSlot, roomNo: view.activeRoom?.roomNo || '', part: target.part };
+  return { photoType: PHOTO_TYPES.VISUAL, buildingId: target.buildingId || '', areaCode: target.areaCode, roomPosition: target.roomPosition, partSlot: target.partSlot, roomNo: view.activeRoom?.roomNo || '', part: target.part };
 }
 
 /**
@@ -277,6 +279,7 @@ function buildCameraOptions() {
     const roomView = buildVisualPhotoView(room.roomKey);
     return {
       roomKey: room.roomKey,
+      buildingId: room.buildingId || '',
       areaCode: room.areaCode,
       roomPosition: room.roomPosition,
       roomNo: room.roomNo,
@@ -348,7 +351,7 @@ function globalCameraContext() {
   const view = buildVisualPhotoView(state.selectedRoomKey);
   const target = view.targets?.[0];
   if (!view.activeRoom || !target) return null;
-  return { photoType: PHOTO_TYPES.VISUAL, areaCode: view.activeRoom.areaCode, roomPosition: view.activeRoom.roomPosition, partSlot: target.partSlot, part: target.part };
+  return { photoType: PHOTO_TYPES.VISUAL, buildingId: view.activeRoom.buildingId || '', areaCode: view.activeRoom.areaCode, roomPosition: view.activeRoom.roomPosition, partSlot: target.partSlot, part: target.part };
 }
 
 /**
@@ -369,7 +372,8 @@ function refreshCameraPhotoBlock(record) {
     const view = buildVisualPhotoView(state.selectedRoomKey);
     if (!view.activeRoom
       || view.activeRoom.areaCode !== record.areaCode
-      || view.activeRoom.roomPosition !== record.roomPosition) {
+      || view.activeRoom.roomPosition !== record.roomPosition
+      || String(view.activeRoom.buildingId || '') !== String(record.buildingId || '')) {
       return false;
     }
 
@@ -428,7 +432,7 @@ async function confirmSamplingLocationEdit(key, nextLocation) {
       materialId:material.materialId,
       samplingBranch:point.branch,
       nextLocation:String(nextLocation || ''),
-      nextRoomKey: String(nextLocation || '').includes('|') ? String(nextLocation) : ''
+      nextRoomKey: normalizeRoomId(String(nextLocation || ''))
     });
     if (result?.changed || result?.decision === 'unchanged' || result?.decision === 'no-photo') {
       state.samplingLocationEditKey = '';
@@ -624,6 +628,14 @@ export function initializePhotoTab() {
     root,
     state,
     render,
+    selectBuilding: (buildingId) => {
+      const room = buildVisualPhotoView('').rooms.find((item) => (item.buildingId || '') === buildingId);
+      if (!room) return;
+      state.selectedRoomKey = room.roomKey;
+      state.openVisualKeys.clear();
+      state.collapsedLocationGroups.clear();
+      render();
+    },
     applySelectionUi,
     clearSelectionMode,
     togglePhotoSelection,

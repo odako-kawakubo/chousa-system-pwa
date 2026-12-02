@@ -7,7 +7,7 @@ import { roomIdFor, normalizeRoomId } from '../records/room-id.js';
 export { normalizeRoomId as normalizeRoomLocationKey };
 
 export function roomLocationKey(record = {}) {
-  return roomIdFor(record.areaCode, record.roomPosition);
+  return roomIdFor(record.areaCode, record.roomPosition, record.buildingId);
 }
 
 export function findRoomByLocationKey(key) {
@@ -48,6 +48,7 @@ export function resolveRoomLocation(key, options = {}) {
   return {
     key: roomLocationKey(record),
     areaCode: record.areaCode,
+    buildingId: String(record.buildingId || ''),
     roomPosition: record.roomPosition,
     roomNo: String(record.roomNo || ''),
     roomName: String(record.roomName || ''),

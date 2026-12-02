@@ -2,20 +2,23 @@
  * Photo Board Editorの完成画像生成と永続保存を担当する。
  * DOMイベント・編集セッション遷移・画面描画は持たない。
  */
-import * as photoRecordStore from '../store/photo-record-store.js';
+
 import { PHOTO_TYPES, getShootingTypeLabel } from '../records/photo-record.js';
-import { savePhotoBlob, updateCameraPhotoRecord } from './photo-local-store.js';
+
 import { resolveEditorOriginalPhoto } from './photo-original-source.js';
 import { getAvailablePhotoFileName } from './photo-filename.js';
+import { getCurrentProject } from '../projects/project-store.js';
+import * as photoRecordStore from '../store/photo-record-store.js';
+import { persistCompletedPhotoUpdate } from './photo-completed-update.js';
 import {
   BOARD_POSITION_LABELS,
   BOARD_SIZE_LABELS
 } from '../camera/camera-board.js';
 import { composeCompletedPhotoBlob } from './photo-completed-composer.js';
 import { getDeviceCode } from '../device-code.js';
-import { getCurrentProject } from '../projects/project-store.js';
+
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistPhotoForProject } from '../sync/project-record-persistence.js';
+
 import { settleBoardEditorEntry } from './photo-board-editor-session.js';
 
 const MARKS = { 1: '①', 2: '②', 3: '③' };
@@ -23,7 +26,7 @@ const MARKS = { 1: '①', 2: '②', 3: '③' };
 const PHOTO_SYNC_EDIT_FIELDS = new Set([
   'fileName', 'isRepresentative', 'isEdited', 'lastEditedDevice', 'lastEditedAt',
   'deleted', 'systemMemo', 'boardPosition', 'boardSize', 'boardDate', 'originalPath', 'completedPath',
-  'areaCode', 'roomPosition', 'partSlot', 'roomNo',
+  'buildingId', 'areaCode', 'roomPosition', 'partSlot', 'roomNo',
   'materialId', 'samplingPlace', 'samplingBranch', 'sampleNo', 'part', 'shootingType'
 ]);
 
@@ -67,8 +70,12 @@ function buildBoardEditMemo(entry) {
   const lines = [];
 
   if (entry.record.photoType === PHOTO_TYPES.VISUAL) {
-    const roomChanged = before.areaCode !== after.areaCode || before.roomPosition !== after.roomPosition || before.roomNo !== after.roomNo;
-    if (roomChanged) lines.push(`部屋：${memoValue(before.roomNo || before.roomPosition)} → ${memoValue(after.roomNo || after.roomPosition)}`);
+    const roomChanged = before.buildingId !== after.buildingId || before.areaCode !== after.areaCode || before.roomPosition !== after.roomPosition || before.roomNo !== after.roomNo;
+    if (roomChanged) {
+      const beforeLocation = `${before.buildingId || 'A'}：${memoValue(before.roomNo || before.roomPosition)}`;
+      const afterLocation = `${after.buildingId || 'A'}：${memoValue(after.roomNo || after.roomPosition)}`;
+      lines.push(`部屋：${beforeLocation} → ${afterLocation}`);
+    }
 
     const partChanged = Number(before.partSlot || 0) !== Number(after.partSlot || 0) || before.part !== after.part;
     if (partChanged) lines.push(`部位：${before.part ? memoValue(before.part) : '未整理'} → ${after.part ? memoValue(after.part) : '未整理'}`);
@@ -130,6 +137,7 @@ export async function persistBoardEditorEntry(entry, { getBoardData }) {
   const nextFields = entry.record.photoType === PHOTO_TYPES.VISUAL
     ? {
         areaCode: entry.draft.areaCode,
+        buildingId: entry.draft.buildingId || '',
         roomPosition: entry.draft.roomPosition,
         partSlot: entry.draft.partSlot,
         roomNo: entry.draft.roomNo,
@@ -169,27 +177,19 @@ export async function persistBoardEditorEntry(entry, { getBoardData }) {
     && String(entry.record?.[field] ?? '') !== String(nextRecordFields[field] ?? '')
   );
 
-  const record = photoRecordStore.set({
-    ...entry.record,
+  const projectId = String(getCurrentProject()?.projectId || '');
+  if (!projectId) throw new Error('写真の保存先案件がありません。');
+  const record = await persistCompletedPhotoUpdate({
+    photo: entry.record,
+    projectId,
+    completedBlob
+  }, {
     ...nextRecordFields,
-    fieldEditedAt: touchFieldEditedAt(entry.record.fieldEditedAt, editedFields),
-    syncStatus: 'pending',
-    localOriginalStatus: 'saved',
-    localCompletedStatus: 'saved'
+    fieldEditedAt: touchFieldEditedAt(entry.record.fieldEditedAt, editedFields)
+  }, 'photo-board-editor-save', {
+    originalBlob,
+    editedAt: now
   });
-
-  await savePhotoBlob(record.photoId, 'original', originalBlob, {
-    createdAt: record.capturedAt,
-    fileName,
-    uploadStatus: 'pending'
-  });
-  await savePhotoBlob(record.photoId, 'completed', completedBlob, {
-    createdAt: now,
-    fileName,
-    uploadStatus: 'pending'
-  });
-  await updateCameraPhotoRecord(record);
-  await persistPhotoForProject(getCurrentProject(), record, 'photo-board-editor-save');
 
   settleBoardEditorEntry(entry, record);
   return { record, completedBlob };

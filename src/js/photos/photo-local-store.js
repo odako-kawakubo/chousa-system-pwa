@@ -31,6 +31,12 @@ const RECORD_STORE = 'cameraPhotoRecords';
 let dbPromise = null;
 const listeners = [];
 let projectIdProvider = () => '';
+let nextBlobRevision = 0;
+
+function newBlobRevision() {
+  nextBlobRevision += 1;
+  return `${Date.now()}-${nextBlobRevision}-${Math.random().toString(36).slice(2)}`;
+}
 
 function publish() {
   listeners.slice().forEach((callback) => callback());
@@ -144,44 +150,147 @@ export function blobKey(photoId, variant) {
  * 看板編集で元画像の内容と保存名が変わらない場合、originalのuploaded状態は維持する。
  * 未整理→正式整理など保存名が変わる時はoriginalもpendingへ戻し、完成画像と同じ正式名へ揃える。
  */
+function makePhotoBlobEntry(existing, photoId, variant, blob, metadata = {}) {
+  const requestedStatus = metadata.uploadStatus || 'pending';
+  const nextFileName = metadata.fileName || existing?.fileName || '';
+  const preserveOriginalUpload = variant === 'original'
+    && requestedStatus === 'pending'
+    && existing?.uploadStatus === 'uploaded'
+    && String(existing?.uploadedFileName || '') === String(nextFileName || '');
+  return {
+    ...(existing || {}),
+    key: blobKey(photoId, variant),
+    revision: preserveOriginalUpload ? (existing?.revision || '') : newBlobRevision(),
+    photoId,
+    variant,
+    blob,
+    mimeType: blob?.type || existing?.mimeType || 'image/jpeg',
+    size: Number(blob?.size || 0),
+    projectId: String(metadata.projectId || existing?.projectId || ''),
+    createdAt: metadata.createdAt || existing?.createdAt || new Date().toISOString(),
+    fileName: nextFileName,
+    uploadStatus: preserveOriginalUpload ? 'uploaded' : requestedStatus,
+    uploadedItemId: existing?.uploadedItemId || '',
+    uploadedDriveId: existing?.uploadedDriveId || '',
+    uploadedFileName: existing?.uploadedFileName || '',
+    uploadedAt: existing?.uploadedAt || '',
+    supersededUploads: Array.isArray(existing?.supersededUploads) ? existing.supersededUploads : [],
+    lastUploadError: preserveOriginalUpload ? '' : (requestedStatus === 'pending' ? '' : existing?.lastUploadError || '')
+  };
+}
+
+/** 単独Blob保存も複数Blob保存も同じメタデータ構築規則を使用する。 */
 export async function savePhotoBlob(photoId, variant, blob, metadata = {}) {
   const key = blobKey(photoId, variant);
-  const requestedStatus = metadata.uploadStatus || 'pending';
-  const requestedProjectId = resolveProjectId(metadata.projectId);
   const storedBlob = variant === 'completed'
     ? await normalizeCompletedPhotoBlob(blob)
     : blob;
-
-  await replaceBlobEntry(key, (existing) => {
-    const nextFileName = metadata.fileName || existing?.fileName || '';
-    const preserveOriginalUpload = variant === 'original'
-      && requestedStatus === 'pending'
-      && existing?.uploadStatus === 'uploaded'
-      && String(existing?.uploadedFileName || '') === String(nextFileName || '');
-
-    return {
-      ...(existing || {}),
-      key,
-      photoId,
-      variant,
-      blob: storedBlob,
-      mimeType: storedBlob?.type || existing?.mimeType || 'image/jpeg',
-      size: Number(storedBlob?.size || 0),
-      projectId: String(requestedProjectId || existing?.projectId || ''),
-      createdAt: metadata.createdAt || existing?.createdAt || new Date().toISOString(),
-      fileName: nextFileName,
-      uploadStatus: preserveOriginalUpload ? 'uploaded' : requestedStatus,
-      uploadedItemId: existing?.uploadedItemId || '',
-      uploadedDriveId: existing?.uploadedDriveId || '',
-      uploadedFileName: existing?.uploadedFileName || '',
-      uploadedAt: existing?.uploadedAt || '',
-      supersededUploads: Array.isArray(existing?.supersededUploads) ? existing.supersededUploads : [],
-      lastUploadError: preserveOriginalUpload ? '' : (requestedStatus === 'pending' ? '' : existing?.lastUploadError || '')
-    };
-  });
-
+  const resolved = { ...metadata, projectId: resolveProjectId(metadata.projectId) };
+  await replaceBlobEntry(key, (existing) =>
+    makePhotoBlobEntry(existing, photoId, variant, storedBlob, resolved)
+  );
   publish();
   return key;
+}
+
+/**
+ * 撮影・電子看板編集・部屋情報更新で共用するローカル確定処理。
+ * original/completedおよび影響を受ける全cameraPhotoRecordsを
+ * 単一IndexedDBトランザクションで保存し、途中失敗時は一括中止する。
+ */
+export async function savePhotoOperationLocally({
+  projectId,
+  blobUpdates = [],
+  records = []
+}) {
+  const resolvedProjectId = resolveProjectId(projectId);
+  if (!resolvedProjectId) throw new Error('写真の保存先案件を確認できませんでした。');
+
+  const preparedUpdates = [];
+  for (const update of (Array.isArray(blobUpdates) ? blobUpdates : [])) {
+    const photoId = String(update?.photoId || '');
+    if (!photoId) throw new Error('photoIdがありません。');
+    const item = { ...update, photoId };
+    if (update.completedBlob instanceof Blob) {
+      item.completedBlob = await normalizeCompletedPhotoBlob(update.completedBlob);
+    }
+    preparedUpdates.push(item);
+  }
+
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction([BLOB_STORE, RECORD_STORE], 'readwrite');
+    const blobs = tx.objectStore(BLOB_STORE);
+    const photoRecords = tx.objectStore(RECORD_STORE);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error('写真操作のローカル保存に失敗しました。'));
+    tx.onabort = () => reject(tx.error || new Error('写真操作のローカル保存が中止されました。'));
+
+    preparedUpdates.forEach((update) => {
+      const variants = [];
+      if (update.originalBlob instanceof Blob) {
+        variants.push(['original', update.originalBlob, update.capturedAt]);
+      }
+      if (update.completedBlob instanceof Blob) {
+        variants.push(['completed', update.completedBlob, update.editedAt]);
+      }
+
+      variants.forEach(([variant, blob, createdAt]) => {
+        const key = blobKey(update.photoId, variant);
+        const request = blobs.get(key);
+        request.onsuccess = () => {
+          try {
+            const entry = makePhotoBlobEntry(request.result || null, update.photoId, variant, blob, {
+              projectId: resolvedProjectId,
+              fileName: update.fileName,
+              createdAt,
+              uploadStatus: 'pending'
+            });
+            blobs.put(entry);
+          } catch (error) {
+            tx.abort();
+          }
+        };
+        request.onerror = () => tx.abort();
+      });
+    });
+
+    (Array.isArray(records) ? records : []).forEach((record) => {
+      if (record?.photoId) photoRecords.put({ ...record });
+    });
+  });
+}
+
+/**
+ * 撮影・電子看板編集・部屋情報更新で共用するローカル確定処理。
+ * original/completedおよび影響を受ける全cameraPhotoRecordsを
+ * 単一IndexedDBトランザクションで保存し、途中失敗時は一括中止する。
+ */
+export async function saveEditedPhotoLocally({
+  photoId, projectId, originalBlob = null, completedBlob,
+  fileName, capturedAt, editedAt, records = []
+}) {
+  const id = String(photoId || '');
+  if (!id || !(completedBlob instanceof Blob)) {
+    throw new Error('写真編集の保存内容または案件を確認できませんでした。');
+  }
+  await savePhotoOperationLocally({
+    projectId,
+    blobUpdates: [{
+      photoId: id,
+      originalBlob,
+      completedBlob,
+      fileName,
+      capturedAt,
+      editedAt
+    }],
+    records
+  });
+}
+
+/** 原本とRecordの確定後に送信側へ通知する。 */
+export function notifyEditedPhotoSaved() {
+  publish();
 }
 
 export async function getPhotoBlobEntry(photoId, variant = 'completed') {
@@ -292,6 +401,8 @@ export async function markPhotoBlobUploaded(photoId, variant, upload = {}) {
   const key = blobKey(photoId, variant);
   const next = await replaceBlobEntry(key, (existing) => {
     if (!existing) return null;
+    if (upload.expectedRevision !== undefined && String(existing.revision || '') !== String(upload.expectedRevision || '')) return null;
+    if (existing.uploadStatus === 'uploaded') return null;
 
     const nextItemId = String(upload.itemId || upload.id || '');
     const nextDriveId = String(upload.driveId || '');
@@ -372,10 +483,36 @@ export async function recordPhotoBlobUploadError(photoId, variant, error) {
   } : null);
 }
 
-export async function saveCameraPhotoRecord(record) {
+export async function saveCameraPhotoRecords(records = []) {
+  const items = (Array.isArray(records) ? records : []).filter((record) => record?.photoId);
+  if (!items.length) return;
   await withStore(RECORD_STORE, 'readwrite', (store) => {
-    store.put({ ...record });
+    items.forEach((record) => store.put({ ...record }));
   });
+}
+
+export async function saveCameraPhotoRecord(record) {
+  await saveCameraPhotoRecords([record]);
+}
+
+/**
+ * 案件に紐づいた端末保存済み写真を抽出する。
+ * cameraPhotoRecordsには案件IDがないため、完成画像のprojectIdを必ず照合する。
+ */
+export async function getSavedCameraPhotosForProject(projectId) {
+  const id = String(projectId || '');
+  if (!id) return [];
+  const records = await getCameraPhotoRecords();
+  const entries = await readBlobEntriesForPhotoIds(records.map((record) => record.photoId));
+  const byId = new Map(entries
+    .filter((entry) => entry.variant === 'completed' && String(entry.projectId || '') === id)
+    .map((entry) => [entry.photoId, entry]));
+  return records
+    .filter((record) => byId.has(record.photoId))
+    .map((record) => ({
+      ...record,
+      localBlobUploadStatus: byId.get(record.photoId).uploadStatus || ''
+    }));
 }
 
 export async function getCameraPhotoRecords() {
@@ -396,16 +533,17 @@ export async function saveCapturedPhoto({ record, originalBlob, completedBlob, p
     throw new Error('写真の保存先案件を確認できませんでした。');
   }
 
-  const metadata = {
+  await saveEditedPhotoLocally({
+    photoId: record.photoId,
     projectId: resolvedProjectId,
-    createdAt: record.capturedAt,
+    originalBlob,
+    completedBlob,
     fileName: record.fileName,
-    uploadStatus: 'pending'
-  };
-
-  await savePhotoBlob(record.photoId, 'original', originalBlob, metadata);
-  await savePhotoBlob(record.photoId, 'completed', completedBlob, metadata);
-  await saveCameraPhotoRecord(record);
+    capturedAt: record.capturedAt,
+    editedAt: record.capturedAt,
+    records: [record]
+  });
+  publish();
 }
 
 /** 撮影後編集でphotoRecordのローカル永続版だけ更新する。 */

@@ -9,14 +9,14 @@ import { renderSettingsTab } from './settings-renderer.js';
 import * as boardSettingsStore from './board-settings-store.js';
 import { renderBoardSample } from '../camera/camera-board.js';
 import { getSyncStatus, subscribeSyncStatus } from '../sync/sync-status.js';
-import { listUnsent } from '../sync/unsent-queue.js';
+import { putUnsent } from '../sync/unsent-queue.js';
 import { getAuthUiState, subscribeAuthUiState } from '../ui/auth-ui.js';
 import { getDeviceCode, getDeviceDisplayName, setDeviceName, subscribeDeviceName } from '../device-code.js';
 import { formatSyncDiagnosticLog, clearSyncDiagnosticLog, subscribeSyncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { getOneDriveConnectionState, subscribeOneDriveConnection } from '../onedrive/onedrive-connection.js';
 import { listSystemDataBackups, saveSystemDataNow } from '../onedrive/system-data-backup.js';
 import { mountOutputSettingsSection, bindOutputSettingsSection } from './output-settings-section.js';
-import { persistProjectMetadataForProject } from '../sync/project-record-persistence.js';
+import { syncQueuedProjectMetadataOnRecovery } from '../sync/project-record-persistence.js';
 
 let root = null;
 let unsubscribe = null;
@@ -41,10 +41,7 @@ function buildViewModel() {
     materialCandidates: surveyCandidateStore.getConfiguredMaterialCandidates(),
     partCandidates: surveyCandidateStore.getConfiguredPartCandidates(),
     board,
-    sync: {
-      ...getSyncStatus(),
-      unsentCount: currentProject.projectId ? listUnsent({ projectId: currentProject.projectId }).length : 0
-    },
+    sync: getSyncStatus(),
     auth: getAuthUiState(),
     oneDrive: getOneDriveConnectionState(),
     device: {
@@ -72,7 +69,7 @@ function refreshSyncStatusFields(status = getSyncStatus()) {
   if (statusPill) statusPill.textContent = status.text;
   if (firestore) firestore.textContent = status.text;
   if (time) time.textContent = formatSyncTime(status.lastSyncedAt);
-  if (unsent) unsent.textContent = `${status.unsentCount || 0}件`;
+  if (unsent) unsent.textContent = status.unsentCount === null ? '読込エラー' : `${status.unsentCount || 0}件`;
   if (toggle) {
     toggle.textContent = status.manualOffline ? 'ON' : 'OFF';
     toggle.classList.toggle('active', status.manualOffline);
@@ -163,19 +160,51 @@ function renderBoardPreview() {
   if (canvas) renderBoardSample(canvas, boardPreviewData());
 }
 
-function scheduleProjectMetadataPersist(project) {
-  if (!project?.projectId || project.isSample) return;
+function changedProjectMetadataFields(previous = {}, next = {}) {
+  const patch = {};
+  for (const field of ['projectNo', 'projectName', 'address', 'surveyDate', 'surveyor']) {
+    if (String(previous[field] ?? '') !== String(next[field] ?? '')) patch[field] = next[field];
+  }
+  const board = {};
+  for (const [field, value] of Object.entries(next.boardSettings || {})) {
+    if (String(previous.boardSettings?.[field] ?? '') !== String(value ?? '')) board[field] = value;
+  }
+  if (Object.keys(board).length) patch.boardSettings = board;
+  return patch;
+}
+
+function scheduleProjectMetadataPersist(project, patch) {
+  if (!project?.projectId || project.isSample || !Object.keys(patch || {}).length) return;
   const projectId = String(project.projectId);
-  const previousTimer = projectMetadataSaveTimers.get(projectId);
-  if (previousTimer) window.clearTimeout(previousTimer);
-  const snapshot = { ...project, boardSettings: { ...(project.boardSettings || {}) } };
+  const previous = projectMetadataSaveTimers.get(projectId);
+  // 編集確定時点で未送信差分を保持し、送信待ちの間の遠隔更新から守る。
+  try {
+    putUnsent({
+      projectId,
+      environment: project.environment === 'test' ? 'test' : 'production',
+      recordType: 'project', recordId: projectId, operation: 'set',
+      record: patch, meta: { partialProjectMetadata: true }
+    });
+  } catch (error) {
+    // Keep the earlier durable reservation. Do not silently report this edit as queued.
+    console.error('案件情報の未送信保存に失敗しました。', error);
+    window.alert('案件情報の未送信保存に失敗しました。変更内容は他端末に反映されない可能性があります。端末の保存状態を確認してください。');
+    refreshSyncStatusFields();
+    return false;
+  }
+  if (previous?.timer) window.clearTimeout(previous.timer);
   const timer = window.setTimeout(() => {
     projectMetadataSaveTimers.delete(projectId);
-    void persistProjectMetadataForProject(snapshot).catch((error) => {
-      console.error('[M-06] 案件情報をFirestoreへ保存できませんでした。', error);
+    void syncQueuedProjectMetadataOnRecovery(project).then((result) => {
+      if (!result?.ok && !['manual-offline', 'network-offline', 'offline'].includes(result?.reason)) {
+        window.alert('案件情報の同期用保存に失敗しました。端末の保存状態を確認してください。');
+      }
+    }).catch((error) => {
+      console.error('[11A] 案件情報の差分をFirestoreへ保存できませんでした。', error);
+      window.alert('案件情報の同期処理に失敗しました。');
     });
   }, 350);
-  projectMetadataSaveTimers.set(projectId, timer);
+  projectMetadataSaveTimers.set(projectId, { timer });
 }
 
 function currentBoardSettingsPayload(values = {}) {
@@ -242,7 +271,7 @@ function syncBoardFromInputs(changedElement = null) {
       surveyor,
       boardSettings
     };
-    scheduleProjectMetadataPersist(nextProject);
+    scheduleProjectMetadataPersist(nextProject, changedProjectMetadataFields(currentProject, nextProject));
   }
 
   renderBoardPreview();
@@ -301,7 +330,7 @@ async function handleClick(event) {
         surveyor: board.surveyor,
         boardSettings
       }) || { ...currentProject, boardSettings };
-      scheduleProjectMetadataPersist(nextProject);
+      scheduleProjectMetadataPersist(nextProject, changedProjectMetadataFields(currentProject, nextProject));
     }
     render();
     return;

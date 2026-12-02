@@ -9,6 +9,12 @@ import { persistMaterialForProject } from '../sync/project-record-persistence.js
 import { roomLocationKey, roomLocationDisplay, roomLocationFieldLabel, resolveRoomLocation } from './room-location.js';
 import { normalizeRoomId } from '../records/room-id.js';
 
+function materialUsageDisplay(record, options = {}) {
+  const place = roomLocationDisplay(record, options);
+  const buildingId = String(record?.buildingId || '').trim().toUpperCase();
+  return buildingId && buildingId !== 'A' && place ? `${buildingId}-${place}` : place;
+}
+
 export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc', options = {}) {
   const shouldPersist = options.persist !== false;
   const finishRecords = finishRecordStore.getAll().filter((record) => record.status === 'active' && record.materialId);
@@ -18,7 +24,7 @@ export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc
     if (!byMaterial.has(record.materialId)) byMaterial.set(record.materialId, { parts: [], places: [] });
     const item = byMaterial.get(record.materialId);
     const part = String(record.part || '').trim();
-    const place = roomLocationDisplay(record, { context: 'stored' });
+    const place = materialUsageDisplay(record, { context: 'stored' });
     if (part && !item.parts.includes(part)) item.parts.push(part);
     if (place && !item.places.includes(place)) item.places.push(place);
   });
@@ -33,7 +39,9 @@ export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc
         ...material,
         part,
         usageLocation,
-        fieldEditedAt: touchFieldEditedAt(material.fieldEditedAt, ['part', 'usageLocation'])
+        fieldEditedAt: shouldPersist
+          ? touchFieldEditedAt(material.fieldEditedAt, ['part', 'usageLocation'])
+          : { ...(material.fieldEditedAt || {}) }
       };
       materialRecordStore.set(next);
       if (shouldPersist) persistMaterialForProject(getCurrentProject(), next, source);
@@ -84,11 +92,13 @@ export function getMaterialUsageRoomOptions(inputId, { preferRoomName = false } 
       if (!value) return null;
       return {
         value,
-        display: roomLocationDisplay(record, { preferRoomName }),
-        selectDisplay: roomLocationDisplay(record, { preferRoomName, context:'photo' }),
+        display: materialUsageDisplay(record, { preferRoomName }),
+        rawDisplay: roomLocationDisplay(record, { preferRoomName }),
+        selectDisplay: materialUsageDisplay(record, { preferRoomName, context:'photo' }),
         label: roomLocationFieldLabel(record, { preferRoomName }),
         key: roomLocationKey(record),
         areaCode: record.areaCode,
+        buildingId: String(record.buildingId || '').trim().toUpperCase(),
         roomPosition: record.roomPosition,
         roomNo,
         roomName
@@ -114,6 +124,7 @@ export function getMaterialSampleLocationDisplay(inputId, location, { preferRoom
       roomNo: resolved.roomNo,
       roomName: resolved.roomName,
       areaCode: resolved.areaCode,
+      buildingId: resolved.buildingId,
       key: resolved.key
     };
   }
@@ -122,9 +133,9 @@ export function getMaterialSampleLocationDisplay(inputId, location, { preferRoom
   // guess a replacement from a possibly duplicate display label.
   if (normalizedKey) {
     const safeValue = normalizeRoomId(raw) ? '' : raw;
-    return { value:safeValue, label:'部屋No.', roomNo:'', roomName:'', areaCode:'', key:normalizedKey };
+    return { value:safeValue, label:'部屋No.', roomNo:'', roomName:'', areaCode:'', buildingId:'', key:normalizedKey };
   }
-  if (!raw) return { value:'', label:'部屋No.', roomNo:'', roomName:'', areaCode:'', key:'' };
+  if (!raw) return { value:'', label:'部屋No.', roomNo:'', roomName:'', areaCode:'', buildingId:'', key:'' };
 
   const options = getMaterialUsageRoomOptions(inputId, { preferRoomName });
   const matches = options.filter((item) => item.roomNo === raw || item.roomName === raw || item.value === raw);
@@ -133,10 +144,10 @@ export function getMaterialSampleLocationDisplay(inputId, location, { preferRoom
     const display = matched.selectDisplay;
     return {
       value:display, label:roomLocationFieldLabel(matched, { preferRoomName }),
-      roomNo:matched.roomNo, roomName:matched.roomName, areaCode:matched.areaCode, key:matched.key
+      roomNo:matched.roomNo, roomName:matched.roomName, areaCode:matched.areaCode, buildingId:matched.buildingId, key:matched.key
     };
   }
-  return { value:raw, label:'部屋No.', roomNo:'', roomName:'', areaCode:'', key:'' };
+  return { value:raw, label:'部屋No.', roomNo:'', roomName:'', areaCode:'', buildingId:'', key:'' };
 }
 
 export function getMaterialUsageRoomNos(inputId) {

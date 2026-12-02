@@ -12,12 +12,13 @@ import {
   getCurrentProject,
   getProject,
   getProjectSyncMeta,
-  saveProjectSnapshot,
+  requireProjectSnapshot,
   subscribe
 } from './project-store.js';
 import {
   openProjectSession,
-  saveCurrentProjectSession
+  saveCurrentProjectSession,
+  saveCurrentProjectSessionWithStatus
 } from './project-session.js';
 import {
   clearUnsentForProject,
@@ -208,7 +209,9 @@ async function importProjectFile(file) {
       return;
     }
 
-    saveCurrentProjectSession();
+    if (!saveCurrentProjectSessionWithStatus().persisted) {
+      throw new Error('現在の案件データを端末へ保存できませんでした。');
+    }
 
     // 同一案件にこの端末の未送信変更がある場合は、受信Snapshotの上に戻して消失を防ぐ。
     const finishRecords = applyPendingToRecords(payload.finishRecords, localPending, 'finish');
@@ -216,7 +219,7 @@ async function importProjectFile(file) {
     const photoRecords = applyPendingToRecords(payload.photoRecords, localPending, 'photo');
     const syncBaseline = payload.syncBaseline || {};
 
-    const imported = saveProjectSnapshot({
+    const imported = requireProjectSnapshot({
       project: { ...payload.project, projectId, isSample: false },
       finishRecords,
       materialRecords,

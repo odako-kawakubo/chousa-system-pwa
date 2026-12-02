@@ -46,6 +46,62 @@
 .finish-toolbar-spacer { width: 8px; }
 .finish-toolbar-fill { flex: 1 1 auto; }
 
+/* hidden属性を業務操作グループのdisplay指定より優先させる。 */
+.finish-toolbar-group[hidden],
+#finishCopyCancelBtn[hidden] { display: none; }
+
+/* 複数棟・コピー中の追加操作は縦に折り返さず横スクロールに収める。
+   単棟かつコピー待機中は11Aの操作列を維持する。 */
+.finish-toolbar.finish-toolbar-extended {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.finish-toolbar.finish-toolbar-extended .finish-toolbar-group,
+.finish-toolbar.finish-toolbar-extended .finish-toolbar-spacer { flex-shrink: 0; }
+.finish-toolbar.finish-toolbar-extended .finish-toolbar-fill { min-width: 0; }
+.finish-building-select {
+  max-width: 140px;
+  min-width: 72px;
+  height: 30px;
+  font: inherit;
+  font-size: 12px;
+  border: 1px solid var(--line-section);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+}
+.finish-building-tools { display: grid; gap: 6px; margin-bottom: 12px; }
+.finish-building-head,
+.finish-building-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.finish-building-head b { white-space: nowrap; }
+.finish-building-rows { display: grid; gap: 4px; }
+#finishDrawerTools .finish-building-head .btn,
+#finishDrawerTools .finish-building-row .btn {
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+}
+#finishDrawerTools .finish-building-head .btn { white-space: nowrap; text-align: center; }
+#finishDrawerTools .finish-building-row [data-finish-building-select] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+#finishDrawerTools .finish-building-row .finish-building-rename {
+  white-space: nowrap;
+  text-align: center;
+}
+
+
 .finish-area-btn.active,
 .finish-mode-btn.active {
   background: var(--main);
@@ -188,13 +244,36 @@
    左固定4列と建材ヘッダーを同じ幅定義で2ペインに分ける。
    ヘッダー全体は同じ2Dスクロール領域の中でtop:0にsticky。
    ============================================================ */
+/* 仕上表と写真タブの目視調査場所で棟別ヘッダー色を共用。A棟は既存色を維持。 */
+:is(.finish-table, .photo-target-list)[data-building-id="B"] { --finish-building-header-bg: #E5F2E9; --finish-building-header-text: #286044; }
+:is(.finish-table, .photo-target-list)[data-building-id="C"] { --finish-building-header-bg: #FFF0DF; --finish-building-header-text: #92551D; }
+:is(.finish-table, .photo-target-list)[data-building-id="D"] { --finish-building-header-bg: #F0E9F8; --finish-building-header-text: #68468E; }
+:is(.finish-table, .photo-target-list)[data-building-id="E"] { --finish-building-header-bg: #F9E8EC; --finish-building-header-text: #924A60; }
+:is(.finish-table, .photo-target-list)[data-building-id="F"] { --finish-building-header-bg: #F8F2D9; --finish-building-header-text: #80671C; }
+:is(.finish-table, .photo-target-list)[data-building-id="G"] { --finish-building-header-bg: #DDF3ED; --finish-building-header-text: #216C5D; }
+:is(.finish-table, .photo-target-list)[data-building-id="H"] { --finish-building-header-bg: #FBE7DF; --finish-building-header-text: #98513C; }
+:is(.finish-table, .photo-target-list)[data-building-id="I"] { --finish-building-header-bg: #E8E5F5; --finish-building-header-text: #56508A; }
+:is(.finish-table, .photo-target-list)[data-building-id="J"] { --finish-building-header-bg: #EEF0DB; --finish-building-header-text: #626B2F; }
+
+/* ダークモードでも表文字とのコントラストを確保する。 */
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="B"] { --finish-building-header-bg: #1B392D; --finish-building-header-text: #BDE8CF; }
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="C"] { --finish-building-header-bg: #3F2C1D; --finish-building-header-text: #F7D2AA; }
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="D"] { --finish-building-header-bg: #322544; --finish-building-header-text: #DFC8F3; }
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="E"] { --finish-building-header-bg: #432530; --finish-building-header-text: #F5C6D4; }
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="F"] { --finish-building-header-bg: #3D351D; --finish-building-header-text: #F1DF9E; }
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="G"] { --finish-building-header-bg: #183E35; --finish-building-header-text: #BAE9DD; }
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="H"] { --finish-building-header-bg: #422820; --finish-building-header-text: #F3CBBD; }
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="I"] { --finish-building-header-bg: #2D2B44; --finish-building-header-text: #CEC8F1; }
+[data-theme="dark"] :is(.finish-table, .photo-target-list)[data-building-id="J"] { --finish-building-header-bg: #30391F; --finish-building-header-text: #D9E6AB; }
+
 .finish-sheet-header {
   position: sticky;
   top: 0;
   z-index: 50;
   display: grid;
   height: 25px;
-  background: var(--surface-table-head);
+  background: var(--finish-building-header-bg, var(--surface-table-head));
+  color: var(--finish-building-header-text, var(--text-table));
   border-top: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line-strong);
 }
@@ -205,7 +284,7 @@
   z-index: 52;
   display: grid;
   height: 25px;
-  background: var(--surface-table-head);
+  background: var(--finish-building-header-bg, var(--surface-table-head));
   box-shadow: inset -2px 0 var(--muted);
 }
 
@@ -231,7 +310,7 @@
 .finish-header-materials {
   display: grid;
   height: 25px;
-  background: var(--surface-table-head);
+  background: var(--finish-building-header-bg, var(--surface-table-head));
 }
 
 .finish-head-material-group {

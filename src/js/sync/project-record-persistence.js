@@ -32,12 +32,26 @@ import {
 import { createMaterialRecord, colorForInputId } from '../records/material-record.js';
 import { createFinishRecord } from '../records/finish-record.js';
 import { createPhotoRecord } from '../records/photo-record.js';
-import { listUnsent, putUnsent } from './unsent-queue.js';
+import { listUnsent, putUnsent, putUnsentBatch, replaceUnsentIfMatching, getUnsentQueueRevision } from './unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-field-merge.js';
-import { restoreFinishRecordsFromSparse } from './finish-sparse-structure.js';
+import { restoreFinishRecordsFromSparse, sparseFinishRecordsFromFull } from './finish-sparse-structure.js';
+import { getProject } from '../projects/project-store.js';
+import { canUseFirestoreForProject, isProjectManualOffline } from './sync-status.js';
 
 let writeChain = Promise.resolve();
+let relatedOperationSequence = 0;
+const RELATED_OPERATION_MAX_WRITES = 450;
+
+function relatedOperationWriteCost(entries = []) {
+  return entries.reduce((total, entry) => total + (entry?.recordType === 'finish' ? 2 : 1), 0);
+}
+
+function nextRelatedOperationId(projectId) {
+  relatedOperationSequence += 1;
+  return `${String(projectId || '')}:${Date.now()}:${relatedOperationSequence}`;
+}
 const knownFinishRecordsByProject = new Map();
+const knownFinishBaselineProjects = new Set();
 const FINISH_SPARSE_CACHE_KEY = 'chousa-finish-sparse-cache-v0162h';
 
 /**
@@ -68,17 +82,24 @@ function enqueue(run) {
  */
 function loadSparseCache() {
   try {
-    const raw = JSON.parse(localStorage.getItem(FINISH_SPARSE_CACHE_KEY) || '{}');
-    Object.entries(raw || {}).forEach(([projectId, records]) => {
+    const stored = localStorage.getItem(FINISH_SPARSE_CACHE_KEY);
+    if (stored === null) return;
+    const raw = JSON.parse(stored);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid finish sparse cache');
+    Object.entries(raw).forEach(([projectId, records]) => {
+      if (!Array.isArray(records)) throw new Error('Invalid finish sparse cache records');
       const map = new Map();
-      (Array.isArray(records) ? records : []).forEach((record) => {
+      records.forEach((record) => {
         const finishId = String(record?.finishId || record?.id || '');
         if (finishId) map.set(finishId, { ...record, finishId });
       });
       knownFinishRecordsByProject.set(projectId, map);
+      knownFinishBaselineProjects.add(String(projectId));
     });
   } catch {
-    // 壊れたローカル補助キャッシュで案件を開けなくしない。
+    // 壊れた補助cacheはbaselineとして使わず、次回finish full取得へフォールバックする。
+    knownFinishRecordsByProject.clear();
+    knownFinishBaselineProjects.clear();
   }
 }
 
@@ -88,12 +109,15 @@ function loadSparseCache() {
 function persistSparseCache() {
   try {
     const payload = {};
-    knownFinishRecordsByProject.forEach((map, projectId) => {
-      payload[projectId] = [...map.values()];
+    knownFinishBaselineProjects.forEach((projectId) => {
+      const map = knownFinishRecordsByProject.get(projectId);
+      payload[projectId] = map ? [...map.values()] : [];
     });
     localStorage.setItem(FINISH_SPARSE_CACHE_KEY, JSON.stringify(payload));
-  } catch {
-    // Firestore正本があるため、補助キャッシュ保存失敗は操作を止めない。
+    return true;
+  } catch (error) {
+    console.warn('finish疎保存cacheを端末へ保存できませんでした。', error);
+    return false;
   }
 }
 
@@ -117,8 +141,14 @@ export function setKnownFinishRecords(projectId, records = []) {
     const finishId = String(record?.finishId || record?.id || '');
     if (finishId) map.set(finishId, { ...record, finishId });
   });
-  knownFinishRecordsByProject.set(String(projectId || ''), map);
-  persistSparseCache();
+  const id = String(projectId || '');
+  knownFinishRecordsByProject.set(id, map);
+  knownFinishBaselineProjects.add(id);
+  return persistSparseCache();
+}
+
+export function hasKnownFinishBaseline(projectId) {
+  return knownFinishBaselineProjects.has(String(projectId || ''));
 }
 
 /**
@@ -141,10 +171,10 @@ export function hasKnownFinishRecord(projectId, finishId) {
 export function applyKnownFinishChange(projectId, change) {
   const map = knownFinishMap(projectId);
   const id = String(change?.id || change?.record?.finishId || '');
-  if (!id) return;
+  if (!id) return true;
   if (change.changeType === 'removed' || change.operation === 'delete') map.delete(id);
   else if (change.record) map.set(id, { ...change.record, finishId: id });
-  persistSparseCache();
+  return persistSparseCache();
 }
 
 function applyCommittedFinishEntries(projectId, entries = []) {
@@ -178,18 +208,16 @@ function applyRetryResultToKnownFinish(projectId, result) {
  */
 export function persistFinishForProject(project, record, source = 'finish-unspecified') {
   if (!shouldSyncProject(project) || !record?.finishId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await saveFinishRecord({
+  const request = saveFinishRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) {
-      knownFinishMap(project.projectId).set(String(record.finishId), { ...record });
-      persistSparseCache();
-      applyRetryResultToKnownFinish(project.projectId, result);
-    }
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
@@ -199,18 +227,16 @@ export function persistFinishForProject(project, record, source = 'finish-unspec
  */
 export function deleteFinishForProject(project, record, source = 'finish-delete-unspecified') {
   if (!shouldSyncProject(project) || !record?.finishId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await deleteFinishRecord({
+  const request = deleteFinishRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) {
-      knownFinishMap(project.projectId).delete(String(record.finishId));
-      persistSparseCache();
-      applyRetryResultToKnownFinish(project.projectId, result);
-    }
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
@@ -221,14 +247,16 @@ export function deleteFinishForProject(project, record, source = 'finish-delete-
  */
 export function persistMaterialForProject(project, record, source = 'material-unspecified') {
   if (!shouldSyncProject(project) || !record?.materialId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await saveMaterialRecord({
+  const request = saveMaterialRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) applyRetryResultToKnownFinish(project.projectId, result);
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
@@ -239,14 +267,16 @@ export function persistMaterialForProject(project, record, source = 'material-un
  */
 export function deleteMaterialForProject(project, record, source = 'material-history-delete') {
   if (!shouldSyncProject(project) || !record?.materialId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await deleteMaterialRecord({
+  const request = deleteMaterialRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) applyRetryResultToKnownFinish(project.projectId, result);
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
 }
@@ -256,16 +286,48 @@ export function deleteMaterialForProject(project, record, source = 'material-his
  */
 export function persistPhotoForProject(project, record, source = 'photo-unspecified') {
   if (!shouldSyncProject(project) || !record?.photoId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(async () => {
-    const result = await savePhotoRecord({
+  const request = savePhotoRecord({
       projectId: project.projectId,
       environment: projectEnvironment(project),
       record,
       source
     });
-    if (result?.ok) applyRetryResultToKnownFinish(project.projectId, result);
+  return enqueue(async () => {
+    const result = await request;
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    applyRetryResultToKnownFinish(project.projectId, result);
     return result;
   });
+}
+
+/** Local commit of a related record group; network recovery follows independently. */
+export function queueRelatedRecordsForProject(project, entries, source = 'related-records') {
+  if (!shouldSyncProject(project)) return {queuedCount:0,skippedCount:entries.length};
+  if (!entries.length) return {queuedCount:0,skippedCount:0};
+
+  const writeCost = relatedOperationWriteCost(entries);
+  if (writeCost > RELATED_OPERATION_MAX_WRITES) {
+    throw new Error(`関連データの一括保存件数が上限を超えています。(${writeCost}/${RELATED_OPERATION_MAX_WRITES})`);
+  }
+
+  const relatedOperationId = nextRelatedOperationId(project.projectId);
+  const saved = putUnsentBatch(entries.map(entry => ({
+    ...entry,
+    projectId:project.projectId,
+    environment:projectEnvironment(project),
+    operation:entry.operation || 'set',
+    meta: {
+      ...(entry.meta || {}),
+      relatedOperationId,
+      relatedOperationSource: source
+    }
+  })));
+  void syncQueuedRecordsOnRecovery(project).then(result => {
+    if (!result?.ok && !['manual-offline','network-offline'].includes(result?.reason)) {
+      console.warn('Related record synchronization incomplete', source, result);
+    }
+  }).catch(error => console.warn('Related record synchronization failed', source, error));
+  return {queuedCount:saved.length,skippedCount:0,relatedOperationId};
 }
 
 export const PROJECT_BULK_SYNC_BATCH_SIZE = BULK_SYNC_BATCH_SIZE;
@@ -281,9 +343,7 @@ export function retryUnsentForProject(project, options = {}) {
       recordTypes: options.recordTypes || null,
       excludeRecordTypes: options.excludeRecordTypes || null
     });
-    if (result?.ok) {
-      applyCommittedFinishEntries(project.projectId, result.committedEntries || []);
-    }
+    applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
     return result;
   });
 }
@@ -293,23 +353,59 @@ export function retryUnsentForProject(project, options = {}) {
  * 案件Documentを最初に確定し、その後Record未送信を50件ずつ送り切る。
  * 1batchでも失敗したら停止し、残りはUNSENTへ保持する。
  */
-export async function syncQueuedProjectMetadataOnRecovery(project) {
+async function syncQueuedProjectMetadata(project) {
   if (!shouldSyncProject(project)) {
     return { ok: true, skipped: true, sent: 0, remaining: 0, completed: true };
   }
   const projectId = String(project.projectId);
-  const hasQueuedProject = listUnsent({ projectId })
-    .some((item) => item.recordType === 'project');
-  if (!hasQueuedProject) {
+  if (!canUseFirestoreForProject(projectId)) {
+    return { ok: false, sent: 0, completed: false,
+      reason: isProjectManualOffline(projectId) ? 'manual-offline' : 'network-offline' };
+  }
+  const queued = listUnsent({ projectId }).find((item) => item.recordType === 'project');
+  if (!queued) {
     return { ok: true, skipped: true, sent: 0, remaining: listUnsent({ projectId }).length, completed: true };
   }
 
-  const result = await persistProjectMetadataForProject(project);
+  if (!queued.meta?.partialProjectMetadata) {
+    // 旧バージョンの全項目未送信や、作成時の全項目再送は、他端末の変更を消す危険がある。
+    // 先にFirestoreの存在と作成情報を照合する。
+    let remote;
+    try {
+      remote = await readProjectMetadataForProject(project);
+    } catch (error) {
+      return { ok: false, reason: 'project-metadata-read-failed', error, remaining: listUnsent({ projectId }).length, completed: false };
+    }
+    if (remote) {
+      const sameCreatedAt = Boolean(queued.record?.createdAt && remote.createdAt === queued.record.createdAt);
+      if (!queued.meta?.initializeChangeLog || !sameCreatedAt) {
+        return { ok: false, reason: 'project-metadata-full-write-conflict', remaining: listUnsent({ projectId }).length, completed: false };
+      }
+      // 自端末の新規作成がサーバーへ届いていた場合は、作成後の編集項目だけ再送。
+      const subsequentPatch = queued.meta?.subsequentPatch || {};
+      const hasPatch = Object.keys(subsequentPatch).length > 0;
+      try {
+        if (!replaceUnsentIfMatching(queued, hasPatch ? {
+          operation: 'set', record: subsequentPatch,
+          meta: { partialProjectMetadata: true }
+        } : null)) {
+          return { ok: false, reason: 'project-queue-changed', completed: false };
+        }
+      } catch (error) {
+        return { ok: false, reason: 'project-queue-save-failed', error, completed: false };
+      }
+      if (!hasPatch) {
+        return { ok: true, sent: 0, remaining: listUnsent({ projectId }).length, completed: true, skipped: true };
+      }
+    }
+  }
+
+  const result = await retryUnsentForProject(project, { recordTypes: ['project'], batchSize: 1 });
   return {
     ...result,
-    sent: result?.ok ? 1 + Number(result.retried || 0) : 0,
-    remaining: listUnsent({ projectId }).length,
-    completed: Boolean(result?.ok)
+    sent: Number(result?.sent || 0),
+    remaining: result?.totalRemaining ?? null,
+    completed: Boolean(result?.ok && result?.completed)
   };
 }
 
@@ -317,7 +413,7 @@ export async function syncQueuedProjectMetadataOnRecovery(project) {
  * M-04のremote merge完了後に、Record未送信だけを50件ずつ自動送信する。
  * 1batch失敗時は停止し、残りをUNSENTへ保持する。
  */
-export async function syncQueuedRecordsOnRecovery(project) {
+async function syncQueuedRecords(project) {
   if (!shouldSyncProject(project)) {
     return { ok: true, skipped: true, sent: 0, remaining: 0, completed: true };
   }
@@ -325,13 +421,15 @@ export async function syncQueuedRecordsOnRecovery(project) {
   const projectId = String(project.projectId);
   let sent = 0;
   while (true) {
-    const remainingRecords = listUnsent({ projectId })
-      .filter((item) => item.recordType !== 'project');
+    let queued;
+    try { queued = listUnsent({ projectId }); }
+    catch (error) { return { ok: false, sent, remaining: null, completed: false, reason: 'queue-read-failed', error }; }
+    const remainingRecords = queued.filter((item) => item.recordType !== 'project');
     if (!remainingRecords.length) {
       return {
         ok: true,
         sent,
-        remaining: listUnsent({ projectId }).length,
+        remaining: queued.length,
         completed: true
       };
     }
@@ -345,7 +443,7 @@ export async function syncQueuedRecordsOnRecovery(project) {
       return {
         ...result,
         sent,
-        remaining: listUnsent({ projectId }).length,
+        remaining: result?.totalRemaining ?? null,
         completed: false
       };
     }
@@ -353,7 +451,7 @@ export async function syncQueuedRecordsOnRecovery(project) {
       return {
         ok: true,
         sent,
-        remaining: listUnsent({ projectId }).length,
+        remaining: result.totalRemaining ?? null,
         completed: true
       };
     }
@@ -361,7 +459,7 @@ export async function syncQueuedRecordsOnRecovery(project) {
       return {
         ok: false,
         sent,
-        remaining: listUnsent({ projectId }).length,
+        remaining: result.totalRemaining ?? null,
         completed: false,
         reason: 'retry-stalled'
       };
@@ -369,12 +467,27 @@ export async function syncQueuedRecordsOnRecovery(project) {
   }
 }
 
+/** Queue read failure is not an empty queue or a completed recovery. */
+export async function syncQueuedProjectMetadataOnRecovery(project) {
+  try { return await syncQueuedProjectMetadata(project); }
+  catch (error) {
+    if (error?.name !== 'UnsentStorageError') throw error;
+    return { ok: false, sent: 0, remaining: null, completed: false,
+      reason: 'queue-read-failed', error };
+  }
+}
+
+export async function syncQueuedRecordsOnRecovery(project) {
+  return syncQueuedRecords(project);
+}
+
 /**
  * 案件メタデータをFirestoreへ保存する同期adapter。
  */
 export function persistProjectMetadataForProject(project, options = {}) {
   if (!shouldSyncProject(project)) return Promise.resolve({ ok: true, skipped: true });
-  return enqueue(() => saveProjectMetadata(project, options));
+  const request = saveProjectMetadata(project, options);
+  return enqueue(() => request);
 }
 
 /** 案件Documentの現在形を取得する同期adapter。 */
@@ -524,6 +637,112 @@ function hydratePhotoRecords(rawRecords = []) {
     }));
 }
 
+/**
+ * 再起動・圏外起動時の正式なローカル復元。
+ * 永続Snapshotを基準に、より新しい未送信キューを全Record種別へ重ねる。
+ */
+export function restoreLocalProjectSnapshotWithUnsent(target) {
+  const projectId = String(target?.project?.projectId || '');
+  if (!projectId) return target;
+
+  const queued = listUnsent({ projectId });
+  const projectEntry = queued.find((item) =>
+    item.recordType === 'project' && item.operation === 'set' && item.record
+  );
+  const projectPatch = projectEntry?.record || {};
+  const project = {
+    ...(target.project || {}),
+    ...projectPatch,
+    ...(projectPatch.boardSettings ? {
+      boardSettings: {
+        ...(target.project?.boardSettings || {}),
+        ...(projectPatch.boardSettings || {})
+      }
+    } : {}),
+    buildings: {
+      ...(target.project?.buildings || {}),
+      ...(projectPatch.buildings || {})
+    },
+    projectId,
+    environment: target.project?.environment || projectPatch.environment || 'production'
+  };
+
+  const materialMap = new Map(
+    hydrateMaterialRecords(target.materialRecords || [])
+      .map((record) => [String(record.materialId || ''), record])
+  );
+  queued.filter((item) => item.recordType === 'material').forEach((item) => {
+    const id = String(item.recordId || '');
+    if (!id) return;
+    if (item.operation === 'delete') {
+      materialMap.delete(id);
+      return;
+    }
+    if (!item.record) return;
+    const current = materialMap.get(id);
+    const merged = current
+      ? mergeRecordByFieldEditedAt('material', current, item.record, { prefer: 'incoming' }).record
+      : item.record;
+    materialMap.set(id, merged);
+  });
+  const materialRecords = hydrateMaterialRecords([...materialMap.values()]);
+  const materialById = new Map(materialRecords.map((record) => [String(record.materialId || ''), record]));
+
+  const photoMap = new Map(
+    hydratePhotoRecords(target.photoRecords || [])
+      .map((record) => [String(record.photoId || ''), record])
+  );
+  queued.filter((item) => item.recordType === 'photo').forEach((item) => {
+    const id = String(item.recordId || '');
+    if (!id) return;
+    if (item.operation === 'delete') {
+      photoMap.delete(id);
+      return;
+    }
+    if (!item.record) return;
+    const current = photoMap.get(id);
+    const merged = current
+      ? mergeRecordByFieldEditedAt('photo', current, item.record, { prefer: 'incoming' }).record
+      : item.record;
+    photoMap.set(id, merged);
+  });
+  const photoRecords = hydratePhotoRecords([...photoMap.values()]);
+
+  const sparseFinishMap = new Map(
+    sparseFinishRecordsFromFull(target.finishRecords || [])
+      .map((record) => [String(record.finishId || ''), record])
+  );
+  queued.filter((item) => item.recordType === 'finish').forEach((item) => {
+    const id = String(item.recordId || '');
+    if (!id) return;
+    if (item.operation === 'delete') {
+      sparseFinishMap.delete(id);
+      return;
+    }
+    if (!item.record) return;
+    const current = sparseFinishMap.get(id);
+    const merged = current
+      ? mergeRecordByFieldEditedAt('finish', current, item.record, { prefer: 'incoming' }).record
+      : item.record;
+    sparseFinishMap.set(id, merged);
+  });
+  const finishRecords = hydrateFinishRecords(
+    restoreFinishRecordsFromSparse(
+      [...sparseFinishMap.values()],
+      Object.keys(project.buildings || {})
+    ),
+    materialById
+  );
+
+  return {
+    ...target,
+    project,
+    finishRecords,
+    materialRecords,
+    photoRecords
+  };
+}
+
 /** Firestore Timestamp / Date / ISO文字列を比較用ミリ秒へ揃える。 */
 export function firestoreTimeToMillis(value) {
   if (!value) return 0;
@@ -625,7 +844,12 @@ export async function readProjectRecordsForProject(project, {
   // 3Recordを一括でfull/delta判定しない。
   // finishは変更履歴カーソル、material/photoは各updatedAtカーソルだけを見て独立判定する。
   let canFinishDelta = false;
-  if (hasLocalBaseline && finishChangeCursor && isFinishChangeCursorFresh(finishChangeCursor)) {
+  if (
+    hasLocalBaseline
+    && hasKnownFinishBaseline(projectId)
+    && finishChangeCursor
+    && isFinishChangeCursorFresh(finishChangeCursor)
+  ) {
     canFinishDelta = await isFinishChangeCursorAvailable({ projectId, environment, cursor: finishChangeCursor });
   }
 
@@ -644,10 +868,26 @@ export async function readProjectRecordsForProject(project, {
 
   const finishPromise = typeModes.finish === 'delta'
     ? readFinishChangeLog({ projectId, environment, cursor: finishChangeCursor })
-    : Promise.all([
-        readProjectRecordsOnce({ projectId, environment, sinceByType: null, recordTypes: ['finish'] }),
-        readLatestFinishChangeCursor({ projectId, environment })
-      ]);
+    : (async () => {
+        // full取得の開始前にchange cursorを固定し、全件取得中に発生した変更を
+        // 直後のchange log回収で必ず補完する。
+        let baselineCursor = await readLatestFinishChangeCursor({ projectId, environment });
+        if (!isFinishChangeCursorFresh(baselineCursor)) {
+          baselineCursor = await createFinishChangeLogCheckpoint({ projectId, environment });
+        }
+        const finishRaw = await readProjectRecordsOnce({
+          projectId,
+          environment,
+          sinceByType: null,
+          recordTypes: ['finish']
+        });
+        const catchup = await readFinishChangeLog({
+          projectId,
+          environment,
+          cursor: baselineCursor
+        });
+        return { finishRaw, baselineCursor, catchup };
+      })();
 
   const [finishResult, otherRaw] = await Promise.all([
     finishPromise,
@@ -719,21 +959,40 @@ export async function readProjectRecordsForProject(project, {
   let nextFinishChangeCursor = finishChangeCursor;
   let finishChanges = [];
   let finishHistoryMode = 'delta';
+  var finishCachePersisted = true;
 
   if (typeModes.finish === 'delta') {
     finishChanges = finishResult.changes || [];
     nextFinishChangeCursor = finishResult.cursor || finishChangeCursor;
   } else {
-    const [finishRaw, latestCursorRead] = finishResult;
-    const latestFinishCursor = isFinishChangeCursorFresh(latestCursorRead)
-      ? latestCursorRead
-      : await createFinishChangeLogCheckpoint({ projectId, environment });
-    nextFinishChangeCursor = latestFinishCursor;
-    finishHistoryMode = 'rebuilt';
-    nextCursors.finish = newestRecordUpdatedAt(finishRaw.finishRecords || []);
+    const finishRaw = finishResult.finishRaw || { finishRecords: [] };
+    const finishCatchup = finishResult.catchup || { changes: [], cursor: finishResult.baselineCursor || null };
+    nextFinishChangeCursor = finishCatchup.cursor || finishResult.baselineCursor || null;
+    finishHistoryMode = finishCatchup.changes?.length ? 'rebuilt+catchup' : 'rebuilt';
+    nextCursors.finish = Math.max(
+      newestRecordUpdatedAt(finishRaw.finishRecords || []),
+      newestRecordUpdatedAt((finishCatchup.changes || []).map((change) => change.record).filter(Boolean))
+    );
 
-    const sparseFinishMap = new Map((finishRaw.finishRecords || []).map((record) => [String(record.finishId || record.id || ''), record]));
-    setKnownFinishRecords(projectId, sparseFinishMap.values());
+    const sparseFinishMap = new Map(
+      (finishRaw.finishRecords || [])
+        .map((record) => [String(record.finishId || record.id || ''), record])
+    );
+
+    // full取得開始後に発生したset/deleteを現在形へ重ねてから既知cacheを確定する。
+    (finishCatchup.changes || []).forEach((change) => {
+      if (change?.operation === 'checkpoint' || change?.changeType === 'checkpoint') return;
+      const finishId = String(change?.id || change?.record?.finishId || '');
+      if (!finishId) return;
+      if (change?.operation === 'delete' || change?.changeType === 'removed') {
+        sparseFinishMap.delete(finishId);
+        return;
+      }
+      if (change?.record) sparseFinishMap.set(finishId, change.record);
+    });
+    finishCachePersisted = setKnownFinishRecords(projectId, sparseFinishMap.values());
+
+    // Firestore現在形の確定後に端末未送信を重ねる。未送信はローカル優先.
     unsent.filter((item) => item.recordType === 'finish').forEach((item) => {
       const finishId = String(item.recordId || '');
       if (!finishId) return;
@@ -759,7 +1018,7 @@ export async function readProjectRecordsForProject(project, {
       }
     });
     finishRecords = hydrateFinishRecords(
-      restoreFinishRecordsFromSparse(Array.from(sparseFinishMap.values())),
+      restoreFinishRecordsFromSparse(Array.from(sparseFinishMap.values()), Object.keys(project?.buildings || {})),
       materialById
     );
   }
@@ -827,6 +1086,8 @@ export async function readProjectRecordsForProject(project, {
     cursors: nextCursors,
     finishChangeCursor: nextFinishChangeCursor,
     finishHistoryMode,
+    finishCachePersisted,
+    unsentRevision: getUnsentQueueRevision(),
     lastSyncedAt: maxCursor(nextCursors)
   };
 }
@@ -843,11 +1104,14 @@ export function subscribeRealtimeProjectRecordsForProject(project, { afterByType
   const stopFinish = subscribeFinishChangeLog({
     projectId, environment, afterCursor: finishChangeCursor,
     onChanges: (changes, cursor) => {
-      changes.forEach((change) => {
-        applyKnownFinishChange(projectId, change);
+      const applyResult = onChanges?.(changes, {
+        recordType: 'finish',
+        finishCursor: cursor || null
       });
-      onChanges?.(changes);
-      if (cursor) onFinishCursor?.(cursor);
+      // Snapshotとfinish疎cacheの両方が安全な場合だけcursorを進める。
+      if (cursor && applyResult?.durable !== false && applyResult?.finishCachePersisted !== false) {
+        onFinishCursor?.(cursor);
+      }
     },
     onState,
     onError
@@ -857,7 +1121,7 @@ export function subscribeRealtimeProjectRecordsForProject(project, { afterByType
   const stopOther = subscribeProjectRecordChanges({
     projectId, environment, afterByType,
     recordTypes: ['material', 'photo'],
-    onChanges,
+    onChanges: (changes) => onChanges?.(changes, { recordType: 'other', finishCursor: null }),
     onState,
     onError
   });
@@ -921,7 +1185,7 @@ export function restoreKnownFinishRecords(projectId, currentMaterialRecords = []
     }
   });
 
-  return hydrateFinishRecords(restoreFinishRecordsFromSparse([...sparseMap.values()]), materialById);
+  return hydrateFinishRecords(restoreFinishRecordsFromSparse([...sparseMap.values()], Object.keys(getProject(projectId)?.project?.buildings || {})), materialById);
 }
 
 /** 受信したmaterialRecord 1件を現在Storeへ入れられる形へ正規化する。 */

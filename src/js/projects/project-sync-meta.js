@@ -5,7 +5,8 @@
 import {
   getCurrentProject,
   getProjectSyncMeta,
-  updateProjectSyncMeta
+  updateProjectSyncMeta,
+  updateProjectSyncMetaWithStatus
 } from './project-store.js';
 import {
   latestCursorValue,
@@ -47,11 +48,12 @@ export function normalizeProjectFinishChangeCursor(value = null) {
 
 export function updateProjectFinishChangeCursor(projectId, cursor) {
   const normalized = normalizeProjectFinishChangeCursor(cursor);
-  if (!projectId || !normalized) return;
-  updateProjectSyncMeta(projectId, {
+  if (!projectId || !normalized) return { persisted:false, cursor:null };
+  const result = updateProjectSyncMetaWithStatus(projectId, {
     finishChangeCursor: normalized,
     hasSyncedOnce: true
   });
+  return { persisted:result.persisted, cursor:result.persisted ? normalized : null };
 }
 
 export async function recordProjectSyncDeviceContact(project, finishChangeCursor) {
@@ -113,12 +115,79 @@ export function getProjectRecordCursors(projectId) {
   );
 }
 
+/**
+ * 受信内容が端末へ保存できた後にだけ、Record cursorとfinish change cursorを
+ * 同じlocalStorage書き込みで確定する。
+ */
+export function persistProjectSyncProgress(
+  projectId,
+  {
+    recordCursors = null,
+    finishChangeCursor = undefined,
+    completed = false,
+    source = 'unspecified'
+  } = {}
+) {
+  if (!projectId) return { persisted:false, recordCursors:{ finish:0, material:0, photo:0 }, finishChangeCursor:null };
+
+  const currentMeta = getProjectSyncMeta(projectId) || {};
+  const currentCursors = normalizeProjectRecordCursors(currentMeta.recordCursors || {});
+  const incoming = recordCursors ? normalizeProjectRecordCursors(recordCursors) : currentCursors;
+  const nextCursors = {
+    finish: Math.max(currentCursors.finish, incoming.finish),
+    material: Math.max(currentCursors.material, incoming.material),
+    photo: Math.max(currentCursors.photo, incoming.photo)
+  };
+  const normalizedFinishCursor = finishChangeCursor === undefined
+    ? normalizeProjectFinishChangeCursor(currentMeta.finishChangeCursor)
+    : normalizeProjectFinishChangeCursor(finishChangeCursor);
+  const lastSyncedAt = latestCursorValue(nextCursors);
+
+  syncDiagnosticLog('SYNC_PROGRESS_BEFORE', {
+    projectId,
+    source,
+    currentCursors,
+    incoming,
+    currentFinishChangeCursor: normalizeProjectFinishChangeCursor(currentMeta.finishChangeCursor),
+    incomingFinishChangeCursor: finishChangeCursor === undefined ? undefined : normalizedFinishCursor
+  });
+
+  const result = updateProjectSyncMetaWithStatus(projectId, {
+    recordCursors: nextCursors,
+    ...(finishChangeCursor !== undefined ? { finishChangeCursor: normalizedFinishCursor } : {}),
+    lastSyncedAt,
+    hasSyncedOnce: true,
+    ...(completed ? { lastSyncCompletedAt: Date.now() } : {})
+  });
+
+  syncDiagnosticLog(result.persisted ? 'SYNC_PROGRESS_AFTER' : 'SYNC_PROGRESS_PERSIST_FAILED', {
+    projectId,
+    source,
+    nextCursors,
+    finishChangeCursor: normalizedFinishCursor,
+    lastSyncedAt
+  });
+
+  if (result.persisted && getCurrentProject()?.projectId === projectId) {
+    setLastSyncedAt(lastSyncedAt);
+  }
+
+  return {
+    persisted: result.persisted,
+    recordCursors: result.persisted ? nextCursors : currentCursors,
+    finishChangeCursor: result.persisted
+      ? normalizedFinishCursor
+      : normalizeProjectFinishChangeCursor(currentMeta.finishChangeCursor),
+    lastSyncedAt: result.persisted ? lastSyncedAt : latestCursorValue(currentCursors)
+  };
+}
+
 export function updateProjectRecordCursors(
   projectId,
   cursors = {},
   { completed = false, source = 'unspecified' } = {}
 ) {
-  if (!projectId) return;
+  if (!projectId) return { persisted:false, cursors:getProjectRecordCursors(projectId), lastSyncedAt:0 };
 
   const current = getProjectRecordCursors(projectId);
   const next = {
@@ -136,21 +205,27 @@ export function updateProjectRecordCursors(
 
   const lastSyncedAt = latestCursorValue(next);
 
-  updateProjectSyncMeta(projectId, {
+  const result = updateProjectSyncMetaWithStatus(projectId, {
     recordCursors: next,
     lastSyncedAt,
     hasSyncedOnce: true,
     ...(completed ? { lastSyncCompletedAt: Date.now() } : {})
   });
 
-  syncDiagnosticLog('SYNC_CURSOR_AFTER', {
+  syncDiagnosticLog(result.persisted ? 'SYNC_CURSOR_AFTER' : 'SYNC_CURSOR_PERSIST_FAILED', {
     projectId,
     source,
     next,
     lastSyncedAt
   });
 
-  if (getCurrentProject()?.projectId === projectId) {
+  if (result.persisted && getCurrentProject()?.projectId === projectId) {
     setLastSyncedAt(lastSyncedAt);
   }
+
+  return {
+    persisted: result.persisted,
+    cursors: result.persisted ? next : current,
+    lastSyncedAt: result.persisted ? lastSyncedAt : latestCursorValue(current)
+  };
 }

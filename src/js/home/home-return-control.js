@@ -17,8 +17,7 @@ export function ensureHomeReturnControl() {
   button.setAttribute('aria-label', 'トップへ戻る');
   button.textContent = '←';
   button.addEventListener('click', () => {
-    closeProjectSession();
-    openHomePage();
+    if (closeProjectSession()) openHomePage();
   });
 
   header.prepend(button);

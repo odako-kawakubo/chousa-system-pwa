@@ -17,9 +17,9 @@ import { roomIdFor } from '../records/room-id.js';
 import * as materialRecordStore from '../store/material-record-store.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistMaterialForProject } from '../sync/project-record-persistence.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { applySingleRecordSamplingAutofill } from '../materials/material-sampling-autofill.js';
-import { persistSparseFinishRecord } from './finish-table-persistence.js';
+import { persistSparseFinishRecord, sparseFinishEntry } from './finish-table-persistence.js';
 import { refreshMaterialUsageDerivedFields, getMaterialUsageRoomOptions } from './material-usage-derived.js';
 
 const PERSISTED_FINISH_EDIT_FIELDS = new Set(['roomNo', 'roomName', 'roomNote', 'part', 'materialId', 'materialName']);
@@ -51,11 +51,11 @@ function partPatchForExistingMaterial(currentCell, partIndex, materialRecord) {
 
 function findRepresentativeByRoomKey(roomKey) {
   if (!roomKey) return null;
-  return finishRecordStore.getAll().find((record) => roomIdFor(record.areaCode, record.roomPosition) === roomKey && record.status === 'active') || null;
+  return finishRecordStore.getAll().find((record) => roomIdFor(record.areaCode, record.roomPosition, record.buildingId) === roomKey && record.status === 'active') || null;
 }
 
 function cellFinishId(anchor, partIndex, row) {
-  return computeFinishId(anchor.areaCode, anchor.roomPosition, computeCellPosition(partIndex, row));
+  return computeFinishId(anchor.areaCode, anchor.roomPosition, computeCellPosition(partIndex, row), anchor.buildingId);
 }
 
 function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
@@ -75,7 +75,7 @@ function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
       : { ...(existing.fieldEditedAt || {}) }
   };
   finishRecordStore.set(next);
-  if (syncFields.length) {
+  if (syncFields.length && options.persistFinish !== false) {
     persistSparseFinishRecord(
       getCurrentProject(),
       next,
@@ -191,67 +191,99 @@ export function registerMaterialForCell(roomKey, partIndex, row, rawName, runRec
   const normalized = normalizeCandidateMaterialInput(rawName);
   if (!anchor || !normalized) return null;
 
+  const project = getCurrentProject();
+  const beforeFinishRecords = finishRecordStore.exportSnapshot();
+  const beforeMaterialRecords = materialRecordStore.exportSnapshot();
+  const beforeFinishMap = new Map(beforeFinishRecords.map((record) => [String(record.finishId || ''), record]));
+  const beforeMaterialMap = new Map(beforeMaterialRecords.map((record) => [String(record.materialId || ''), record]));
+
   let material = materialRecordStore.findByName(normalized);
-  let createdNewMaterial = false;
-  let beforeMaterial = material ? { ...material } : null;
 
-  runRecordTransaction(() => {
-    if (!material) {
-      const parsed = splitBaseNameAndSuffix(normalized);
-      const suffix = parsed.suffixLetter || nextMaterialSuffix(parsed.baseName, materialRecordStore.getAll());
-      const finalName = parsed.suffixLetter ? normalized : `${parsed.baseName}${suffix}`;
-
-      material = materialRecordStore.findByName(finalName);
-      if (material && !beforeMaterial) beforeMaterial = { ...material };
+  try {
+    runRecordTransaction(() => {
       if (!material) {
-        const inputId = nextInputIdForMaterials();
-        const materialNo = nextMaterialNoForMaterials();
-        material = createMaterialRecord({
-          materialId: nextMaterialId(materialRecordStore.getAll().map((m) => m.materialId)),
-          inputId,
-          materialNo,
-          name: finalName,
-          baseName: parsed.baseName,
-          suffixLetter: suffix
-        });
-        material = {
-          ...material,
-          fieldEditedAt: touchFieldEditedAt(material.fieldEditedAt, ['name', 'analysisRequired', 'sampleCount'])
-        };
-        materialRecordStore.set(material);
-        createdNewMaterial = true;
+        const parsed = splitBaseNameAndSuffix(normalized);
+        const suffix = parsed.suffixLetter || nextMaterialSuffix(parsed.baseName, materialRecordStore.getAll());
+        const finalName = parsed.suffixLetter ? normalized : `${parsed.baseName}${suffix}`;
+
+        material = materialRecordStore.findByName(finalName);
+        if (!material) {
+          const inputId = nextInputIdForMaterials();
+          const materialNo = nextMaterialNoForMaterials();
+          material = createMaterialRecord({
+            materialId: nextMaterialId(materialRecordStore.getAll().map((m) => m.materialId)),
+            inputId,
+            materialNo,
+            name: finalName,
+            baseName: parsed.baseName,
+            suffixLetter: suffix
+          });
+          material = {
+            ...material,
+            fieldEditedAt: touchFieldEditedAt(material.fieldEditedAt, ['name', 'analysisRequired', 'sampleCount'])
+          };
+          materialRecordStore.set(material);
+        }
       }
-    }
 
-    const currentCell = finishRecordStore.get(cellFinishId(anchor, partIndex, row));
-    const finishPatch = {
-      inputId: String(material.inputId),
-      materialId: material.materialId,
-      materialName: ''
-    };
-    if (partIndex >= 5 && !String(currentCell?.part || '').trim()) finishPatch.part = 'その他';
+      const currentCell = finishRecordStore.get(cellFinishId(anchor, partIndex, row));
+      const finishPatch = {
+        inputId: String(material.inputId),
+        materialId: material.materialId,
+        materialName: ''
+      };
+      if (partIndex >= 5 && !String(currentCell?.part || '').trim()) finishPatch.part = 'その他';
 
-    writeCellPatch(anchor, partIndex, row, finishPatch, { persistMaterialDerived: false });
+      // 関連Recordが完成するまで個別保存を開始しない。
+      writeCellPatch(anchor, partIndex, row, finishPatch, {
+        persistMaterialDerived: false,
+        persistFinish: false
+      });
 
-    const derivedMaterial = materialRecordStore.get(material.materialId) || material;
-    const finalMaterial = { ...derivedMaterial };
-    const autofillFields = applySingleRecordSamplingAutofill(finalMaterial, getMaterialUsageRoomOptions(finalMaterial.inputId));
-    if (autofillFields.length) {
-      finalMaterial.fieldEditedAt = touchFieldEditedAt(derivedMaterial.fieldEditedAt, autofillFields);
-      materialRecordStore.set(finalMaterial);
-    }
+      const derivedMaterial = materialRecordStore.get(material.materialId) || material;
+      const finalMaterial = { ...derivedMaterial };
+      const autofillFields = applySingleRecordSamplingAutofill(
+        finalMaterial,
+        getMaterialUsageRoomOptions(finalMaterial.inputId)
+      );
+      if (autofillFields.length) {
+        finalMaterial.fieldEditedAt = touchFieldEditedAt(derivedMaterial.fieldEditedAt, autofillFields);
+        materialRecordStore.set(finalMaterial);
+      }
+      material = materialRecordStore.get(material.materialId) || finalMaterial;
+    });
 
-    material = materialRecordStore.get(material.materialId) || finalMaterial;
-    const materialChanged = createdNewMaterial
-      || !beforeMaterial
-      || String(beforeMaterial.part ?? '') !== String(material.part ?? '')
-      || String(beforeMaterial.usageLocation ?? '') !== String(material.usageLocation ?? '')
-      || autofillFields.length > 0;
+    const afterFinishRecords = finishRecordStore.exportSnapshot();
+    const finalCell = finishRecordStore.get(cellFinishId(anchor, partIndex, row));
+    const previousCell = beforeFinishMap.get(String(finalCell?.finishId || '')) || null;
+    const finishEntry = finalCell
+      ? sparseFinishEntry(project, finalCell, afterFinishRecords, previousCell, beforeFinishRecords)
+      : null;
 
-    if (materialChanged) {
-      persistMaterialForProject(getCurrentProject(), material, 'material-register-final');
-    }
-  });
+    const materialEntries = materialRecordStore.exportSnapshot()
+      .filter((record) => {
+        const previous = beforeMaterialMap.get(String(record.materialId || ''));
+        return !previous || JSON.stringify(previous) !== JSON.stringify(record);
+      })
+      .map((record) => ({
+        recordType: 'material',
+        recordId: record.materialId,
+        operation: 'set',
+        record
+      }));
+
+    queueRelatedRecordsForProject(
+      project,
+      [...materialEntries, ...(finishEntry ? [finishEntry] : [])],
+      'material-register-final'
+    );
+  } catch (error) {
+    runRecordTransaction(() => {
+      finishRecordStore.replaceAll(beforeFinishRecords);
+      materialRecordStore.replaceAll(beforeMaterialRecords);
+    });
+    throw error;
+  }
 
   return material;
 }

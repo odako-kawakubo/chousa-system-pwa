@@ -22,10 +22,11 @@ import { PHOTO_TYPES, SHOOTING_TYPES } from '../records/photo-record.js';
 import { getDeviceCode } from '../device-code.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistPhotoForProject } from '../sync/project-record-persistence.js';
-import { setAndPersistMaterialRecord, appendMaterialSystemMemo } from '../materials/material-list-persistence.js';
-import { prepareCompletedPhotoUpdate, persistCompletedPhotoUpdate } from './photo-completed-update.js';
-import { updateCameraPhotoRecord } from './photo-local-store.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
+import { setAndPersistMaterialRecord, changedMaterialBusinessFields, appendMaterialSystemMemo } from '../materials/material-list-persistence.js';
+import { prepareCompletedPhotoUpdate } from './photo-completed-update.js';
+import { savePhotoOperationLocally, getPhotoBlob, notifyEditedPhotoSaved } from './photo-local-store.js';
+import { setLocalPhotoPreview } from './photo-preview-manager.js';
 import { samplingLocationReviewPhotos } from './photo-viewer-data.js';
 import { openSamplingLocationReview } from './photo-viewer.js';
 
@@ -192,90 +193,265 @@ async function prepareReflectedPhotos(photos, nextLocation, roomKey = '') {
   return prepared;
 }
 
-async function persistReflectedPhotos(prepared, nextLocation) {
-  const now = new Date().toISOString();
-  const device = getDeviceCode();
-  const saved = [];
-
-  for (const item of prepared) {
-    const previous = item.photo;
-    const next = await persistCompletedPhotoUpdate(item, {
-      samplingPlace:nextLocation,
-      systemMemo:appendPhotoMemo(
-        previous.systemMemo,
-        `採取場所変更を反映：${text(previous.samplingPlace) || '-'} → ${nextLocation || '-'}`
-      ),
-      isEdited:true,
-      lastEditedDevice:device,
-      lastEditedAt:now,
-      fieldEditedAt:touchFieldEditedAt(previous.fieldEditedAt, PHOTO_REFLECT_FIELDS)
-    }, 'sampling-location-reflect');
-    saved.push(next);
-  }
-
-  return saved;
+function materialWithEditedFields(previous, candidate) {
+  const fields = changedMaterialBusinessFields(previous, candidate);
+  if (!fields.length) return previous;
+  return {
+    ...candidate,
+    fieldEditedAt: touchFieldEditedAt(previous?.fieldEditedAt, fields)
+  };
 }
 
-async function persistRetakePhotos(photos, currentLocation, nextLocation) {
-  const project = getCurrentProject();
-  const now = new Date().toISOString();
-  const device = getDeviceCode();
-  const saved = [];
+function changedPhotoRecords(beforeRecords = []) {
+  const before = new Map(beforeRecords.map((record) => [String(record.photoId || ''), record]));
+  return photoRecordStore.exportSnapshot().filter((record) => {
+    const previous = before.get(String(record.photoId || ''));
+    return !previous || JSON.stringify(previous) !== JSON.stringify(record);
+  });
+}
 
-  for (const previous of photos) {
-    const next = photoRecordStore.set({
-      ...previous,
-      samplingPlace:'',
-      samplingBranch:0,
-      sampleNo:'',
-      part:'',
-      shootingType:'',
-      isRepresentative:false,
-      systemMemo:appendPhotoMemo(
-        previous.systemMemo,
-        `採取場所変更により撮り直し：${currentLocation || '-'} → ${nextLocation || '-'}、未整理写真へ移動`
-      ),
-      isEdited:true,
-      lastEditedDevice:device,
-      lastEditedAt:now,
-      syncStatus:'pending',
-      fieldEditedAt:touchFieldEditedAt(previous.fieldEditedAt, PHOTO_RETAKE_FIELDS)
+function photoEntries(records = []) {
+  return records.map((record) => ({
+    recordType:'photo',
+    recordId:record.photoId,
+    operation:'set',
+    record
+  }));
+}
+
+async function restoreSamplingLocalState({
+  projectId,
+  beforeMaterial,
+  beforePhotos,
+  previousCompleted = []
+}) {
+  materialRecordStore.set(beforeMaterial);
+  photoRecordStore.replaceAll(beforePhotos);
+
+  const affectedIds = new Set(previousCompleted.map((item) => item.photoId));
+  const rollbackRecords = beforePhotos.filter((record) => affectedIds.has(record.photoId));
+  const blobUpdates = previousCompleted
+    .filter((item) => item.blob instanceof Blob)
+    .map((item) => ({
+      photoId:item.photoId,
+      completedBlob:item.blob,
+      fileName:item.fileName,
+      capturedAt:item.capturedAt,
+      editedAt:item.editedAt
+    }));
+
+  if (rollbackRecords.length || blobUpdates.length) {
+    await savePhotoOperationLocally({
+      projectId,
+      blobUpdates,
+      records:rollbackRecords
     });
+    blobUpdates.forEach((item) => setLocalPhotoPreview(item.photoId, item.completedBlob));
+    notifyEditedPhotoSaved();
+  }
+}
 
-    await updateCameraPhotoRecord(next);
-    await persistPhotoForProject(project, next, 'sampling-location-retake');
-    saved.push(next);
+async function commitReflectedChange({
+  material,
+  materialCandidate,
+  prepared,
+  nextLocation,
+  source
+}) {
+  const project = getCurrentProject();
+  const projectId = String(project?.projectId || '');
+  const beforeMaterial = { ...material };
+  const beforePhotos = photoRecordStore.exportSnapshot();
+  const previousCompleted = [];
+
+  for (const item of prepared) {
+    previousCompleted.push({
+      photoId:item.photo.photoId,
+      blob:await getPhotoBlob(item.photo.photoId, 'completed'),
+      fileName:item.photo.fileName,
+      capturedAt:item.photo.capturedAt,
+      editedAt:item.photo.lastEditedAt || item.photo.capturedAt
+    });
   }
 
-  return saved;
+  const nextMaterial = materialWithEditedFields(beforeMaterial, materialCandidate);
+  const now = new Date().toISOString();
+  const device = getDeviceCode();
+
+  materialRecordStore.set(nextMaterial);
+  photoRecordStore.batch(() => {
+    prepared.forEach((item) => {
+      const previous = photoRecordStore.get(item.photo.photoId) || item.photo;
+      photoRecordStore.set({
+        ...previous,
+        samplingPlace:nextLocation,
+        systemMemo:appendPhotoMemo(
+          previous.systemMemo,
+          `採取場所変更を反映：${text(previous.samplingPlace) || '-'} → ${nextLocation || '-'}`
+        ),
+        isEdited:true,
+        lastEditedDevice:device,
+        lastEditedAt:now,
+        syncStatus:'pending',
+        fieldEditedAt:touchFieldEditedAt(previous.fieldEditedAt, PHOTO_REFLECT_FIELDS)
+      });
+    });
+  });
+
+  const changedPhotos = changedPhotoRecords(beforePhotos);
+  const blobUpdates = prepared.map((item) => {
+    const record = photoRecordStore.get(item.photo.photoId) || item.photo;
+    return {
+      photoId:item.photo.photoId,
+      completedBlob:item.completedBlob,
+      fileName:record.fileName,
+      capturedAt:record.capturedAt,
+      editedAt:now
+    };
+  });
+
+  try {
+    await savePhotoOperationLocally({
+      projectId,
+      blobUpdates,
+      records:changedPhotos
+    });
+    queueRelatedRecordsForProject(
+      project,
+      [
+        {recordType:'material',recordId:nextMaterial.materialId,operation:'set',record:nextMaterial},
+        ...photoEntries(changedPhotos)
+      ],
+      source
+    );
+  } catch (error) {
+    try {
+      await restoreSamplingLocalState({
+        projectId,
+        beforeMaterial,
+        beforePhotos,
+        previousCompleted
+      });
+    } catch (rollbackError) {
+      console.error('採取場所変更のローカル状態を復元できませんでした。', rollbackError);
+    }
+    throw error;
+  }
+
+  blobUpdates.forEach((item) => setLocalPhotoPreview(item.photoId, item.completedBlob));
+  notifyEditedPhotoSaved();
+  return { material:nextMaterial, photos:changedPhotos };
+}
+
+async function commitRetakeChange({
+  material,
+  materialCandidate,
+  photos,
+  currentLocation,
+  nextLocation,
+  source
+}) {
+  const project = getCurrentProject();
+  const projectId = String(project?.projectId || '');
+  const beforeMaterial = { ...material };
+  const beforePhotos = photoRecordStore.exportSnapshot();
+  const nextMaterial = materialWithEditedFields(beforeMaterial, materialCandidate);
+  const now = new Date().toISOString();
+  const device = getDeviceCode();
+
+  materialRecordStore.set(nextMaterial);
+  photoRecordStore.batch(() => {
+    photos.forEach((previous) => {
+      const current = photoRecordStore.get(previous.photoId) || previous;
+      photoRecordStore.set({
+        ...current,
+        samplingPlace:'',
+        samplingBranch:0,
+        sampleNo:'',
+        part:'',
+        shootingType:'',
+        isRepresentative:false,
+        systemMemo:appendPhotoMemo(
+          current.systemMemo,
+          `採取場所変更により撮り直し：${currentLocation || '-'} → ${nextLocation || '-'}、未整理写真へ移動`
+        ),
+        isEdited:true,
+        lastEditedDevice:device,
+        lastEditedAt:now,
+        syncStatus:'pending',
+        fieldEditedAt:touchFieldEditedAt(current.fieldEditedAt, PHOTO_RETAKE_FIELDS)
+      });
+    });
+  });
+
+  const changedPhotos = changedPhotoRecords(beforePhotos);
+  const affectedIds = new Set(changedPhotos.map((record) => record.photoId));
+
+  try {
+    await savePhotoOperationLocally({
+      projectId,
+      records:changedPhotos
+    });
+    queueRelatedRecordsForProject(
+      project,
+      [
+        {recordType:'material',recordId:nextMaterial.materialId,operation:'set',record:nextMaterial},
+        ...photoEntries(changedPhotos)
+      ],
+      source
+    );
+  } catch (error) {
+    materialRecordStore.set(beforeMaterial);
+    photoRecordStore.replaceAll(beforePhotos);
+    try {
+      await savePhotoOperationLocally({
+        projectId,
+        records:beforePhotos.filter((record) => affectedIds.has(record.photoId))
+      });
+      notifyEditedPhotoSaved();
+    } catch (rollbackError) {
+      console.error('採取場所変更の写真Recordを復元できませんでした。', rollbackError);
+    }
+    throw error;
+  }
+
+  notifyEditedPhotoSaved();
+  return { material:nextMaterial, photos:changedPhotos };
 }
 
 async function commitDecision({ material, branch, nextLocation, nextRoomKey, photos, decision }) {
   const field = sampleLocationField(branch);
   const currentLocation = text(material[field]);
+  const materialCandidate = updatedMaterialForLocation(
+    material,
+    branch,
+    nextLocation,
+    nextRoomKey
+  );
 
   if (decision === 'reflect') {
-    // 画像再生成可能性を先に確認し、失敗時はmaterialRecordを変更しない。
+    // 画像再生成可能性を先に確認し、生成失敗時はStoreを変更しない。
     const prepared = await prepareReflectedPhotos(photos, nextLocation, nextRoomKey);
-    const nextMaterial = updatedMaterialForLocation(material, branch, nextLocation, nextRoomKey);
-    const savedMaterial = setAndPersistMaterialRecord(
+    const saved = await commitReflectedChange({
       material,
-      nextMaterial,
-      'sampling-location-reflect'
-    );
-    const savedPhotos = await persistReflectedPhotos(prepared, nextLocation);
-    return { changed:true, decision, material:savedMaterial, photos:savedPhotos };
+      materialCandidate,
+      prepared,
+      nextLocation,
+      source:'sampling-location-reflect'
+    });
+    return { changed:true, decision, ...saved };
   }
 
   if (decision === 'retake') {
-    const nextMaterial = updatedMaterialForLocation(material, branch, nextLocation, nextRoomKey);
-    const savedMaterial = setAndPersistMaterialRecord(
+    const saved = await commitRetakeChange({
       material,
-      nextMaterial,
-      'sampling-location-retake'
-    );
-    const savedPhotos = await persistRetakePhotos(photos, currentLocation, nextLocation);
-    return { changed:true, decision, material:savedMaterial, photos:savedPhotos };
+      materialCandidate,
+      photos,
+      currentLocation,
+      nextLocation,
+      source:'sampling-location-retake'
+    });
+    return { changed:true, decision, ...saved };
   }
 
   return { changed:false, decision:'cancel', material, photos:[] };
@@ -381,11 +557,16 @@ export async function refreshSamplingLocationsForRoom(roomKey) {
       const photos = branchPhotos(material.materialId, branch);
       const prepared = await prepareReflectedPhotos(photos, room.display, room.key);
       const current = materialRecordStore.get(material.materialId) || material;
-      setAndPersistMaterialRecord(current, {
-        ...current,
-        [`sampleLocation${branch}`]:room.display
-      }, 'room-name-sampling-location-refresh');
-      await persistReflectedPhotos(prepared, room.display);
+      await commitReflectedChange({
+        material:current,
+        materialCandidate:{
+          ...current,
+          [`sampleLocation${branch}`]:room.display
+        },
+        prepared,
+        nextLocation:room.display,
+        source:'room-name-sampling-location-refresh'
+      });
     } catch (error) {
       errors.push({ materialId:material.materialId, branch, error:String(error?.message || error) });
       console.error('採取場所の部屋名連動に失敗しました', material.materialId, branch, error);

@@ -9,6 +9,7 @@ import { buildOutputViewModel } from './output-view-model.js';
 import { setSamplingOutputMemo } from './output-state.js';
 import { DEFAULT_OUTPUT_SETTINGS,getOutputSettings,saveOutputSettings,normalizeOutputSettings } from './output-settings-store.js';
 import { collectOutputSettings } from './output-settings-ui.js';
+import { bindOutputColumnEditor } from './output-column-editor.js';
 import { initializeOutputPhotoSelectionBridge,openVisualOutputPhotoViewer,openSamplingOutputPhotoViewer } from './output-photo-selection.js';
 import { initializeOutputExportController } from './output-export-controller.js';
 import { renderOutputSidePanels, hasOutputSidePanel } from './output-side-panels.js';
@@ -76,6 +77,20 @@ function updateDraftFromPanel(){const panel=outputRoot()?.querySelector('[data-o
     settings: effectiveSettings()
   }));}
 
+/** 一度の描画更新で写真帳や設定欄のスクロール位置を失わない。 */
+function captureOutputPanelScroll(root){
+  return [...root.querySelectorAll('.output-editor-panel,.output-settings-panel')].map(node=>({
+    selector:node.classList.contains('output-editor-panel')?'.output-editor-panel':'.output-settings-panel',
+    top:node.scrollTop,left:node.scrollLeft
+  }));
+}
+function restoreOutputPanelScroll(root,positions){
+  positions.forEach(({selector,top,left})=>{
+    const node=root.querySelector(selector);
+    if(node){node.scrollTop=top;node.scrollLeft=left;}
+  });
+}
+
 /**
  * 建材リスト出力時の使用箇所表示を部屋No./部屋名で切り替えるtoolbar HTMLを返す。
  */
@@ -83,6 +98,7 @@ function outputClickAllowed(target){
   const view=target?.closest?.('[data-output-view]');
   if(view)return isTutorialActionAllowed('output.view.change',{view:String(view.dataset.outputView||'')});
   if(target?.closest?.('[data-output-unregistered-excluded]'))return isTutorialActionAllowed('output.view.change',{view:'rooms'});
+  if(target?.closest?.('[data-output-part-mode]'))return isTutorialActionAllowed('output.settings.change',{});
   if(target?.closest?.('[data-output-page-prev],[data-output-page-next]'))return isTutorialActionAllowed('output.page.change',{});
   if(target?.closest?.('[data-output-zoom-reset],[data-output-zoom-out],[data-output-zoom-in]'))return isTutorialActionAllowed('output.zoom.change',{});
   if(target?.closest?.('[data-output-settings-open],[data-output-settings-close],[data-output-settings-undo],[data-output-settings-default],[data-output-settings-save]'))return isTutorialActionAllowed('output.settings.change',{});
@@ -98,23 +114,44 @@ function outputClickAllowed(target){
 }
 
 function renderRoomUnregisteredSwitch(){if(activeView!=='rooms')return '';return `<span class="output-toolbar-label">未登録の対象外</span><button type="button" class="btn small ${includeUnregisteredExcluded?'active':''}" data-output-unregistered-excluded>表示 ${includeUnregisteredExcluded?'ON':'OFF'}</button><span class="output-toolbar-separator"></span>`;}
+/** 部位別の出力形式は既存の出力設定 partListMode をそのまま利用する。 */
+function renderPartModeSwitch(){
+  if(activeView!=='parts')return '';
+  const mode=effectiveSettings().partListMode;
+  return `<span class="output-toolbar-label">表示形式</span><button type="button" class="btn small ${mode==='floor'?'active':''}" data-output-part-mode="floor" aria-pressed="${mode==='floor'}">階ごと</button><button type="button" class="btn small ${mode==='building'?'active':''}" data-output-part-mode="building" aria-pressed="${mode==='building'}">全階まとめ</button><span class="output-toolbar-separator"></span>`;
+}
+function changePartMode(nextMode){
+  if(!['floor','building'].includes(nextMode))return;
+  if(effectiveSettings().partListMode===nextMode)return;
+  resetOutputPdfPreviewView({page:1,zoom:getOutputPdfPreviewState().zoom});
+  if(settingsOpen){
+    const panel=outputRoot()?.querySelector('[data-output-settings-panel]');
+    settingsDraft={...(panel?collectOutputSettings(panel,settingsDraft||getOutputSettings()):settingsDraft||getOutputSettings()),partListMode:nextMode};
+    renderOutputTab();
+  }else{
+    // 保存変更イベントが再描画するため二重更新しない。
+    saveOutputSettings({...getOutputSettings(),partListMode:nextMode});
+  }
+}
+
 
 /**
  * 現在の出力種別・設定・ViewModelから出力タブ全体を再描画し、PDF Preview生成を開始する。Previewの内部状態は専用controllerへ委譲する。
  */
-export function renderOutputTab(){const root=outputRoot();if(!root)return;const serial=beginOutputPdfPreviewRender();currentVm=buildCurrentVm();const previewState=getOutputPdfPreviewState();root.innerHTML=`<div class="output-root"><div class="output-toolbar">
+export function renderOutputTab(){const root=outputRoot();if(!root)return;const panelScroll=captureOutputPanelScroll(root);const serial=beginOutputPdfPreviewRender();currentVm=buildCurrentVm();const previewState=getOutputPdfPreviewState();root.innerHTML=`<div class="output-root"><div class="output-toolbar">
   <button type="button" class="btn small output-view-btn ${activeView==='materials'?'active':''}" data-output-view="materials">建材リスト</button>
   <button type="button" class="btn small output-view-btn ${activeView==='rooms'?'active':''}" data-output-view="rooms">部屋別リスト</button>
+  <button type="button" class="btn small output-view-btn ${activeView==='parts'?'active':''}" data-output-view="parts">部位別リスト</button>
   <button type="button" class="btn small output-view-btn ${activeView==='visual-photos'?'active':''}" data-output-view="visual-photos">建材写真帳</button>
   <button type="button" class="btn small output-view-btn ${activeView==='sampling-photos'?'active':''}" data-output-view="sampling-photos">採取写真帳</button>
-  <span class="output-toolbar-separator"></span>${renderRoomUnregisteredSwitch()}
+  <span class="output-toolbar-separator"></span>${renderRoomUnregisteredSwitch()}${renderPartModeSwitch()}
   <button type="button" class="btn small" data-output-page-prev aria-label="前のページ">‹</button>
   <span class="output-page-counter" data-output-page-counter>${previewState.page} / ${previewState.pageCount}</span>
   <button type="button" class="btn small" data-output-page-next aria-label="次のページ">›</button>
   <span class="output-toolbar-separator"></span>
   <button type="button" class="btn small" data-output-zoom-out>−</button><button type="button" class="btn small output-zoom-label" data-output-zoom-reset data-output-zoom-label>${previewState.zoom}%</button><button type="button" class="btn small" data-output-zoom-in>＋</button>
   <span class="output-toolbar-fill"></span><button type="button" class="btn small ${settingsOpen?'active':''}" data-output-settings-open>出力設定</button><button type="button" class="btn small" data-output-export="pdf">PDF</button><button type="button" class="btn small" data-output-export="print">印刷</button><button type="button" class="btn small" data-output-export="excel">Excel</button>
-  </div><div class="output-review-layout ${hasOutputSidePanel({activeView,settingsOpen})?'has-editor':''}"><section class="output-pdf-review"><div class="output-preview-status" data-output-preview-status>実PDFを生成しています…</div><div class="output-pdf-host" data-output-pdf-host><div class="output-preview-loading">実PDFを生成しています…</div></div></section>${renderOutputSidePanels({vm:currentVm,activeView,settingsOpen,settingsDraft,savedSettings:getOutputSettings()})}</div></div>`;void renderOutputPdfPreview({
+  </div><div class="output-review-layout ${hasOutputSidePanel({activeView,settingsOpen})?'has-editor':''}"><section class="output-pdf-review"><div class="output-preview-status" data-output-preview-status>実PDFを生成しています…</div><div class="output-pdf-host" data-output-pdf-host><div class="output-preview-loading">実PDFを生成しています…</div></div></section>${renderOutputSidePanels({vm:currentVm,activeView,settingsOpen,settingsDraft,savedSettings:getOutputSettings()})}</div></div>`;restoreOutputPanelScroll(root,panelScroll);void renderOutputPdfPreview({
   serial,
   root,
   activeView,
@@ -136,7 +173,7 @@ export function captureOutputUiState() {
 
 export function restoreOutputUiState(snapshot, { renderNow = true } = {}) {
   if (!snapshot) return;
-  activeView = ['materials','rooms','visual-photos','sampling-photos'].includes(snapshot.activeView)
+  activeView = ['materials','rooms','parts','visual-photos','sampling-photos'].includes(snapshot.activeView)
     ? snapshot.activeView
     : 'materials';
   settingsOpen = Boolean(snapshot.settingsOpen);
@@ -169,6 +206,7 @@ export function initializeOutputTab(){
     if(!outputClickAllowed(event.target)){event.preventDefault();return;}
     const viewButton=event.target.closest('[data-output-view]');if(viewButton){activeView=viewButton.dataset.outputView||'materials';resetOutputPdfPreviewView({page:1,zoom:100});renderOutputTab();notifyTutorialAction('output.view.change',{view:activeView});return;}
     const unregisteredButton=event.target.closest('[data-output-unregistered-excluded]');if(unregisteredButton){includeUnregisteredExcluded=!includeUnregisteredExcluded;resetOutputPdfPreviewView({page:1,zoom:getOutputPdfPreviewState().zoom});renderOutputTab();return;}
+    const partModeButton=event.target.closest('[data-output-part-mode]');if(partModeButton){changePartMode(partModeButton.dataset.outputPartMode);return;}
     if(event.target.closest('[data-output-page-prev]')){const state=getOutputPdfPreviewState();void setOutputPdfPreviewPage(root,state.page-1,{edge:'bottom'});return;}
     if(event.target.closest('[data-output-page-next]')){const state=getOutputPdfPreviewState();void setOutputPdfPreviewPage(root,state.page+1,{edge:'top'});return;}
     if(event.target.closest('[data-output-zoom-reset]')){void setOutputPdfPreviewZoom(root,100);return;}
@@ -181,6 +219,12 @@ export function initializeOutputTab(){
     if(event.target.closest('[data-output-settings-save]')){settingsDraft=saveOutputSettings(settingsDraft||getOutputSettings());renderOutputTab();return;}
     const visual=event.target.closest('[data-output-visual-expand]');if(visual){openVisualSelection(visual.dataset.outputVisualExpand);return;}
     const sampling=event.target.closest('[data-output-sampling-expand]');if(sampling){openSamplingSelection(sampling.dataset.outputSamplingExpand,Number(sampling.dataset.outputBranch),sampling.dataset.outputStage);}
+  });
+  bindOutputColumnEditor(root,{
+    getPanel:()=>outputRoot()?.querySelector('[data-output-settings-panel]'),
+    getDraft:()=>settingsDraft,
+    setDraft:next=>{settingsDraft=next;},
+    onCommit:updateDraftFromPanel
   });
   root.addEventListener('wheel',(event)=>{
     const host=event.target.closest?.('[data-output-pdf-host]');

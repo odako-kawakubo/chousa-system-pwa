@@ -4,7 +4,7 @@
  */
 import {
   getCurrentProject,
-  saveProjectSnapshot
+  saveProjectSnapshotWithStatus
 } from './project-store.js';
 import { refreshProjectViewsForChanges } from './project-session.js';
 import {
@@ -19,6 +19,7 @@ import {
 import { listUnsent, putUnsent } from '../sync/unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from '../sync/record-field-merge.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
+import { refreshMaterialUsageDerivedFields } from '../finish-table/material-usage-derived.js';
 import * as materialRecordStore from '../store/material-record-store.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
@@ -44,7 +45,7 @@ export function applyProjectRecordChanges(project, changes = []) {
       changeCount: changes.length,
       reason: 'wrongProject'
     });
-    return { applied: 0, skipped: changes.length, persisted: false };
+    return { applied: 0, skipped: changes.length, persisted: false, durable: false, finishCachePersisted: false };
   }
 
   const unsentByKey = new Map(
@@ -169,6 +170,7 @@ export function applyProjectRecordChanges(project, changes = []) {
   }
 
   let finishChanged = false;
+  let finishCachePersisted = true;
   safeChanges
     .filter((item) => item.recordType === 'finish')
     .forEach((change) => {
@@ -221,7 +223,9 @@ export function applyProjectRecordChanges(project, changes = []) {
       }
 
       registerFinishProjectViewImpact(viewImpact, current, effectiveChange);
-      applyKnownFinishChange(project.projectId, change.unsent ? change : effectiveChange);
+      if (applyKnownFinishChange(project.projectId, change.unsent ? change : effectiveChange) === false) {
+        finishCachePersisted = false;
+      }
       finishChanged = true;
       applied += 1;
 
@@ -364,6 +368,12 @@ export function applyProjectRecordChanges(project, changes = []) {
       }
     });
 
+  // 仕上表の差分受信後も使用箇所・部位を再計算する。
+  // 派生値の再送と更新日時の改変を避け、受信処理ではローカル表示だけ更新する。
+  if (finishChanged || materialChanges.length) {
+    refreshMaterialUsageDerivedFields('remote-record-recalc', { persist: false });
+  }
+
   syncDiagnosticLog('SYNC_STORE_AFTER', {
     projectId: project.projectId,
     applied,
@@ -379,10 +389,10 @@ export function applyProjectRecordChanges(project, changes = []) {
   });
 
   if (!changed) {
-    return { applied, skipped, persisted: false };
+    return { applied, skipped, persisted: false, durable: true, finishCachePersisted };
   }
 
-  saveProjectSnapshot({
+  const saved = saveProjectSnapshotWithStatus({
     project,
     finishRecords: finishRecordStore.exportSnapshot(),
     materialRecords: materialRecordStore.exportSnapshot(),
@@ -395,7 +405,9 @@ export function applyProjectRecordChanges(project, changes = []) {
   return {
     applied,
     skipped,
-    persisted: true,
+    persisted: saved.persisted,
+    durable: saved.persisted,
+    finishCachePersisted,
     impact: serializeProjectViewImpact(viewImpact)
   };
 }

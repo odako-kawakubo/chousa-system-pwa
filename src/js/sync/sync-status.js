@@ -122,12 +122,22 @@ export function getSyncStatus() {
   const scopedProjectId = effectiveProjectId();
   const manualOffline = scopedProjectId ? isProjectManualOffline(scopedProjectId) : false;
   const unsentProjectId = currentProjectId && currentProjectId === scopedProjectId ? currentProjectId : '';
-  const unsentCount = unsentProjectId ? listUnsent({ projectId: unsentProjectId }).length : 0;
+  let unsentCount = 0;
+  let queueReadError = null;
+  try {
+    if (unsentProjectId) unsentCount = listUnsent({ projectId: unsentProjectId }).length;
+  } catch (error) {
+    unsentCount = null;
+    queueReadError = error;
+  }
   let lamp = 'neutral';
   let text = '未接続';
   let blinking = false;
 
-  if (manualOffline) {
+  if (queueReadError) {
+    lamp = 'error';
+    text = '端末読込エラー';
+  } else if (manualOffline) {
     lamp = 'offline-mode';
     text = 'オフライン';
   } else if (currentProject?.isSample || state.phase === 'local' && !scopedProjectId) {
@@ -164,7 +174,8 @@ export function getSyncStatus() {
     lamp,
     text,
     blinking,
-    unsentCount
+    unsentCount,
+    queueReadError
   };
 }
 
@@ -265,6 +276,7 @@ export function endFirestoreActivity(lastSyncedAt = 0) {
   activityTimer = setTimeout(() => {
     activityTimer = null;
     if (activityDepth === 0 && !isManualOffline()) {
+      if (state.error) return;
       const phase = !isNetworkOnline()
         ? 'idle'
         : (state.serverConnected ? 'ready' : (state.phase === 'reconnecting' ? 'reconnecting' : 'connecting'));

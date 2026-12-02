@@ -86,16 +86,21 @@ async function createNewProject() {
   try {
     if (button) button.disabled = true;
     showNewProjectStatus('案件番号と初期仕上表を準備しています…');
-    captureInitialProjectSession();
+    if (!captureInitialProjectSession().persisted) {
+      throw new Error('現在の案件データを端末へ保存できませんでした。');
+    }
     const snapshot = await createTemporaryProjectSnapshot({ projectName, address });
     const projectId = snapshot?.project?.projectId || '';
     if (!projectId) throw new Error('案件を作成できませんでした。');
-    setOpenProjectId(projectId);
     activateProjectSyncStatus(projectId);
+    await openProjectById(projectId);
+    if (getCurrentProject()?.projectId !== projectId) {
+      throw new Error('案件は作成されましたが、切り替えられませんでした。案件一覧から選択してください。');
+    }
+    setOpenProjectId(projectId);
     closeModal('newProjectModal');
     closeProjectPanel();
     clearNewProjectForm();
-    await openProjectById(projectId);
   } catch (error) {
     activateProjectSyncStatus(getCurrentProject()?.projectId || '');
     showNewProjectStatus(error?.message || '新規案件を作成できませんでした。', 'warn');
@@ -159,8 +164,6 @@ async function switchProject(projectId) {
   const previousProjectId = String(getCurrentProject()?.projectId || '');
   const loadingToken = beginLoading('案件を読み込んでいます…');
   try {
-    captureInitialProjectSession();
-    setOpenProjectId(id);
     // target案件の保存済み手動オフライン設定を、Firestore読込判定より先に有効化する。
     activateProjectSyncStatus(id);
     await openProjectById(id);
@@ -168,6 +171,7 @@ async function switchProject(projectId) {
       activateProjectSyncStatus(previousProjectId);
       return;
     }
+    setOpenProjectId(id);
     closeProjectPanel();
   } finally {
     endLoading(loadingToken);

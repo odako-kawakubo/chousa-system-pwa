@@ -4,13 +4,13 @@
  */
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { createPhotoRecord, PHOTO_TYPES } from '../records/photo-record.js';
-import { saveCapturedPhoto, updateCameraPhotoRecord } from './photo-local-store.js';
+import { saveCapturedPhoto, updateCameraPhotoRecord, saveCameraPhotoRecords } from './photo-local-store.js';
 import { setLocalPhotoPreview, removePhotoPreview } from './photo-preview-manager.js';
 import { openPhotoBoardEditorSequence } from './photo-board-editor.js';
 import { getDeviceCode } from '../device-code.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistPhotoForProject } from '../sync/project-record-persistence.js';
+import { persistPhotoForProject, queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 
 const PHOTO_COMMON_CREATE_EDIT_FIELDS = Object.freeze([
@@ -21,7 +21,7 @@ const PHOTO_COMMON_CREATE_EDIT_FIELDS = Object.freeze([
 
 function photoCreateEditFields(record) {
   return record?.photoType === PHOTO_TYPES.VISUAL
-    ? [...PHOTO_COMMON_CREATE_EDIT_FIELDS, 'areaCode', 'roomPosition', 'partSlot', 'roomNo', 'part']
+    ? [...PHOTO_COMMON_CREATE_EDIT_FIELDS, 'buildingId', 'areaCode', 'roomPosition', 'partSlot', 'roomNo', 'part']
     : [...PHOTO_COMMON_CREATE_EDIT_FIELDS, 'materialId', 'samplingPlace', 'samplingBranch', 'sampleNo', 'part', 'shootingType'];
 }
 
@@ -32,18 +32,44 @@ function photoWithEditedFields(record, fields = null, confirmedAt = Date.now()) 
   });
 }
 
-function persistPhoto(record, reason = 'photo-actions-save') {
-  return persistPhotoForProject(getCurrentProject(), record, reason);
+let lastImportPhotoTimestamp = 0;
+
+/**
+ * 外部取込のphotoIdは従来のI-接頭辞を維持する。
+ * 連続選択でも同一ミリ秒・時計の巻き戻りでIDが重複しないようにする。
+ */
+function nextPhotoId() {
+  lastImportPhotoTimestamp = Math.max(Date.now(), lastImportPhotoTimestamp + 1);
+  return `I-${getDeviceCode()}-${lastImportPhotoTimestamp}`;
 }
 
-function nextPhotoId() {
-  return `I-${getDeviceCode()}-${Date.now()}`;
+/**
+ * ローカル保存確定後のFirestoreメタデータ同期。
+ * 撮影・ファイル取込のどちらも通信を待たず、失敗時は既存の未送信キューに委ねる。
+ */
+function queuePhotoMetadataPersistence(project, record, reason) {
+  void persistPhotoForProject(project, record, reason)
+    .then((result) => {
+      syncDiagnosticLog(result?.ok ? 'PHOTO_FIRESTORE_SAVE_OK' : result?.queued ? 'PHOTO_FIRESTORE_SAVE_QUEUED' : 'PHOTO_FIRESTORE_SAVE_ERROR', {
+        photoId: record.photoId,
+        queued: Boolean(result?.queued),
+        reason: result?.reason || ''
+      });
+    })
+    .catch((error) => {
+      console.warn('Photo Firestore persistence failed after local save:', error);
+      syncDiagnosticLog('PHOTO_FIRESTORE_SAVE_ERROR', {
+        photoId: record.photoId,
+        message: error?.message || String(error)
+      });
+    });
 }
 
 export async function importPickedPhotoFiles(context, fileList) {
   const files = [...(fileList || [])].filter((file) => file instanceof Blob);
   if (!context || !files.length) return [];
 
+  const project = getCurrentProject();
   const storedRecords = [];
   for (const file of files) {
     const photoId = nextPhotoId();
@@ -63,6 +89,7 @@ export async function importPickedPhotoFiles(context, fileList) {
           ...common,
           photoType: PHOTO_TYPES.VISUAL,
           areaCode: context.areaCode,
+          buildingId: context.buildingId,
           roomPosition: context.roomPosition,
           partSlot: Number(context.partSlot || 0),
           roomNo: context.roomNo,
@@ -85,8 +112,8 @@ export async function importPickedPhotoFiles(context, fileList) {
 
     const stored = photoRecordStore.set(record);
     await updateCameraPhotoRecord(stored);
-    await persistPhoto(stored, 'photo-import-save');
     storedRecords.push(stored);
+    queuePhotoMetadataPersistence(project, stored, 'photo-import-save');
   }
 
   return storedRecords;
@@ -97,6 +124,7 @@ export async function registerCapturedPhoto({ record, originalBlob, completedBlo
   renderAfter = true
 } = {}) {
   if (!record?.photoId) throw new Error('photoIdがありません。');
+  const project = getCurrentProject();
 
   // 撮影成立の境界はローカル正本（IndexedDB）への保存完了まで。
   // Firestore / OneDrive の通信状態で次の撮影を止めない。
@@ -118,21 +146,7 @@ export async function registerCapturedPhoto({ record, originalBlob, completedBlo
 
   // Firestoreメタデータ保存は未送信キュー付きの後追い処理。
   // 失敗・遅延してもローカル保存済み写真の撮影完了を巻き戻さない。
-  void persistPhoto(stored, 'photo-camera-save')
-    .then((result) => {
-      syncDiagnosticLog(result?.ok ? 'PHOTO_FIRESTORE_SAVE_OK' : 'PHOTO_FIRESTORE_SAVE_QUEUED', {
-        photoId: stored.photoId,
-        queued: Boolean(result?.queued),
-        reason: result?.reason || ''
-      });
-    })
-    .catch((error) => {
-      console.warn('Photo Firestore persistence failed after local save:', error);
-      syncDiagnosticLog('PHOTO_FIRESTORE_SAVE_ERROR', {
-        photoId: stored.photoId,
-        message: error?.message || String(error)
-      });
-    });
+  queuePhotoMetadataPersistence(project, stored, 'photo-camera-save');
 
   return stored;
 }
@@ -149,17 +163,18 @@ export async function startPhotoEditSequence(photoIds) {
 }
 
 export async function deletePhotos(photoIds) {
+  const project = getCurrentProject();
   const ids = [...(photoIds || [])].filter((photoId) => {
     const record = photoRecordStore.get(photoId);
     return record && !record.deleted;
   });
   if (!ids.length) return [];
 
-  const before = new Map(photoRecordStore.getAll().map((record) => [record.photoId, { ...record }]));
+  const beforeRecords = photoRecordStore.exportSnapshot();
+  const before = new Map(beforeRecords.map((record) => [record.photoId, { ...record }]));
 
   photoRecordStore.batch(() => {
     ids.forEach((photoId) => {
-      removePhotoPreview(photoId);
       photoRecordStore.markDeleted(photoId);
     });
   });
@@ -178,16 +193,37 @@ export async function deletePhotos(photoIds) {
     changed.push(next);
   });
 
-  await Promise.all(changed.map(async (record) => {
-    await updateCameraPhotoRecord(record);
-    await persistPhoto(record, 'photo-delete-save');
-  }));
+  const changedIds = new Set(changed.map((record) => record.photoId));
+  try {
+    await saveCameraPhotoRecords(changed);
+    queueRelatedRecordsForProject(
+      project,
+      changed.map((record) => ({
+        recordType: 'photo',
+        recordId: record.photoId,
+        operation: 'set',
+        record
+      })),
+      'photo-delete-save'
+    );
+  } catch (error) {
+    photoRecordStore.replaceAll(beforeRecords);
+    try {
+      await saveCameraPhotoRecords(beforeRecords.filter((record) => changedIds.has(record.photoId)));
+    } catch (rollbackError) {
+      console.error('写真削除のローカル状態を復元できませんでした。', rollbackError);
+    }
+    throw error;
+  }
 
+  ids.forEach((photoId) => removePhotoPreview(photoId));
   return changed;
 }
 
 export async function setRepresentativePhoto(photoId) {
-  const before = new Map(photoRecordStore.getAll().map((record) => [record.photoId, { ...record }]));
+  const project = getCurrentProject();
+  const beforeRecords = photoRecordStore.exportSnapshot();
+  const before = new Map(beforeRecords.map((record) => [record.photoId, { ...record }]));
   if (!photoRecordStore.setRepresentative(photoId)) return [];
 
   const changed = [];
@@ -201,6 +237,27 @@ export async function setRepresentativePhoto(photoId) {
     changed.push(next);
   });
 
-  await Promise.all(changed.map((record) => persistPhoto(record, 'photo-representative-save')));
+  const changedIds = new Set(changed.map((record) => record.photoId));
+  try {
+    await saveCameraPhotoRecords(changed);
+    queueRelatedRecordsForProject(
+      project,
+      changed.map((record) => ({
+        recordType: 'photo',
+        recordId: record.photoId,
+        operation: 'set',
+        record
+      })),
+      'photo-representative-save'
+    );
+  } catch (error) {
+    photoRecordStore.replaceAll(beforeRecords);
+    try {
+      await saveCameraPhotoRecords(beforeRecords.filter((record) => changedIds.has(record.photoId)));
+    } catch (rollbackError) {
+      console.error('代表写真変更のローカル状態を復元できませんでした。', rollbackError);
+    }
+    throw error;
+  }
   return changed;
 }

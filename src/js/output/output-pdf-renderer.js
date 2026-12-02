@@ -6,6 +6,8 @@
 import { getOutputSettings, normalizeOutputSettings } from './output-settings-store.js';
 import { formatSamplingCode, formatPartDisplay } from './output-format.js';
 import { formatSamplingPlace } from '../finish-table/room-location.js';
+import { groupRoomRowsByBuilding } from './output-building-groups.js';
+import { OUTPUT_TABLE_COLUMNS, tableWidthValues } from './output-table-layout.js';
 
 const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 const FONT_CACHE = 'chousa-pdf-fonts-bizud-v2';
@@ -40,8 +42,6 @@ const MATERIAL_BASE_ROW_H = 6.8;
 const ROOM_BASE_ROW_H = 8;
 const FOOTNOTE_GAP = 3;
 const FOOTNOTE_BOTTOM = 8;
-const MATERIAL_WIDTHS = Object.freeze([6,33,12,42,6,19,19,53]);
-const ROOM_WIDTHS = Object.freeze([10,12,22,12,6,38,35,6,19,30]);
 
 const fontBase64Promises = new Map();
 
@@ -134,6 +134,10 @@ function roomNoTokens(value) {
   return String(value??'').split(/[、，,]+/).map((token)=>token.trim()).filter(Boolean);
 }
 function wrapRoomNoLines(pdf,value,width,size) {
+  // 棟ごとの行区切りは幅による折返しとは別に保持する。
+  if (String(value??'').includes('\n')) {
+    return String(value).split(/\r?\n/).flatMap(line=>wrapRoomNoLines(pdf,line,width,size));
+  }
   const tokens=roomNoTokens(value);
   if(!tokens.length)return [];
   pdf.setFont(activeFontFamily(pdf),'normal');
@@ -249,7 +253,7 @@ function drawListFootnote(pdf,settings,tableEndY) {
 }
 
 function drawMaterialHeader(pdf,x,y,widths,height,settings,locationLabel='部屋No.') {
-  const labels=[['建材','No.'],['建材名'],['部位'],null,['建材','Lv.'],['分析の要否'],['石綿含有','の有無'],['調査備考']];
+  const labels=[['建材','No.'],['建材名称'],['部位'],null,['建材','Lv.'],['分析の要否'],['石綿含有','の有無'],['調査備考']];
   let cx=x;
   widths.forEach((width,index)=>{
     drawRect(pdf,cx,y,width,height,{fill:HEADER_FILL});
@@ -295,7 +299,7 @@ function drawMaterialBodyRow(pdf,row,y,rowH,widths,settings) {
   });
 }
 function renderMaterialPages(pdf,vm,state,settings) {
-  const widths=[...MATERIAL_WIDTHS];
+  const widths=tableWidthValues('materials',settings);
   const rows=vm.materialRows||[];
   const heights=rows.map((row)=>materialRowHeight(pdf,row,widths,settings));
   const headerH=settings.materialHeaderHeight;
@@ -335,10 +339,14 @@ function ensureGroupedCellHeight(pdf,heights,range,value,width,options={}) {
   const current=heights.slice(range.start,range.end).reduce((sum,h)=>sum+h,0);
   if(needed>current)heights[range.end-1]+=needed-current;
 }
+/** 部屋の識別は表示用の部屋No.と独立させる。 */
+function roomGroupKey(row) {
+  return String(row.roomId || `${row.floor}\u0000${row.roomNo}`);
+}
 function calculateRoomHeights(pdf,rows,widths,settings) {
   const heights=rows.map((row)=>roomRowBaseHeight(pdf,row,widths,settings));
   groupRanges(rows,(row)=>String(row.floor??'')).forEach((range)=>ensureGroupedCellHeight(pdf,heights,range,rows[range.start]?.floor,widths[0],{size:settings.roomBodySize,paddingX:.4,paddingY:.9}));
-  groupRanges(rows,(row)=>`${row.floor}\u0000${row.roomNo}`).forEach((range)=>{
+  groupRanges(rows,roomGroupKey).forEach((range)=>{
     const first=rows[range.start]||{};
     ensureGroupedCellHeight(pdf,heights,range,first.roomNo,widths[1],{size:settings.roomBodySize,paddingX:.6,paddingY:.9,roomTokens:true});
     ensureGroupedCellHeight(pdf,heights,range,first.roomName,widths[2],{size:settings.roomBodySize,paddingX:.8,paddingY:.9});
@@ -347,7 +355,7 @@ function calculateRoomHeights(pdf,rows,widths,settings) {
   return heights;
 }
 function paginateRoomGroups(rows,heights,availableHeight) {
-  const groups=groupRanges(rows,(row)=>`${row.floor}\u0000${row.roomNo}`);
+  const groups=groupRanges(rows,roomGroupKey);
   const pages=[];let pageRows=[];let pageHeights=[];let used=0;
   groups.forEach((group)=>{
     const groupRows=rows.slice(group.start,group.end);
@@ -380,7 +388,7 @@ function renderRoomPageBody(pdf,rows,heights,widths,settings) {
     });
     const floorKey=(item)=>String(item.floor??'');
     if(!precedingSame(rows,index,floorKey)){const span=pageSpan(rows,index,floorKey);const h=spanHeight(heights,index,span);drawRect(pdf,xs[0],y,widths[0],h);drawCellText(pdf,row.floor,xs[0],y,widths[0],h,{align:'center',size:settings.roomBodySize,color:BLACK,paddingX:.4});}
-    const roomKey=(item)=>`${item.floor}\u0000${item.roomNo}`;
+    const roomKey=roomGroupKey;
     if(!precedingSame(rows,index,roomKey)){
       const span=pageSpan(rows,index,roomKey);const h=spanHeight(heights,index,span);
       const roomRows=rows.slice(index,index+span);const roomColor=roomRows.some((item)=>(item.positive??isPositive(item.analysisResult)))?RED:BLACK;
@@ -391,16 +399,110 @@ function renderRoomPageBody(pdf,rows,heights,widths,settings) {
   return y;
 }
 function renderRoomPages(pdf,vm,state,settings) {
-  const widths=[...ROOM_WIDTHS];
-  const rows=vm.roomRows||[];
-  const heights=calculateRoomHeights(pdf,rows,widths,settings);
-  const pages=paginateRoomGroups(rows,heights,listTableBottom(pdf,settings)-(LIST_START_Y+settings.roomHeaderHeight));
-  pages.forEach((page)=>{
-    addPage(pdf,state);
-    drawTitle(pdf,titleText('部屋別調査対象建材リスト',settings.roomTitleSuffix),settings);
-    drawRoomHeader(pdf,MARGIN_X,LIST_START_Y,widths,settings.roomHeaderHeight,settings);
-    const endY=renderRoomPageBody(pdf,page.rows,page.heights,widths,settings);
-    drawListFootnote(pdf,settings,endY);
+  const widths=tableWidthValues('rooms',settings);
+  const groups=groupRoomRowsByBuilding(vm.roomRows||[],id=>(vm.roomRows||[]).find(row=>(row.buildingId||'')===id)?.buildingLabel||'');
+  // 棟を跨いで同じPDFページに配置しない。
+  (groups.length ? groups : [{label:'',rows:[]}]).forEach(group=>{
+    const heights=calculateRoomHeights(pdf,group.rows,widths,settings);
+    const pages=paginateRoomGroups(group.rows,heights,listTableBottom(pdf,settings)-(LIST_START_Y+settings.roomHeaderHeight));
+    pages.forEach(page=>{
+      addPage(pdf,state);
+      const title=titleText('部屋別調査対象建材リスト',settings.roomTitleSuffix);
+      drawTitle(pdf,group.label ? `${title}　${group.label}` : title,settings);
+      drawRoomHeader(pdf,MARGIN_X,LIST_START_Y,widths,settings.roomHeaderHeight,settings);
+      const endY=renderRoomPageBody(pdf,page.rows,page.heights,widths,settings);
+      drawListFootnote(pdf,settings,endY);
+    });
+  });
+}
+
+/**
+ * 部位別2形式は同じ列モデルを使い、全階版にだけ「階」列を表示する。
+ * ヘッダー/本文/行高/結合は列キーから解決して重複を作らない。
+ */
+function partColumns(settings,buildingMode){
+  const columns=OUTPUT_TABLE_COLUMNS.parts.filter(([key])=>buildingMode||key!=='floor');
+  const widths=tableWidthValues('parts',settings,{includeFloor:buildingMode});
+  return columns.map(([key,label],i)=>({key,label,width:widths[i]}));
+}
+function drawPartHeader(pdf,columns,settings,locationLabel,tableX){
+  let x=tableX;
+  for(const col of columns){
+    const width=col.width,height=settings.partHeaderHeight;
+    drawRect(pdf,x,LIST_START_Y,width,height,{fill:HEADER_FILL});
+    if(col.key==='location'){
+      const topH=height*.38;
+      pdf.setLineWidth(.2);
+      pdf.line(x,LIST_START_Y+topH,x+width,LIST_START_Y+topH);
+      drawCellText(pdf,'施工範囲',x,LIST_START_Y,width,topH,{align:'center',size:settings.partHeaderSize,style:'bold',paddingX:.2,lineHeight:1});
+      drawCellText(pdf,locationLabel,x,LIST_START_Y+topH,width,height-topH,{align:'center',size:settings.partHeaderSize,style:'bold',paddingX:.2,lineHeight:1});
+    }else{
+      drawCellText(pdf,col.label,x,LIST_START_Y,width,height,{align:'center',size:settings.partHeaderSize,style:'bold',paddingX:.2,lineHeight:1});
+    }
+    x+=width;
+  }
+}
+function partCellValue(row,key){
+  return ({part:row.part,floor:row.floor,no:row.materialNo,name:row.materialName,location:row.location,level:row.level,result:row.analysisResult,note:row.note})[key]??'';
+}
+function partRowHeight(pdf,row,columns,settings){
+  let height=ROOM_BASE_ROW_H;
+  for(const col of columns){
+    if(col.key==='part'||col.key==='floor'||col.key==='result')continue;
+    const value=partCellValue(row,col.key);
+    height=Math.max(height,requiredTextHeight(pdf,value,col.width,{
+      size:settings.partBodySize,paddingX:.8,paddingY:.9,roomTokens:col.key==='location'
+    }));
+  }
+  return height;
+}
+function renderPartPageBody(pdf,rows,heights,columns,settings,buildingMode,tableX){
+  const xs=[tableX];columns.forEach(col=>xs.push(xs[xs.length-1]+col.width));
+  let y=LIST_START_Y+settings.partHeaderHeight;
+  rows.forEach((row,index)=>{
+    const h=heights[index],color=(row.positive??isPositive(row.analysisResult))?RED:BLACK;
+    columns.forEach((col,j)=>{
+      if(col.key==='part'||col.key==='floor')return;
+      const value=partCellValue(row,col.key);
+      drawRect(pdf,xs[j],y,col.width,h);
+      if(col.key==='result')drawSingleLineFit(pdf,value,xs[j],y,col.width,h,{align:'center',size:settings.partBodySize,minSize:5.8,color,paddingX:.5});
+      else drawCellText(pdf,value,xs[j],y,col.width,h,{align:['no','level'].includes(col.key)?'center':'left',size:settings.partBodySize,color,paddingX:.8,roomTokens:col.key==='location'});
+    });
+    const partKey=item=>item.part;
+    if(!precedingSame(rows,index,partKey)){
+      const j=columns.findIndex(col=>col.key==='part'),span=pageSpan(rows,index,partKey),height=spanHeight(heights,index,span);
+      drawRect(pdf,xs[j],y,columns[j].width,height);
+      drawCellText(pdf,row.part,xs[j],y,columns[j].width,height,{align:'center',size:settings.partBodySize,style:'bold',paddingX:.5});
+    }
+    if(buildingMode){
+      const floorKey=item=>item.part+'\\u0000'+item.floor;
+      if(!precedingSame(rows,index,floorKey)){
+        const j=columns.findIndex(col=>col.key==='floor'),span=pageSpan(rows,index,floorKey),height=spanHeight(heights,index,span);
+        drawRect(pdf,xs[j],y,columns[j].width,height);
+        drawCellText(pdf,row.floor,xs[j],y,columns[j].width,height,{align:'center',size:settings.partBodySize,paddingX:.3});
+      }
+    }
+    y+=h;
+  });
+  return y;
+}
+function renderPartPages(pdf,vm,state,settings){
+  const buildingMode=settings.partListMode==='building';
+  const columns=partColumns(settings,buildingMode);
+  const tableWidth=columns.reduce((sum,column)=>sum+column.width,0);
+  const tableX=(PAGE_W-tableWidth)/2;
+  const groups=buildingMode ? vm.partBuildingGroups||[] : vm.partGroups||[];
+  (groups.length?groups:[{buildingId:'',buildingLabel:'',floor:'',rows:[]}]).forEach(group=>{
+    const heights=group.rows.map(row=>partRowHeight(pdf,row,columns,settings));
+    const pages=paginateRows(group.rows,heights,listTableBottom(pdf,settings)-(LIST_START_Y+settings.partHeaderHeight));
+    pages.forEach(page=>{
+      addPage(pdf,state);
+      const label=[group.buildingLabel||((group.buildingId||'A')+'棟'),buildingMode?'':group.floor].filter(Boolean).join(' ');
+      drawTitle(pdf,`部位別調査対象建材リスト　${label}`,settings);
+      drawPartHeader(pdf,columns,settings,vm.materialLocationLabel||'部屋No.',tableX);
+      const endY=renderPartPageBody(pdf,page.rows,page.heights,columns,settings,buildingMode,tableX);
+      drawListFootnote(pdf,settings,endY);
+    });
   });
 }
 
@@ -420,11 +522,11 @@ function addContainedImage(pdf,dataUrl,x,y,width,height) {
 function renderVisualCaption(pdf,item,x,y,width,height,settings) {
   if(settings.visualCaptionLayout==='two-line'){
     const lineH=height/2;
-    drawSingleLineFit(pdf,`建材No. ${item.materialNo}　部位 ${item.part||''}`,x,y,width,lineH,{size:settings.visualCaptionSize,minSize:6.5,style:'bold'});
+    drawSingleLineFit(pdf,`建材No. ${item.materialNo}　${item.buildingLabel ? item.buildingLabel+'　' : ''}部位 ${item.part||''}`,x,y,width,lineH,{size:settings.visualCaptionSize,minSize:6.5,style:'bold'});
     drawSingleLineFit(pdf,`建材名称　${item.name||''}`,x,y+lineH,width,lineH,{size:settings.visualCaptionSize,minSize:6.5,style:'bold'});
     return;
   }
-  const caption=[`建材No.${item.materialNo}`,item.part,item.name].filter((value)=>String(value??'').trim()).join('　');
+  const caption=[`建材No.${item.materialNo}`,item.buildingLabel,item.part,item.name].filter((value)=>String(value??'').trim()).join('　');
   drawSingleLineFit(pdf,caption,x,y,width,height,{size:settings.visualCaptionSize,minSize:6.5,style:'bold'});
 }
 function renderVisualPhotoPages(pdf,vm,photoSources,state,settings) {
@@ -457,6 +559,7 @@ function renderSamplingPages(pdf,vm,photoSources,state,settings) {
       roomName:item.samplingPlaceRoomName,
       fallback:item.samplingPlace
     },{preferRoomName:item.samplingPlaceLabel==='部屋名'});
+    if(item.samplingPlaceBuildingLabel&&place.primary){place.primary=`${item.samplingPlaceBuildingLabel}　${place.primary}`;}
     const placeX=leftX+labelW;const placeY=metaY+2*lineH;
     if(place.primary){
       setFont(pdf,settings.samplingMetaSize,'normal');pdf.text(place.primary,placeX,placeY);
@@ -481,6 +584,7 @@ function renderSamplingPages(pdf,vm,photoSources,state,settings) {
 function renderTarget(pdf,target,vm,photoSources,state,settings) {
   if(target==='materials')renderMaterialPages(pdf,vm,state,settings);
   else if(target==='rooms')renderRoomPages(pdf,vm,state,settings);
+  else if(target==='parts')renderPartPages(pdf,vm,state,settings);
   else if(target==='visual-photos')renderVisualPhotoPages(pdf,vm,photoSources,state,settings);
   else if(target==='sampling-photos')renderSamplingPages(pdf,vm,photoSources,state,settings);
 }

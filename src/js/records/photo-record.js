@@ -54,11 +54,15 @@ export const SHOOTING_TYPE_LABELS = Object.freeze({
  * @property {Record<string, number>} fieldEditedAt 項目ごとの編集確定時刻（競合判定用・内部情報）
  */
 
-/** @typedef {PhotoRecordCommon & {photoType:'visual',areaCode:string,roomPosition:string,partSlot:number,roomNo:string,part:string,materialId:'',samplingPlace:'',samplingBranch:0,sampleNo:'',shootingType:''}} VisualPhotoRecord */
+/** @typedef {PhotoRecordCommon & {photoType:'visual',buildingId:string,areaCode:string,roomPosition:string,partSlot:number,roomNo:string,part:string,materialId:'',samplingPlace:'',samplingBranch:0,sampleNo:'',shootingType:''}} VisualPhotoRecord */
 /** @typedef {PhotoRecordCommon & {photoType:'sampling',areaCode:'',roomPosition:'',partSlot:0,roomNo:'',materialId:string,samplingPlace:string,samplingBranch:number,sampleNo:string,sampleBaseNo:string,part:string,shootingType:'before'|'during'|'after'|'section'}} SamplingPhotoRecord */
 /** @typedef {VisualPhotoRecord|SamplingPhotoRecord} PhotoRecord */
 
 function asText(value) { return String(value ?? '').trim(); }
+function normalizeVisualBuildingId(value) {
+  const building = asText(value).toUpperCase();
+  return building === 'A' ? '' : building;
+}
 function normalizeSamplingBranch(value) {
   const branch = Number(value);
   return Number.isInteger(branch) && branch >= 1 && branch <= 3 ? branch : 0;
@@ -68,14 +72,15 @@ function normalizeVisualPartSlot(value) {
   return Number.isInteger(slot) && slot >= 1 && slot <= 6 ? slot : 0;
 }
 
-export function getVisualPhotoRoomKey({ areaCode, roomPosition } = {}) {
+export function getVisualPhotoRoomKey({ areaCode, roomPosition, buildingId } = {}) {
   const area = asText(areaCode);
   const room = asText(roomPosition);
-  return area && room ? `${area}|${room}` : '';
+  const building = normalizeVisualBuildingId(buildingId);
+  return area && room ? `${building && building !== 'A' ? building + '|' : ''}${area}|${room}` : '';
 }
 
-export function getVisualPhotoTargetKey({ areaCode, roomPosition, partSlot, part } = {}) {
-  const roomKey = getVisualPhotoRoomKey({ areaCode, roomPosition });
+export function getVisualPhotoTargetKey({ areaCode, roomPosition, buildingId, partSlot, part } = {}) {
+  const roomKey = getVisualPhotoRoomKey({ areaCode, roomPosition, buildingId });
   const slot = normalizeVisualPartSlot(partSlot);
   if (!roomKey || !slot) return '';
   if (slot <= 4) return `visual|${roomKey}|${slot}`;
@@ -132,6 +137,7 @@ export function createPhotoRecord(fields) {
     return {
       ...common,
       areaCode: asText(fields.areaCode),
+      buildingId: normalizeVisualBuildingId(fields.buildingId),
       roomPosition: asText(fields.roomPosition),
       partSlot: normalizeVisualPartSlot(fields.partSlot),
       roomNo: asText(fields.roomNo),

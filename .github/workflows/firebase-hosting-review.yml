@@ -1,0 +1,246 @@
+name: Deploy Develop Review
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  statuses: write
+
+concurrency:
+  group: develop-review-deploy
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark review workflow started
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload='{"state":"pending","context":"firebase-review-test","description":"Review tests running"}'
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -d "${payload}"
+
+      - name: Checkout develop
+        uses: actions/checkout@v5
+
+      - name: Use Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            node --check "$file"
+          done < <(find src/js src/config -type f -name '*.js' -print0)
+          node --check src/service-worker.js
+          node --check tests/multi-building-11A.mjs
+          node --check tests/multi-building-11G.mjs
+          node --check tests/multi-building-11G-service.mjs
+          node --check tests/output-11H.mjs
+          node --check tests/output-11I.mjs
+          node --check tests/output-11J.mjs
+          node --check tests/multi-building-11K.mjs
+          node --check tests/output-11L.mjs
+          node --check tests/integration-shared.mjs
+
+      - name: Run multi-building regression group
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/multi-building-11A.mjs
+          node tests/multi-building-11G.mjs
+          node tests/multi-building-11G-service.mjs
+
+      - name: Mark multi-building group passed
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          payload='{"state":"success","context":"firebase-review-multibuilding","description":"Multi-building regressions passed"}'
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+
+      - name: Run output regression group
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/output-11H.mjs
+          node tests/output-11I.mjs
+          node tests/output-11J.mjs
+          node tests/multi-building-11K.mjs
+          node tests/output-11L.mjs
+
+      - name: Mark output group passed
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          payload='{"state":"success","context":"firebase-review-output","description":"Output regressions passed"}'
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+
+      - name: Run shared integration contract
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          node tests/integration-shared.mjs > integration-shared.log 2>&1
+          code=$?
+          cat integration-shared.log
+          if [ "${code}" -ne 0 ]; then
+            line="$(grep -Eo 'integration-shared\.mjs:[0-9]+:[0-9]+' integration-shared.log | tail -n 1 || true)"
+            compare="$(grep -E '^[[:space:]]*[0-9]+ !== [0-9]+' integration-shared.log | tail -n 1 | tr -d ' ' || true)"
+            if [ -n "${line}" ] && [ -n "${compare}" ]; then
+              context="integration-fail-${line}-${compare}"
+            elif [ -n "${line}" ]; then
+              context="integration-fail-${line}"
+            else
+              context="integration-fail-unknown-line"
+            fi
+            payload="$(node -e 'console.log(JSON.stringify({state:"failure",context:process.argv[1],description:"integration-shared failed"}))' "${context}")"
+            curl --fail-with-body --silent --show-error -X POST \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+            exit "${code}"
+          fi
+
+      - name: Mark integration contract passed
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          payload='{"state":"success","context":"firebase-review-integration","description":"Shared integration contract passed"}'
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" -d "${payload}"
+
+      - name: Mark review tests passed
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload='{"state":"success","context":"firebase-review-test","description":"Review regression tests passed"}'
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -d "${payload}"
+
+          payload='{"state":"pending","context":"firebase-review-deploy","description":"Deploying fixed review channel"}'
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -d "${payload}"
+
+  deploy-review:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tested develop commit
+        uses: actions/checkout@v5
+
+      - name: Deploy develop to Firebase Hosting review channel
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT}" ]; then
+            echo "Firebase service account secret is missing"
+            exit 1
+          fi
+          credentials="${RUNNER_TEMP}/firebase-review-service-account.json"
+          trap 'rm -f "${credentials}"' EXIT
+          printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > "${credentials}"
+          chmod 600 "${credentials}"
+          export GOOGLE_APPLICATION_CREDENTIALS="${credentials}"
+
+          deploy_output="$(npx --yes firebase-tools@15.34.0 hosting:channel:deploy review \
+            --project odako-chousa-system-pwa \
+            --expires 30d 2>&1)"
+          printf '%s\n' "${deploy_output}"
+
+          review_url="$(printf '%s\n' "${deploy_output}" | grep -Eo 'https://[^[:space:]]+\.web\.app' | tail -n 1 || true)"
+          if [ -z "${review_url}" ]; then
+            echo "Review URL could not be extracted from Firebase CLI output"
+            exit 1
+          fi
+
+          payload="$(node -e 'console.log(JSON.stringify({
+            state:"success",
+            context:"firebase-review",
+            description:"Fixed Firebase review channel",
+            target_url:process.argv[1]
+          }))' "${review_url}")"
+
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -d "${payload}"
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ODAKO_CHOUSA_SYSTEM_PWA }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  report-failure:
+    if: always() && needs.deploy-review.result != 'success'
+    needs:
+      - test
+      - deploy-review
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark review workflow failed
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.test.result }}" != "success" ]; then
+            context="firebase-review-test"
+            description="Review regression tests failed"
+          else
+            context="firebase-review-deploy"
+            description="Firebase review deploy failed"
+          fi
+          payload="$(node -e 'console.log(JSON.stringify({
+            state:"failure",
+            context:process.argv[1],
+            description:process.argv[2]
+          }))' "${context}" "${description}")"
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+            -d "${payload}"

@@ -5,8 +5,9 @@
 import * as finishRecordStore from '../store/finish-record-store.js';
 import * as materialRecordStore from '../store/material-record-store.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
-import { getCurrentProject, saveProjectSnapshot, setCurrentProject } from './project-store.js';
+import { getCurrentProject, saveProjectSnapshotWithStatus, setCurrentProject } from './project-store.js';
 import { setProject } from '../finish-table/finish-table-state.js';
+import { ensureDeclaredBuildingFinishRecords } from './project-building-service.js';
 import { refreshFinishTableFromStores, resetFinishTableForProject } from '../finish-table/finish-table-controller.js';
 import {
   requestFinishTableExternalRefresh,
@@ -22,16 +23,21 @@ import { refreshSettingsTab } from '../settings/settings-controller.js';
 import * as boardSettingsStore from '../settings/board-settings-store.js';
 import { activateProjectSyncStatus } from '../sync/sync-status.js';
 
-export function saveCurrentProjectSession() {
+export function saveCurrentProjectSessionWithStatus() {
   const project = getCurrentProject();
-  if (!project?.projectId) return null;
-  return saveProjectSnapshot({
+  if (!project?.projectId) return { snapshot: null, persisted: true, skipped: true };
+  return saveProjectSnapshotWithStatus({
     project,
     finishRecords: finishRecordStore.exportSnapshot(),
     materialRecords: materialRecordStore.exportSnapshot(),
     photoRecords: photoRecordStore.exportSnapshot(),
     source: 'current-project-session'
   });
+}
+
+// Keep the existing export contract for backup and diagnostic callers.
+export function saveCurrentProjectSession() {
+  return saveCurrentProjectSessionWithStatus().snapshot;
 }
 
 function refreshDerivedFinishInputIds() {
@@ -108,6 +114,8 @@ export function openProjectSession({ project, finishRecords = [], materialRecord
   resetFinishTableScrollState();
 
   finishRecordStore.replaceAll(finishRecords, { notify: false });
+  // 案件JSON・オフラインSnapshotに棟情報だけある場合も空欄構造を生成する。
+  ensureDeclaredBuildingFinishRecords(project, { notify: false });
   materialRecordStore.replaceAll(materialRecords, { notify: false });
   photoRecordStore.replaceAll(photoRecords, { notify: false });
 
@@ -126,10 +134,14 @@ export function openProjectSession({ project, finishRecords = [], materialRecord
 }
 
 export function closeProjectSession() {
-  saveCurrentProjectSession();
+  if (!saveCurrentProjectSessionWithStatus().persisted) {
+    window.alert('案件データの端末保存に失敗しました。案件を閉じずに保持します。');
+    return false;
+  }
   resetFinishTableExternalRefresh();
   resetFinishTableScrollState();
   resetPhotoUiStateForProject();
   setCurrentProject(null);
   activateProjectSyncStatus('');
+  return true;
 }

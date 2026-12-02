@@ -135,6 +135,7 @@ function saveProjectSnapshotInternal({
     syncMeta: { ...(previous?.syncMeta || {}), ...(syncMeta || {}) }
   });
   const persisted = project.isSample ? true : persistLocalProjects(source);
+  if (!persisted && !previous) projects.delete(project.projectId);
   syncDiagnosticLog('LOCAL_SNAPSHOT_AFTER_SAVE', {
     source,
     projectId: project.projectId,
@@ -167,34 +168,90 @@ export function saveProjectSnapshotWithStatus(options) {
   return saveProjectSnapshotInternal(options);
 }
 
-export function updateProjectFields(projectId, patch = {}) {
+/** Operations requiring a durable snapshot must not continue on storage failure. */
+export function requireProjectSnapshot(options) {
+  const result = saveProjectSnapshotWithStatus(options);
+  if (!result.persisted) {
+    const error = new Error('案件データの端末保存に失敗しました。端末の保存状態を確認してください。');
+    error.name = 'ProjectSnapshotStorageError';
+    throw error;
+  }
+  return result.snapshot;
+}
+
+export function updateProjectFieldsWithStatus(projectId, patch = {}) {
   const id = String(projectId || '');
   const entry = projects.get(id);
-  if (!entry?.project) return null;
+  if (!entry?.project) return { project:null, persisted:false };
 
+  const previousProject = { ...entry.project };
+  const previousCurrent = currentProject?.projectId === id ? { ...currentProject } : null;
   const nextProject = { ...entry.project, ...(patch || {}) };
   entry.project = nextProject;
   projects.set(id, entry);
 
   if (currentProject?.projectId === id) currentProject = { ...nextProject };
-  if (!nextProject.isSample) persistLocalProjects('project-fields-update');
+  const persisted = nextProject.isSample
+    ? true
+    : persistLocalProjects('project-fields-update');
+
+  if (!persisted) {
+    entry.project = previousProject;
+    projects.set(id, entry);
+    if (previousCurrent) currentProject = previousCurrent;
+    syncDiagnosticLog('PROJECT_FIELDS_PERSIST_ROLLBACK', {
+      projectId: id,
+      attemptedKeys: Object.keys(patch || {})
+    });
+  }
+
   notify();
-  return { ...nextProject };
+  return {
+    project: { ...(persisted ? nextProject : previousProject) },
+    persisted
+  };
+}
+
+export function updateProjectFields(projectId, patch = {}) {
+  return updateProjectFieldsWithStatus(projectId, patch).project;
 }
 
 export function getProjectSyncMeta(projectId) {
   return { ...(projects.get(String(projectId || ''))?.syncMeta || {}) };
 }
 
-export function updateProjectSyncMeta(projectId, patch = {}) {
+export function updateProjectSyncMetaWithStatus(projectId, patch = {}) {
   const id = String(projectId || '');
   const entry = projects.get(id);
-  if (!entry) return null;
-  entry.syncMeta = { ...(entry.syncMeta || {}), ...(patch || {}) };
+  if (!entry) return { syncMeta: null, persisted: false };
+
+  const previousSyncMeta = { ...(entry.syncMeta || {}) };
+  const nextSyncMeta = { ...previousSyncMeta, ...(patch || {}) };
+  entry.syncMeta = nextSyncMeta;
   projects.set(id, entry);
-  if (!entry.project?.isSample) persistLocalProjects('sync-meta-update');
+
+  const persisted = entry.project?.isSample
+    ? true
+    : persistLocalProjects('sync-meta-update');
+
+  if (!persisted) {
+    entry.syncMeta = previousSyncMeta;
+    projects.set(id, entry);
+    syncDiagnosticLog('SYNC_META_PERSIST_ROLLBACK', {
+      projectId: id,
+      attemptedKeys: Object.keys(patch || {})
+    });
+  }
+
   notify();
-  return { ...entry.syncMeta };
+  return {
+    syncMeta: { ...(persisted ? nextSyncMeta : previousSyncMeta) },
+    persisted
+  };
+}
+
+export function updateProjectSyncMeta(projectId, patch = {}) {
+  return updateProjectSyncMetaWithStatus(projectId, patch).syncMeta;
 }
 
 export function removeProject(projectId) {

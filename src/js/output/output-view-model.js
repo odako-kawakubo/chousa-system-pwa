@@ -7,12 +7,13 @@ import * as materialRecordStore from '../store/material-record-store.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { partIndexFromPosition } from '../records/finish-record.js';
 import { getCurrentProject } from '../projects/project-store.js';
+import { projectBuildingIds, reportBuildingName } from '../projects/project-buildings.js';
 import { getMaterialDisplayNo, samplePartsToText } from '../records/material-record.js';
 import { SHOOTING_TYPES } from '../records/photo-record.js';
 import { buildMaterialSampleName } from '../materials/material-sample-name.js';
-import { getMaterialUsageRoomLabels, getMaterialSampleLocationDisplay } from '../finish-table/material-usage-derived.js';
+import { getMaterialUsageRoomOptions, getMaterialSampleLocationDisplay } from '../finish-table/material-usage-derived.js';
 import { getMaterialRoomNameMode } from '../materials/material-room-display-state.js';
-import { roomLocationDisplay } from '../finish-table/room-location.js';
+import { roomLocationDisplay, roomLocationKey } from '../finish-table/room-location.js';
 import {
   getVisualOutputPhotoId,
   getSamplingOutputPhotoId,
@@ -20,6 +21,7 @@ import {
   clearInvalidOutputSelections
 } from './output-state.js';
 import { normalizeOutputDigits } from './output-format.js';
+import { groupMaterialUsageLocations, groupPartRowsByFloor, groupPartRowsByBuilding } from './output-building-groups.js';
 
 const AREA_ORDER = Object.freeze({ E:0, B:1, I:2, S:3, R:4 });
 
@@ -27,7 +29,17 @@ function text(value){return String(value??'').trim();}
 function numberText(value){return normalizeOutputDigits(value).trim();}
 function natural(a,b){return String(a??'').localeCompare(String(b??''),'ja',{numeric:true,sensitivity:'base'});}
 function photoSort(a,b){const time=natural(a.capturedAt,b.capturedAt);return time||natural(a.photoId,b.photoId);}
+function multiBuilding(){return projectBuildingIds(getCurrentProject()).length>1;}
+function outputBuildingLabel(id){
+  const project=getCurrentProject();
+  const label=reportBuildingName(project,id);
+  // 既存のA棟単棟帳票は保持する。名称を明示変更した場合のみ単棟でも表示する。
+  const customizedA=String(project?.buildings?.A?.name||'').trim();
+  return multiBuilding() || (customizedA && customizedA!=='A棟') ? label : '';
+}
+function prefixBuilding(label,value){return label && value ? `${label}　${value}` : (value || label);}
 function compareRoomRecord(a,b){
+  const buildingDiff=natural(a.buildingId||'',b.buildingId||'');if(buildingDiff)return buildingDiff;
   const areaDiff=(AREA_ORDER[a.areaCode]??99)-(AREA_ORDER[b.areaCode]??99);if(areaDiff)return areaDiff;
   if(a.areaCode==='B'){const floorDiff=Number(b.floor||0)-Number(a.floor||0);if(floorDiff)return floorDiff;}
   else if(a.areaCode==='I'){const floorDiff=Number(a.floor||0)-Number(b.floor||0);if(floorDiff)return floorDiff;}
@@ -62,15 +74,15 @@ function reportAnalysisFields(record){
 export function buildMaterialListOutput(){
   const preferRoomName=getMaterialRoomNameMode();
   return activeMaterials().map((record)=>{
-    const labels=getMaterialUsageRoomLabels(record.inputId,{preferRoomName});
+    const location=groupMaterialUsageLocations(getMaterialUsageRoomOptions(record.inputId,{preferRoomName}),outputBuildingLabel);
     const reportAnalysis=reportAnalysisFields(record);
     return {
       materialNo:getMaterialDisplayNo(record),
       name:text(record.name),
       part:text(record.part),
       usageLocation:preferRoomName
-        ? text(labels.join('、')||record.usageLocation)
-        : numberText(labels.join('、')||record.usageLocation),
+        ? text(location||record.usageLocation)
+        : numberText(location||record.usageLocation),
       level:numberText(record.level)||'-',
       analysisRequired:reportAnalysis.analysisRequired,
       analysisResult:reportAnalysis.analysisResult,
@@ -89,7 +101,11 @@ export function buildRoomMaterialOutput({includeUnregisteredExcluded=true}={}){
       const partIndex=partIndexFromPosition(record.position);
       const reportAnalysis=material?reportAnalysisFields(material):{ analysisRequired:'目視', analysisResult:'調査対象外', positive:false };
       return {
-        floor:floorLabel(record),roomNo:record.areaCode === 'E' ? roomLocationDisplay(record, { context:'photo' }) : numberText(record.roomNo),roomName:record.areaCode === 'E' ? roomLocationDisplay(record, { preferRoomName:true }) : text(record.roomName),roomNote:text(record.roomNote),
+        buildingId:String(record.buildingId||'')==='A'?'':String(record.buildingId||''),
+        buildingLabel:outputBuildingLabel(record.buildingId),
+        areaCode:record.areaCode, roomId:roomLocationKey(record), floorLabel:floorLabel(record),
+        materialId:material?String(material.materialId):'', partIndex,
+        floor:floorLabel(record),roomNo:record.areaCode === 'E' ? '-' : numberText(record.roomNo),roomName:record.areaCode === 'E' ? roomLocationDisplay(record, { context:'photo' }) : text(record.roomName),roomNote:text(record.roomNote),
         part:partIndex>=5?(text(record.part)||'その他'):text(record.part),
         materialNo:material?getMaterialDisplayNo(material):'',
         materialName:material?text(material.name):text(record.materialName),note:material?text(material.note):'',
@@ -107,14 +123,14 @@ export function buildVisualPhotoOutput(){
     const candidates=[];const seen=new Set();
     usages.forEach((usage)=>{
       const partSlot=partIndexFromPosition(usage.position);
-      photoRecordStore.findVisual({areaCode:usage.areaCode,roomPosition:usage.roomPosition,partSlot,part:usage.part}).slice().sort(photoSort).forEach((photo)=>{
+      photoRecordStore.findVisual({buildingId:usage.buildingId||'',areaCode:usage.areaCode,roomPosition:usage.roomPosition,partSlot,part:usage.part}).slice().sort(photoSort).forEach((photo)=>{
         if(seen.has(photo.photoId))return;seen.add(photo.photoId);
-        candidates.push({photo,photoId:photo.photoId,roomNo:usage.areaCode === 'E' ? roomLocationDisplay(usage, { context:'photo' }) : numberText(usage.roomNo),roomName:text(usage.roomName),part:text(usage.part||photo.part)});
+        candidates.push({photo,photoId:photo.photoId,buildingLabel:outputBuildingLabel(usage.buildingId),roomNo:usage.areaCode === 'E' ? roomLocationDisplay(usage, { context:'photo' }) : numberText(usage.roomNo),roomName:text(usage.roomName),part:text(usage.part||photo.part)});
       });
     });
     const storedId=getVisualOutputPhotoId(material.materialId);
     const selected=candidates.find((candidate)=>candidate.photoId===storedId)||candidates[0]||null;
-    return {materialNo:getMaterialDisplayNo(material),materialId:material.materialId,name:text(material.name),part:text(material.part),photoId:text(selected?.photoId),fileName:text(selected?.photo?.fileName),roomNo:text(selected?.roomNo),candidates};
+    return {materialNo:getMaterialDisplayNo(material),materialId:material.materialId,name:text(material.name),part:text(material.part),photoId:text(selected?.photoId),fileName:text(selected?.photo?.fileName),buildingLabel:text(selected?.buildingLabel),roomNo:text(selected?.roomNo),candidates};
   });
 }
 
@@ -152,7 +168,8 @@ export function buildSamplingPhotoOutput(){
             samplingPlaceLabel:text(place.label),
             samplingPlaceAreaCode:text(place.areaCode),
             samplingPlaceRoomNo:numberText(place.roomNo),
-            samplingPlaceRoomName:text(place.roomName)
+            samplingPlaceRoomName:text(place.roomName),
+            samplingPlaceBuildingLabel:place.key?outputBuildingLabel(place.buildingId):''
           };
         })(),
         capturedDate:formatCapturedDate(firstPhoto),stages
@@ -165,10 +182,14 @@ export function buildSamplingPhotoOutput(){
 export function buildOutputViewModel(options={}){
   const validPhotoIds=new Set(photoRecordStore.getActive().map((photo)=>String(photo.photoId)));
   clearInvalidOutputSelections(validPhotoIds);
+  const roomRows=buildRoomMaterialOutput({includeUnregisteredExcluded:options.includeUnregisteredExcluded!==false});
+  const partFloorGroups=groupPartRowsByFloor(roomRows,outputBuildingLabel,{preferRoomName:getMaterialRoomNameMode()});
   return {
     materialLocationLabel:getMaterialRoomNameMode()?'部屋名':'部屋No.',
     materialRows:buildMaterialListOutput(),
-    roomRows:buildRoomMaterialOutput({includeUnregisteredExcluded:options.includeUnregisteredExcluded!==false}),
+    roomRows,
+    partGroups:partFloorGroups,
+    partBuildingGroups:groupPartRowsByBuilding(partFloorGroups),
     visualPhotoItems:buildVisualPhotoOutput(),
     samplingPhotoPages:buildSamplingPhotoOutput()
   };

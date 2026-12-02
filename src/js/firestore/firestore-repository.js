@@ -37,7 +37,7 @@ import {
   serializeMaterialRecord,
   serializePhotoRecord
 } from './record-serializer.js';
-import { putUnsent, removeUnsent, listUnsent } from '../sync/unsent-queue.js';
+import { putUnsent, acknowledgeUnsentEntries, listUnsent } from '../sync/unsent-queue.js';
 import {
   isManualOffline,
   isNetworkOnline,
@@ -47,6 +47,7 @@ import {
   markError
 } from '../sync/sync-status.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
+import { normalizeProjectBuildings } from '../projects/project-buildings.js';
 import {
   buildChangeLogRetentionState,
   canDeleteChangeLogCursor
@@ -140,6 +141,7 @@ function projectMetadataPayload(project = {}, { initializeChangeLog = false } = 
     surveyDate: String(project.surveyDate || project.boardSettings?.surveyDate || ''),
     surveyor: String(project.surveyor || project.boardSettings?.surveyor || ''),
     boardSettings: normalizeBoardSettings(project.boardSettings || {}, project),
+    ...(project.buildings && typeof project.buildings === 'object' ? { buildings: project.buildings } : {}),
     projectType: String(project.projectType || ''),
     isTemporary: Boolean(project.isTemporary),
     createdAt: String(project.createdAt || ''),
@@ -182,9 +184,11 @@ function appendRecordOperationToBatch(batch, entry) {
     if (!record) throw new Error(`案件情報本体がありません: ${recordId}`);
     batch.set(
       projectDocRef(projectId, environment),
-      projectMetadataPayload(record, {
-        initializeChangeLog: Boolean(entry.meta?.initializeChangeLog)
-      }),
+      entry.meta?.partialProjectMetadata
+        ? { ...record, updatedAt: serverTimestamp() }
+        : projectMetadataPayload(record, {
+          initializeChangeLog: Boolean(entry.meta?.initializeChangeLog)
+        }),
       { merge: true }
     );
     return;
@@ -231,14 +235,50 @@ function appendRecordOperationToBatch(batch, entry) {
 /**
  * 複数Record更新をBULK_SYNC_BATCH_SIZE単位でcommitする。大量同期時にFirestore batch上限へ近づかないよう分割する。
  */
+function relatedOperationId(entry) {
+  return String(entry?.meta?.relatedOperationId || '');
+}
+
+function entriesForPendingRecord(allEntries, pending) {
+  const groupId = relatedOperationId(pending);
+  if (!groupId) return [pending];
+  return allEntries.filter((entry) => relatedOperationId(entry) === groupId);
+}
+
+function selectRetryEntries(allEntries, selectedEntries, size) {
+  if (!selectedEntries.length) return [];
+  const first = selectedEntries[0];
+  const groupId = relatedOperationId(first);
+  if (groupId) {
+    return allEntries.filter((entry) => relatedOperationId(entry) === groupId);
+  }
+
+  const out = [];
+  for (const entry of selectedEntries) {
+    if (out.length >= size) break;
+    if (relatedOperationId(entry)) break;
+    out.push(entry);
+  }
+  return out.length ? out : [first];
+}
+
 async function commitRecordEntries(entries = []) {
   if (!entries.length) return { ok: true, sent: 0, committedEntries: [] };
   const batch = writeBatch(db);
   entries.forEach((entry) => appendRecordOperationToBatch(batch, entry));
   await batch.commit();
-  entries.forEach((entry) => removeUnsent(entry.projectId, entry.recordType, entry.recordId));
+  // A remote commit is already durable; a local acknowledgement error must
+  // not be mistaken for a failed remote write or trigger immediate replay.
+  let queueCleanupError = null;
+  try {
+    acknowledgeUnsentEntries(entries);
+  } catch (error) {
+    queueCleanupError = error;
+    markError(error);
+  }
   return {
     ok: true,
+    queueCleanupError,
     sent: entries.length,
     committedEntries: entries.map((entry) => ({
       projectId: entry.projectId,
@@ -258,7 +298,7 @@ async function commitRecordEntries(entries = []) {
 async function retryPastUnsent(projectId, limitCount = PASSIVE_RETRY_LIMIT) {
   if (!canUseFirestore()) return { ok: false, sent: 0, skipped: true, reason: 'offline' };
 
-  const allEntries = listUnsent({ projectId });
+  const allEntries = listUnsent({ projectId }).filter((entry) => entry.recordType !== 'project');
   if (!allEntries.length) return { ok: true, sent: 0 };
 
   // 自動再送は「数件の一時失敗」だけ。大量未送信は明示のまとめて同期へ任せる。
@@ -302,7 +342,12 @@ async function retryUnsentBatchNow({
 }) {
   const id = String(projectId || '');
   if (!id) return { ok: false, sent: 0, remaining: 0, reason: 'project-missing' };
-  const allBefore = listUnsent({ projectId: id });
+  let allBefore;
+  try { allBefore = listUnsent({ projectId: id }); }
+  catch (error) {
+    markError(error);
+    return { ok: false, sent: 0, completed: false, reason: 'queue-read-failed', error };
+  }
   const include = Array.isArray(recordTypes) && recordTypes.length ? new Set(recordTypes.map(String)) : null;
   const exclude = Array.isArray(excludeRecordTypes) && excludeRecordTypes.length ? new Set(excludeRecordTypes.map(String)) : null;
   const selectEntries = (items) => items.filter((item) =>
@@ -328,11 +373,22 @@ async function retryUnsentBatchNow({
   }
 
   const size = Math.max(1, Math.min(100, Number(batchSize) || BULK_SYNC_BATCH_SIZE));
-  const entries = selectedBefore.slice(0, size);
+  const entries = selectRetryEntries(allBefore, selectedBefore, size);
   beginFirestoreActivity();
   try {
     const result = await commitRecordEntries(entries);
-    const allAfter = listUnsent({ projectId: id });
+    if (result.queueCleanupError) return {
+      ...result, ok: false, completed: false, reason: 'queue-cleanup-failed',
+      remoteCommitted: true, remaining: remainingBefore
+    };
+    let allAfter;
+    try {
+      allAfter = listUnsent({ projectId: id });
+    } catch (error) {
+      markError(error);
+      return { ...result, ok: false, remoteCommitted: true, completed: false,
+        remaining: null, totalRemaining: null, reason: 'queue-read-failed', error };
+    }
     const remaining = selectEntries(allAfter).length;
     syncDiagnosticLog('UNSENT_BULK_BATCH_OK', {
       projectId: id,
@@ -360,7 +416,6 @@ async function retryUnsentBatchNow({
       ok: false,
       sent: 0,
       remaining: remainingBefore,
-      totalRemaining: listUnsent({ projectId: id }).length,
       error,
       reason: 'write-failed'
     };
@@ -442,7 +497,7 @@ function toTimestamp(value) {
 /**
  * 単一Firestore書き込みを実行し、失敗時は未送信キューへ残す。成功時は該当キュー項目を除去し、同期状態を更新する。
  */
-async function writeWithQueue({
+function writeWithQueue({
   projectId,
   environment,
   recordType,
@@ -472,36 +527,59 @@ async function writeWithQueue({
     networkOnline: isNetworkOnline()
   });
 
-  if (isManualOffline()) {
+  try {
     putUnsent(entry);
-    syncDiagnosticLog('WRITE_QUEUED_MANUAL_OFFLINE', { projectId, recordType, recordId, operation, source });
-    return { ok: false, queued: true, operation, offline: true, reason: 'manual-offline' };
+  } catch (error) {
+    markError(error);
+    syncDiagnosticLog('WRITE_QUEUE_ERROR', { projectId, recordType, recordId, operation, source, message: error?.message || String(error) });
+    return Promise.resolve({ ok: false, queued: false, operation, reason: 'queue-save-failed', error });
   }
+  return enqueueRepositoryWrite(() => sendQueuedRecord(entry, source));
+}
 
-  if (!isNetworkOnline()) {
-    putUnsent(entry);
-    syncDiagnosticLog('WRITE_QUEUED_NETWORK_OFFLINE', { projectId, recordType, recordId, operation, source });
-    return { ok: false, queued: true, operation, offline: true, reason: 'network-offline' };
+/** Network phase: use the latest durable entry, not the original request payload. */
+async function sendQueuedRecord(entry, source) {
+  const { projectId, environment, recordType, recordId, operation } = entry;
+  let pending;
+  let allPending;
+  try {
+    allPending = listUnsent({ projectId });
+    pending = allPending.find(item =>
+      item.recordType === recordType && item.recordId === String(recordId)
+      && (item.environment || 'production') === environment);
+  } catch (error) {
+    markError(error);
+    return { ok: false, queued: false, operation, reason: 'queue-read-failed', error };
   }
-
+  if (!pending) return { ok: true, skipped: true, operation, committedEntries: [], reason: 'already-drained' };
+  if (isManualOffline() || !isNetworkOnline()) {
+    return { ok: false, queued: true, operation, offline: true,
+      reason: isManualOffline() ? 'manual-offline' : 'network-offline' };
+  }
   beginFirestoreActivity();
   try {
-    await commitRecordEntries([entry]);
-    syncDiagnosticLog('WRITE_OK', { projectId, recordType, recordId, operation, source });
-
-    const retryResult = recordType === 'project'
-      ? { ok: true, sent: 0, skipped: true, reason: 'project-write-does-not-passive-retry-records' }
-      : await retryPastUnsent(projectId, PASSIVE_RETRY_LIMIT);
+    const sendEntries = entriesForPendingRecord(allPending, pending);
+    const committed = await commitRecordEntries(sendEntries);
+    syncDiagnosticLog('WRITE_OK', {
+      projectId, recordType, recordId, operation, source,
+      relatedCount: sendEntries.length
+    });
+    let retryResult = { ok: true, sent: 0 };
+    if (!committed.queueCleanupError && recordType !== 'project') {
+      try { retryResult = await retryPastUnsent(projectId, PASSIVE_RETRY_LIMIT); }
+      catch (error) { markError(error); retryResult = { ok: false, error }; }
+    }
     return {
-      ok: true,
-      queued: false,
-      operation,
+      ok: true, queued: false, operation,
+      queueCleanupError: committed.queueCleanupError,
+      committedEntries: committed.committedEntries,
       retried: Number(retryResult.sent || 0),
       retriedEntries: retryResult.committedEntries || [],
-      retryError: retryResult.ok === false && !retryResult.skipped ? retryResult.error || null : null
+      retryError: retryResult.queueCleanupError || (retryResult.ok === false && !retryResult.skipped ? retryResult.error || null : null)
     };
   } catch (error) {
-    putUnsent(entry);
+    // The original entry was persisted before sending. Never reinsert an old
+    // payload here: a newer edit may already have replaced it.
     syncDiagnosticLog('WRITE_ERROR', { projectId, recordType, recordId, operation, source, message: error?.message || String(error) });
     markError(error);
     return { ok: false, queued: true, operation, error };
@@ -514,7 +592,7 @@ async function writeWithQueue({
  * finish RecordをFirestoreへ保存する公開API。Record本体とfinish change logを同時に書く。
  */
 export function saveFinishRecord({ projectId, environment = 'production', record, source = 'finish-unspecified' }) {
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'finish',
@@ -522,7 +600,7 @@ export function saveFinishRecord({ projectId, environment = 'production', record
     operation: 'set',
     localRecord: record,
     source
-  }));
+  });
 }
 
 /**
@@ -530,7 +608,7 @@ export function saveFinishRecord({ projectId, environment = 'production', record
  */
 export function deleteFinishRecord({ projectId, environment = 'production', record, source = 'finish-delete-unspecified' }) {
   if (!record?.finishId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'finish',
@@ -538,14 +616,14 @@ export function deleteFinishRecord({ projectId, environment = 'production', reco
     operation: 'delete',
     localRecord: record,
     source
-  }));
+  });
 }
 
 /**
  * material RecordをFirestoreへ保存する公開API。失敗時は未送信キューへ残す。
  */
 export function saveMaterialRecord({ projectId, environment = 'production', record, source = 'material-unspecified' }) {
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'material',
@@ -553,7 +631,7 @@ export function saveMaterialRecord({ projectId, environment = 'production', reco
     operation: 'set',
     localRecord: record,
     source
-  }));
+  });
 }
 
 /**
@@ -562,7 +640,7 @@ export function saveMaterialRecord({ projectId, environment = 'production', reco
  */
 export function deleteMaterialRecord({ projectId, environment = 'production', record, source = 'material-delete-unspecified' }) {
   if (!record?.materialId) return Promise.resolve({ ok: true, skipped: true });
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'material',
@@ -570,14 +648,14 @@ export function deleteMaterialRecord({ projectId, environment = 'production', re
     operation: 'delete',
     localRecord: record,
     source
-  }));
+  });
 }
 
 /**
  * photo RecordをFirestoreへ保存する公開API。写真binaryではなくRecordメタデータを扱う。
  */
 export function savePhotoRecord({ projectId, environment = 'production', record, source = 'photo-unspecified' }) {
-  return enqueueRepositoryWrite(() => writeWithQueue({
+  return writeWithQueue({
     projectId,
     environment,
     recordType: 'photo',
@@ -585,7 +663,7 @@ export function savePhotoRecord({ projectId, environment = 'production', record,
     operation: 'set',
     localRecord: record,
     source
-  }));
+  });
 }
 
 function normalizeBoardSettings(board = {}, project = {}) {
@@ -612,6 +690,7 @@ function normalizeProjectMetadataData(data = {}, projectId = '', environment = '
     surveyDate: String(data.surveyDate || boardSettings?.surveyDate || ''),
     surveyor: String(data.surveyor || boardSettings?.surveyor || ''),
     boardSettings,
+    buildings: normalizeProjectBuildings(data.buildings),
     projectType: String(data.projectType || ''),
     isTemporary: Boolean(data.isTemporary),
     isSample: false,
@@ -623,7 +702,7 @@ function normalizeProjectMetadataData(data = {}, projectId = '', environment = '
 /**
  * 案件メタデータをFirestore案件Documentへ保存する。3Record Storeとは別の案件情報用。
  */
-export async function saveProjectMetadata(project, { initializeChangeLog = false } = {}) {
+export async function saveProjectMetadata(project, { initializeChangeLog = false, patch = null } = {}) {
   syncDiagnosticLog('PROJECT_METADATA_WRITE_REQUEST', { projectId: project?.projectId || '', initializeChangeLog });
   if (!project?.projectId || project.isSample) return { ok: true, skipped: true };
   const environment = project.environment === 'test' ? 'test' : 'production';
@@ -633,9 +712,9 @@ export async function saveProjectMetadata(project, { initializeChangeLog = false
     recordType: 'project',
     recordId: project.projectId,
     operation: 'set',
-    localRecord: project,
+    localRecord: patch && typeof patch === 'object' ? patch : project,
     source: initializeChangeLog ? 'project-create' : 'project-metadata',
-    meta: { initializeChangeLog: Boolean(initializeChangeLog) }
+    meta: { initializeChangeLog: Boolean(initializeChangeLog), partialProjectMetadata: Boolean(patch && typeof patch === 'object') }
   });
   syncDiagnosticLog(
     result?.ok ? 'PROJECT_METADATA_WRITE_OK' : 'PROJECT_METADATA_WRITE_QUEUED',

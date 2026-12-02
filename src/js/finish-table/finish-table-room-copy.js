@@ -4,8 +4,11 @@
 import { partIndexFromPosition, createFinishRecord } from '../records/finish-record.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistFinishStructureChange } from './finish-table-persistence.js';
+import { finishStructureEntries } from './finish-table-persistence.js';
 import { refreshMaterialUsageDerivedFields } from './material-usage-derived.js';
+import * as materialRecordStore from '../store/material-record-store.js';
+import { getCurrentProject } from '../projects/project-store.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { defaultPartName } from './finish-table-structure-actions.js';
 import {
   findRepresentativeByRoomKey,
@@ -13,6 +16,37 @@ import {
 } from './finish-table-room-actions.js';
 
 function nowIso() { return new Date().toISOString(); }
+
+function changedMaterialEntries(beforeRecords = []) {
+  const before = new Map(beforeRecords.map((record) => [String(record.materialId || ''), record]));
+  return materialRecordStore.exportSnapshot()
+    .filter((record) => {
+      const previous = before.get(String(record.materialId || ''));
+      return !previous || JSON.stringify(previous) !== JSON.stringify(record);
+    })
+    .map((record) => ({
+      recordType: 'material',
+      recordId: record.materialId,
+      operation: 'set',
+      record
+    }));
+}
+
+function commitRoomCopyRelatedChanges(beforeFinish, beforeMaterial, source) {
+  const project = getCurrentProject();
+  const afterFinish = finishRecordStore.exportSnapshot();
+  const entries = [
+    ...finishStructureEntries(project, beforeFinish, afterFinish),
+    ...changedMaterialEntries(beforeMaterial)
+  ];
+  try {
+    queueRelatedRecordsForProject(project, entries, source);
+  } catch (error) {
+    finishRecordStore.replaceAll(beforeFinish);
+    materialRecordStore.replaceAll(beforeMaterial);
+    throw error;
+  }
+}
 
 export function snapshotRoomRecords(roomKey) {
   return getRoomRecords(roomKey).map((record) => ({ ...record }));
@@ -57,7 +91,8 @@ export function describeRoomCopyClick(roomCopyState, roomKey) {
 }
 
 export function executeRoomCopy(sourceRoomKey, targetRoomKey) {
-  const before = finishRecordStore.getAll();
+  const before = finishRecordStore.exportSnapshot();
+  const beforeMaterial = materialRecordStore.exportSnapshot();
   const sourceRecords = getRoomRecords(sourceRoomKey);
   const targetRecords = getRoomRecords(targetRoomKey);
   const target = targetRecords[0];
@@ -98,6 +133,7 @@ export function executeRoomCopy(sourceRoomKey, targetRoomKey) {
       }
 
       finishRecordStore.set(createFinishRecord({
+        buildingId: target.buildingId || '',
         areaCode: target.areaCode,
         roomPosition: target.roomPosition,
         floor: target.floor,
@@ -114,20 +150,21 @@ export function executeRoomCopy(sourceRoomKey, targetRoomKey) {
     });
   });
 
-  persistFinishStructureChange(before, finishRecordStore.getAll());
-  refreshMaterialUsageDerivedFields('room-copy');
+  refreshMaterialUsageDerivedFields('room-copy', { persist: false });
+  commitRoomCopyRelatedChanges(before, beforeMaterial, 'room-copy');
 }
 
 export function restoreRoomCopy(roomKey, backupRecords) {
   if (!backupRecords?.length) return;
 
-  const before = finishRecordStore.getAll();
+  const before = finishRecordStore.exportSnapshot();
+  const beforeMaterial = materialRecordStore.exportSnapshot();
   const current = getRoomRecords(roomKey);
   finishRecordStore.batch(() => {
     current.forEach((record) => finishRecordStore.remove(record.finishId));
     backupRecords.forEach((record) => finishRecordStore.set({ ...record }));
   });
 
-  persistFinishStructureChange(before, finishRecordStore.getAll());
-  refreshMaterialUsageDerivedFields('room-copy-restore');
+  refreshMaterialUsageDerivedFields('room-copy-restore', { persist: false });
+  commitRoomCopyRelatedChanges(before, beforeMaterial, 'room-copy-restore');
 }
