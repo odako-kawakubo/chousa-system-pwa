@@ -217,7 +217,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(api.getProject('Q'),null);
   assert.equal(raw,disk);
   assert.equal(api.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M'}]}).persisted,false);
-  assert.equal(api.getProject('P').materialRecords.length,1);
+  assert.equal(api.getProject('P').materialRecords.length,0);
   assert.equal(raw,disk);
   fail=false;
   assert.equal(api.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M'}]}).persisted,true);
