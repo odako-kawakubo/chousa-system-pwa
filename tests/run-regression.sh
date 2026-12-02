@@ -92,3 +92,17 @@ node tests/output-11L.mjs
 # Verify shared integration contract
 printf '%s\n' "Verify shared integration contract"
 node tests/integration-shared.mjs
+
+# Historical multi-building behavior regressions still present on develop
+node --check tests/sample-11C.mjs
+node tests/sample-11C.mjs
+node --check tests/multi-building-11D.mjs
+node tests/multi-building-11D.mjs
+node --check tests/multi-building-11E.mjs
+node tests/multi-building-11E.mjs
+node --check tests/multi-building-11F-photo.mjs
+node tests/multi-building-11F-photo.mjs
+
+# Preserve existing production regression coverage
+bash -n tests/run-legacy-regression.sh
+bash tests/run-legacy-regression.sh

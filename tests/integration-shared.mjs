@@ -6,6 +6,8 @@ const modalSource=read('../src/js/ui/modal.js');
 const rootSource=read('../src/js/onedrive/onedrive-root.js');
 const configSource=read('../src/config/microsoft-config.js');
 const mainWorkflow=read('../.github/workflows/firebase-hosting-deploy.yml');
+const legacyChecks=read('./run-legacy-regression.sh');
+const sharedRunner=read('./run-regression.sh');
 const appConfig=read('../src/config/app-config.js');
 const version=JSON.parse(read('../src/version.json'));
 const worker=read('../src/service-worker.js');
@@ -62,14 +64,18 @@ assert.equal(root.getCachedSurveyRoot(),null);
 assert.ok(!/resolveSharedUrl|searchDriveFolders/.test(rootSource));
 
 assert.ok(mainWorkflow.includes("branches:\n      - main"));
-assert.ok(mainWorkflow.includes("surveyRootDriveId"));
-assert.ok(mainWorkflow.includes("surveyRootItemId"));
-assert.ok(mainWorkflow.includes("getDriveItem(candidate)"));
-assert.ok(mainWorkflow.includes("listDriveChildren(verified)"));
+assert.ok(mainWorkflow.includes("run: bash tests/run-regression.sh"));
+assert.ok(sharedRunner.includes("bash tests/run-legacy-regression.sh"));
+assert.ok(legacyChecks.includes("surveyRootDriveId"));
+assert.ok(legacyChecks.includes("surveyRootItemId"));
+assert.ok(legacyChecks.includes("getDriveItem(candidate)"));
+assert.ok(legacyChecks.includes("listDriveChildren(verified)"));
 assert.ok(mainWorkflow.includes("deploy --only hosting --project odako-chousa-system-pwa"));
-assert.match(version.version,/^0(?:\.\d+){2,4}[A-Z]?$/);
-assert.ok(appConfig.includes("version: '" + version.version + "'"));
-assert.ok(worker.includes('chousa-app-v' + version.version));
+const configuredApp=new Function(appConfig.replace(/^export /gm,'')+';return appConfig;')();
+assert.match(version.version,/^\d+\.\d+\.\d+(?:\.\d+)?$/);
+assert.equal(configuredApp.version,version.version);
+assert.equal(configuredApp.revision,version.revision);
+assert.ok(worker.includes("const APP_CACHE = 'chousa-app-v" + version.version + "'"));
 console.log('Shared integration: modal, OneDrive root and version consistency PASS');
 
 // Actual queue module regression tests, with injected storage failures.

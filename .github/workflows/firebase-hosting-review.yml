@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  statuses: write
 
 concurrency:
   group: review-channel-fixed
@@ -46,6 +45,9 @@ jobs:
         run: bash tests/run-regression.sh
 
   deploy-review:
+    permissions:
+      contents: read
+      statuses: write
     needs: test
     if: github.ref == 'refs/heads/review/current'
     runs-on: ubuntu-latest
