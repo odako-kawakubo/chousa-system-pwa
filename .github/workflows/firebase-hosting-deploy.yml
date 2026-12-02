@@ -768,7 +768,7 @@ jobs:
           grep -q "status: 'deleted'" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone status missing"; exit 1; }
           grep -q "operation: 'set'" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone set operation missing"; exit 1; }
           grep -q "touchFieldEditedAt(previous.fieldEditedAt, 'status')" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone edit metadata missing"; exit 1; }
-          grep -q "return persistFinishForProject" src/js/finish-table/finish-table-persistence.js || { echo "M-02 sparse finish persistence is not awaitable"; exit 1; }
+          grep -q "persistFinishForProject(project, record, 'finish-sparse-cell')" src/js/finish-table/finish-table-persistence.js || { echo "M-02 sparse finish persistence is not awaitable"; exit 1; }
           grep -q "finish-table-history-persistence.js" src/service-worker.js || { echo "M-02 history persistence module missing from app shell"; exit 1; }
 
           # M-01 仕上表の削除漏れ防止
