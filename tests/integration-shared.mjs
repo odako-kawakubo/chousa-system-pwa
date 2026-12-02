@@ -793,3 +793,114 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(block.includes('partialProjectMetadata: true'));
   console.log('Project metadata recovery guards full-write conflicts PASS');
 }
+
+
+// Q-07: one durable replacement, no destructive gap, and recovery after Snapshot failure.
+{
+  const source=read('../src/js/sync/unsent-queue.js');
+  let raw=null, writes=0, fail=false;
+  const storage={
+    getItem:()=>raw,
+    setItem:(_key,value)=>{ if(fail) throw Error('quota'); raw=value; writes++; }
+  };
+  const q=new Function('localStorage',source.replace(/^export /gm,'')+
+    ';return {putUnsent,listUnsent,replaceUnsentForProject};')(storage);
+  const entry=(projectId,recordId,n)=>({
+    projectId,environment:'production',recordType:'material',recordId,
+    record:{materialId:recordId,sampleCount:n},meta:{relatedOperationId:'original'}
+  });
+  q.putUnsent(entry('P','old',1));
+  q.putUnsent(entry('OTHER','other',3));
+  const before=raw, count=writes;
+  fail=true;
+  assert.throws(()=>q.replaceUnsentForProject('P',[entry('P','new',2)]),{name:'UnsentStorageError'});
+  assert.equal(raw,before);
+  assert.equal(q.listUnsent({projectId:'P'})[0].recordId,'old');
+  fail=false;
+  assert.equal(q.replaceUnsentForProject('P',[entry('P','new',2)]).length,1);
+  assert.equal(writes,count+1);
+  assert.equal(q.listUnsent({projectId:'P'})[0].recordId,'new');
+  assert.equal(q.listUnsent({projectId:'OTHER'})[0].recordId,'other');
+  assert.throws(()=>q.replaceUnsentForProject('P',[entry('OTHER','wrong',1)]));
+  assert.equal(q.listUnsent({projectId:'P'})[0].recordId,'new');
+
+  const transferSource=read('../src/js/projects/project-transfer.js');
+  const start=transferSource.indexOf('async function importProjectFile(file)');
+  const end=transferSource.indexOf('\nfunction updateButtons()',start);
+  assert.ok(start>0 && end>start);
+  const messages=[], imported=[];
+  let failSnapshot=false, active={projectId:'P',environment:'production'};
+  const transfer=new Function('transferAvailable','validatePayload','getProject',
+    'normalizeImportedPending','listUnsent','saveCurrentProjectSessionWithStatus',
+    'applyPendingToRecords','requireProjectSnapshot','replaceUnsentForProject',
+    'openProjectSession','showStatus','window',
+    transferSource.slice(start,end)+';return importProjectFile;')(
+      ()=>true,p=>p,()=>({project:active}),
+      (_id,items)=>items.map(item=>({...item,projectId:'P',environment:'production'})),
+      q.listUnsent,()=>({persisted:true}),
+      (records,pending,type)=>{
+        const map=new Map(records.map(r=>[r.materialId || r.finishId || r.photoId,r]));
+        for(const item of pending.filter(p=>p.recordType===type)){
+          if(item.operation==='delete')map.delete(item.recordId);
+          else map.set(item.recordId,item.record);
+        }
+        return [...map.values()];
+      },
+      options=>{if(failSnapshot)throw Error('snapshot failed');return options;},
+      q.replaceUnsentForProject,
+      x=>imported.push(x),x=>messages.push(x),
+      {confirm:()=>true}
+    );
+  const payload={
+    project:{projectId:'P',environment:'production'},
+    finishRecords:[],materialRecords:[{materialId:'remote',sampleCount:1}],
+    photoRecords:[],syncBaseline:{},
+    pendingWrites:[entry('P','remote',4)]
+  };
+  failSnapshot=true;
+  await transfer({text:async()=>JSON.stringify(payload)});
+  assert.equal(imported.length,0);
+  assert.equal(q.listUnsent({projectId:'P'})[0].recordId,'new');
+  assert.equal(q.listUnsent({projectId:'OTHER'}).length,1);
+  failSnapshot=false;
+  await transfer({text:async()=>JSON.stringify(payload)});
+  assert.equal(imported.length,1);
+  assert.deepEqual(imported[0].materialRecords.map(x=>x.materialId).sort(),['new','remote']);
+  assert.equal(q.listUnsent({projectId:'P'}).length,2);
+  console.log('Q-07 import queue atomic replace, rollback, local priority and project isolation PASS');
+}
+
+// Q-21: local Snapshot must be durable before successful remote commit acknowledgement.
+{
+  const source=read('../src/js/firestore/firestore-repository.js');
+  const start=source.indexOf('async function commitRecordEntries(entries = [])');
+  const end=source.indexOf('\n/**',start);
+  assert.ok(start>=0 && end>start);
+  let remoteCommits=0, acknowledgements=0, safe=false;
+  const errors=[];
+  const commit=new Function('writeBatch','db','appendRecordOperationToBatch',
+    'acknowledgeUnsentEntries','markError','committedEntriesDurabilityGuard',
+    source.slice(start,end)+';return commitRecordEntries;')(
+      ()=>({commit:async()=>{remoteCommits++;}}),{},()=>{},
+      ()=>{assert.equal(safe,true);acknowledgements++;},e=>errors.push(e),
+      async()=>{if(!safe)throw Error('snapshot failed');}
+    );
+  const entries=[{projectId:'P',environment:'production',recordType:'material',recordId:'M',
+    operation:'set',record:{materialId:'M',sampleCount:2},meta:{}}];
+  let res=await commit(entries);
+  assert.equal(remoteCommits,1);
+  assert.equal(acknowledgements,0);
+  assert.ok(res.queueCleanupError);
+  safe=true;
+  res=await commit(entries);
+  assert.equal(acknowledgements,1);
+  assert.equal(res.queueCleanupError,null);
+
+  const applySource=read('../src/js/projects/project-record-apply.js');
+  assert.ok(applySource.includes("source: 'listener-confirm-unchanged'"));
+  assert.ok(applySource.includes('durable: saved.persisted'));
+  const persistSource=read('../src/js/sync/project-record-persistence.js');
+  assert.ok(persistSource.includes('setCommittedEntriesDurabilityGuard(persistQueuedSnapshotBeforeAck)'));
+  assert.ok(persistSource.includes('restoreLocalProjectSnapshotWithUnsent(original)'));
+  console.log('Q-21 pre-ack Snapshot failure retains queue and unchanged listener durability PASS');
+}

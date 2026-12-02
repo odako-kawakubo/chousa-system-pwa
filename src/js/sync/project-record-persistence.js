@@ -27,7 +27,8 @@ import {
   subscribeFinishChangeLog,
   deleteTestProjectCompletely,
   retryUnsentBatch,
-  BULK_SYNC_BATCH_SIZE
+  BULK_SYNC_BATCH_SIZE,
+  setCommittedEntriesDurabilityGuard
 } from '../firestore/firestore-repository.js';
 import { createMaterialRecord, colorForInputId } from '../records/material-record.js';
 import { createFinishRecord } from '../records/finish-record.js';
@@ -35,7 +36,7 @@ import { createPhotoRecord } from '../records/photo-record.js';
 import { listUnsent, putUnsent, putUnsentBatch, replaceUnsentIfMatching, getUnsentQueueRevision } from './unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-field-merge.js';
 import { restoreFinishRecordsFromSparse, sparseFinishRecordsFromFull } from './finish-sparse-structure.js';
-import { getProject } from '../projects/project-store.js';
+import { getProject, saveProjectSnapshotWithStatus } from '../projects/project-store.js';
 import { canUseFirestoreForProject, isProjectManualOffline } from './sync-status.js';
 
 let writeChain = Promise.resolve();
@@ -742,6 +743,34 @@ export function restoreLocalProjectSnapshotWithUnsent(target) {
     photoRecords
   };
 }
+
+/**
+ * Ensure the complete, newest queued state has a durable offline Snapshot.
+ * Firestore acknowledgement must never erase the last recovery copy first.
+ */
+function persistQueuedSnapshotBeforeAck(entries = []) {
+  const projectIds = new Set(entries.map((item) => String(item.projectId || '')));
+  for (const projectId of projectIds) {
+    const original = getProject(projectId);
+    if (!original?.project?.projectId) {
+      throw new Error('送信済みデータの端末案件が見つかりません。');
+    }
+    const environment = original.project.environment === 'test' ? 'test' : 'production';
+    if (listUnsent({ projectId }).some((item) => (item.environment || 'production') !== environment)) {
+      throw new Error('端末案件と未送信データの環境区分が一致しません。');
+    }
+    const restored = restoreLocalProjectSnapshotWithUnsent(original);
+    const saved = saveProjectSnapshotWithStatus({
+      ...restored,
+      source: 'pre-unsent-ack'
+    });
+    if (!saved.persisted) {
+      throw new Error('同期済みデータを端末へ保存できませんでした。未送信データを保持します。');
+    }
+  }
+}
+
+setCommittedEntriesDurabilityGuard(persistQueuedSnapshotBeforeAck);
 
 /** Firestore Timestamp / Date / ISO文字列を比較用ミリ秒へ揃える。 */
 export function firestoreTimeToMillis(value) {

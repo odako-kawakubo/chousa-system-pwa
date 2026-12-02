@@ -135,7 +135,10 @@ function saveProjectSnapshotInternal({
     syncMeta: { ...(previous?.syncMeta || {}), ...(syncMeta || {}) }
   });
   const persisted = project.isSample ? true : persistLocalProjects(source);
-  if (!persisted && !previous) projects.delete(project.projectId);
+  if (!persisted) {
+    if (previous) projects.set(project.projectId, previous);
+    else projects.delete(project.projectId);
+  }
   syncDiagnosticLog('LOCAL_SNAPSHOT_AFTER_SAVE', {
     source,
     projectId: project.projectId,

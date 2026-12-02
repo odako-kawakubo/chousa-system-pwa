@@ -389,7 +389,21 @@ export function applyProjectRecordChanges(project, changes = []) {
   });
 
   if (!changed) {
-    return { applied, skipped, persisted: false, durable: true, finishCachePersisted };
+    // The Store can already have the same value as the server while the
+    // persisted Snapshot is older. Save before allowing the cursor to advance.
+    const saved = saveProjectSnapshotWithStatus({
+      project,
+      finishRecords: finishRecordStore.exportSnapshot(),
+      materialRecords: materialRecordStore.exportSnapshot(),
+      photoRecords: photoRecordStore.exportSnapshot(),
+      source: 'listener-confirm-unchanged'
+    });
+    return {
+      applied, skipped,
+      persisted: saved.persisted,
+      durable: saved.persisted,
+      finishCachePersisted
+    };
   }
 
   const saved = saveProjectSnapshotWithStatus({

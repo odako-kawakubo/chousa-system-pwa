@@ -118,6 +118,29 @@ export function putUnsent(entry) {
   return putUnsentBatch([entry])[0];
 }
 
+/**
+ * Replace one project's pending writes with one durable localStorage operation.
+ * No entries for this project are removed unless the complete replacement succeeds.
+ */
+export function replaceUnsentForProject(projectId, entries = []) {
+  const id = String(projectId || '');
+  if (!id) throw new Error('案件IDがありません。');
+  const map = loadMap();
+  for (const [key, item] of map) {
+    if (item.projectId === id) map.delete(key);
+  }
+  const keys = [];
+  for (const entry of entries) {
+    if (entry?.projectId && String(entry.projectId) !== id) {
+      throw new Error('未送信データの案件IDが一致しません。');
+    }
+    keys.push(stageUnsent(map, { ...entry, projectId: id }).key);
+  }
+  persist(map);
+  queueRevision += 1;
+  return keys.map((key) => map.get(key));
+}
+
 /** Compare the actual queued payload, including its environment. */
 function matches(current, expected) {
   return Boolean(current && expected

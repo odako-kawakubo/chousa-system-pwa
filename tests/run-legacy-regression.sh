@@ -337,7 +337,7 @@ grep -q "excludeRecordTypes: \['project'\]" src/js/sync/project-record-persisten
 grep -q "PROJECT_METADATA_MISSING_RECREATED" src/js/projects/project-controller.js || { echo "v0.1.9.30 offline project migration missing"; exit 1; }
 grep -q "TEMP_PROJECT_NO_REASSIGNED" src/js/projects/project-controller.js || { echo "temporary project number collision recovery missing"; exit 1; }
 grep -q "new Set(\['project', 'finish', 'material', 'photo'\])" src/js/projects/project-transfer.js || { echo "project pending write missing from offline JSON transfer"; exit 1; }
-grep -q "meta: item.meta || {}" src/js/projects/project-transfer.js || { echo "project queue metadata missing from offline JSON import"; exit 1; }
+grep -q "replaceUnsentForProject(projectId, \[...incomingPending, ...localPending\])" src/js/projects/project-transfer.js || { echo "project queue metadata and local entries must be preserved in offline JSON import"; exit 1; }
 )
 
 # M-08 server-clock change log retention checks

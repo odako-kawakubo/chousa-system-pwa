@@ -69,6 +69,14 @@ export const BULK_SYNC_BATCH_SIZE = 50;
 
 let repositoryWriteChain = Promise.resolve();
 
+let committedEntriesDurabilityGuard = null;
+
+/** The sync adapter installs the existing Snapshot restoration/persistence path. */
+export function setCommittedEntriesDurabilityGuard(guard) {
+  if (typeof guard !== 'function') throw new TypeError('端末保存の確認処理が必要です。');
+  committedEntriesDurabilityGuard = guard;
+}
+
 /**
  * Firestoreへの書き込みを直列化する。複数画面から同時に保存要求が来ても、前の書き込み完了後に次を実行して順序逆転を防ぐ。
  */
@@ -271,6 +279,12 @@ async function commitRecordEntries(entries = []) {
   // not be mistaken for a failed remote write or trigger immediate replay.
   let queueCleanupError = null;
   try {
+    // The durable local Snapshot must include the queued state before we delete
+    // the only remaining offline recovery copy.
+    if (!committedEntriesDurabilityGuard) {
+      throw new Error('送信済みデータの端末保存処理が準備されていません。');
+    }
+    await committedEntriesDurabilityGuard(entries);
     acknowledgeUnsentEntries(entries);
   } catch (error) {
     queueCleanupError = error;
@@ -570,7 +584,11 @@ async function sendQueuedRecord(entry, source) {
       catch (error) { markError(error); retryResult = { ok: false, error }; }
     }
     return {
-      ok: true, queued: false, operation,
+      ok: !committed.queueCleanupError,
+      queued: Boolean(committed.queueCleanupError),
+      remoteCommitted: true,
+      operation,
+      ...(committed.queueCleanupError ? { reason: 'local-confirmation-failed' } : {}),
       queueCleanupError: committed.queueCleanupError,
       committedEntries: committed.committedEntries,
       retried: Number(retryResult.sent || 0),

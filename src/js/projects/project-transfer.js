@@ -21,9 +21,8 @@ import {
   saveCurrentProjectSessionWithStatus
 } from './project-session.js';
 import {
-  clearUnsentForProject,
   listUnsent,
-  putUnsent
+  replaceUnsentForProject
 } from '../sync/unsent-queue.js';
 import { canUseFirestore } from '../sync/sync-status.js';
 
@@ -203,6 +202,12 @@ async function importProjectFile(file) {
     const existing = getProject(projectId);
     const localPending = normalizeImportedPending(projectId, listUnsent({ projectId }));
     const incomingPending = normalizeImportedPending(projectId, payload.pendingWrites || []);
+    const environment = payload.project.environment === 'test' ? 'test' : 'production';
+    const localEnvironment = existing?.project?.environment === 'test' ? 'test' : 'production';
+    if ((existing && localEnvironment !== environment)
+      || [...localPending, ...incomingPending].some((item) => item.environment !== environment)) {
+      throw new Error('案件と未送信データの環境区分が一致しません。');
+    }
 
     if (existing && !window.confirm('同じ案件が端末内にあります。受信した案件データを反映しますか？\nこの端末の未送信変更は優先して保持します。')) {
       showStatus('案件ファイルの読込をキャンセルしました。');
@@ -214,42 +219,52 @@ async function importProjectFile(file) {
     }
 
     // 同一案件にこの端末の未送信変更がある場合は、受信Snapshotの上に戻して消失を防ぐ。
-    const finishRecords = applyPendingToRecords(payload.finishRecords, localPending, 'finish');
-    const materialRecords = applyPendingToRecords(payload.materialRecords, localPending, 'material');
-    const photoRecords = applyPendingToRecords(payload.photoRecords, localPending, 'photo');
+    const finishRecords = applyPendingToRecords(
+      applyPendingToRecords(payload.finishRecords, incomingPending, 'finish'),
+      localPending, 'finish'
+    );
+    const materialRecords = applyPendingToRecords(
+      applyPendingToRecords(payload.materialRecords, incomingPending, 'material'),
+      localPending, 'material'
+    );
+    const photoRecords = applyPendingToRecords(
+      applyPendingToRecords(payload.photoRecords, incomingPending, 'photo'),
+      localPending, 'photo'
+    );
     const syncBaseline = payload.syncBaseline || {};
 
-    const imported = requireProjectSnapshot({
-      project: { ...payload.project, projectId, isSample: false },
-      finishRecords,
-      materialRecords,
-      photoRecords,
-      syncMeta: {
-        hasSyncedOnce: Boolean(syncBaseline.hasSyncedOnce),
-        recordCursors: {
-          finish: Number(syncBaseline.recordCursors?.finish || 0),
-          material: Number(syncBaseline.recordCursors?.material || 0),
-          photo: Number(syncBaseline.recordCursors?.photo || 0)
-        },
-        finishChangeCursor: syncBaseline.finishChangeCursor || null,
-        lastSyncedAt: Number(syncBaseline.lastSyncedAt || 0),
-        importedAt: Date.now(),
-        importedFromJson: true
-      }
-    });
-
-    clearUnsentForProject(projectId);
-    [...incomingPending, ...localPending].forEach((item) => {
-      putUnsent({
-        projectId,
-        environment: item.environment,
-        recordType: item.recordType,
-        recordId: item.recordId,
-        operation: item.operation,
-        record: item.record,
-        meta: item.meta || {}
+    // Commit the complete queue first, without deleting the old local entries.
+    // If the subsequent Snapshot write fails, restore the original queue.
+    // An interruption between these writes still leaves all pending changes durable.
+    replaceUnsentForProject(projectId, [...incomingPending, ...localPending]);
+    let imported;
+    try {
+      imported = requireProjectSnapshot({
+        project: { ...payload.project, projectId, isSample: false },
+        finishRecords,
+        materialRecords,
+        photoRecords,
+        syncMeta: {
+          hasSyncedOnce: Boolean(syncBaseline.hasSyncedOnce),
+          recordCursors: {
+            finish: Number(syncBaseline.recordCursors?.finish || 0),
+            material: Number(syncBaseline.recordCursors?.material || 0),
+            photo: Number(syncBaseline.recordCursors?.photo || 0)
+          },
+          finishChangeCursor: syncBaseline.finishChangeCursor || null,
+          lastSyncedAt: Number(syncBaseline.lastSyncedAt || 0),
+          importedAt: Date.now(),
+          importedFromJson: true
+        }
       });
-    });
+    } catch (error) {
+      try {
+        replaceUnsentForProject(projectId, localPending);
+      } catch (rollbackError) {
+        throw new Error('案件保存と未送信データの復元に失敗しました。元のJSONを保持してください。', { cause: rollbackError });
+      }
+      throw error;
+    }
 
     openProjectSession(imported);
     showStatus(`案件を読み込みました。未送信 ${listUnsent({ projectId }).length}件`, 'ok');
