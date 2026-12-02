@@ -579,7 +579,7 @@ jobs:
           grep -q "part: text(record.part)" src/js/firestore/record-serializer.js || { echo "visual part serializer missing"; exit 1; }
           grep -q "'partSlot','roomNo'" src/js/sync/record-field-merge.js || { echo "photo roomNo merge field missing"; exit 1; }
           grep -q "'partSlot', 'roomNo', 'part'" src/js/photos/photo-record-actions.js || { echo "visual import/create field stamps incomplete"; exit 1; }
-          grep -q "\['areaCode', 'roomPosition', 'partSlot', 'roomNo', 'part'\]" src/js/camera/camera-controller.js || { echo "camera visual field stamps incomplete"; exit 1; }
+          grep -q "\['buildingId', 'areaCode', 'roomPosition', 'partSlot', 'roomNo', 'part'\]" src/js/camera/camera-controller.js || { echo "camera visual field stamps incomplete"; exit 1; }
           grep -q "'partSlot', 'roomNo'" src/js/photos/photo-board-editor-persistence.js || { echo "board editor roomNo sync field missing"; exit 1; }
           grep -q "visual-photo-metadata-backfill-realtime" src/js/projects/project-record-apply.js || { echo "realtime legacy photo backfill missing"; exit 1; }
           grep -q "visual-photo-metadata-backfill" src/js/projects/project-controller.js || { echo "project-open legacy photo migration missing"; exit 1; }
