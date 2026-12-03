@@ -131,3 +131,106 @@ assert.match(apply,/if\(saved\.persisted\)/);
 assert.match(apply,/persistMaterialForProject\(project,record,'material-identity-reconcile'\)/);
 assert.match(apply,/finishRecordStore\.set\(\{\.\.\.record,inputId\}\)/);
 console.log('Q-22 all production material create/re-register, hydrate, merge and sync guard contracts PASS');
+
+
+// 実際のproject-record-apply関数へ、別端末のmaterial deltaを流す。
+// 確定した番号のみ永続snapshotのあと再送し、仕上表の内部materialIdは触らない。
+{
+  const applySource=read('src/js/projects/project-record-apply.js');
+  const compile=deps=>new Function(...Object.keys(deps),
+    applySource.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*/gm,'')
+      .replace(/^export /gm,'')+'\nreturn applyProjectRecordChanges;'
+  )(...Object.values(deps));
+
+  function simulateReceive(persisted) {
+    const project={projectId:'Q22-MOCK',environment:'test'};
+    const materialMap=new Map([legacy,a].map(record=>[record.materialId,{...record}]));
+    const finishMap=new Map([
+      ['F-A',{finishId:'F-A',materialId:a.materialId,inputId:'2',status:'active'}],
+      ['F-B',{finishId:'F-B',materialId:b.materialId,inputId:'2',status:'active'}]
+    ]);
+    const saved=[],sent=[];
+    const materialStore={
+      exportSnapshot:()=>[...materialMap.values()],
+      get:id=>materialMap.get(id),
+      getAll:()=>[...materialMap.values()],
+      replaceAll:items=>{materialMap.clear();items.forEach(item=>materialMap.set(item.materialId,item));}
+    };
+    const finishStore={
+      exportSnapshot:()=>[...finishMap.values()],
+      getAll:()=>[...finishMap.values()],
+      get:id=>finishMap.get(id),
+      batch:fn=>fn(),
+      set:item=>{finishMap.set(item.finishId,item);},
+      replaceAll:items=>{finishMap.clear();items.forEach(item=>finishMap.set(item.finishId,item));}
+    };
+    const photoStore={exportSnapshot:()=>[],get:()=>null};
+    const apply=compile({
+      getCurrentProject:()=>project,
+      saveProjectSnapshotWithStatus:(_input)=>{saved.push(_input);return {persisted};},
+      refreshProjectViewsForChanges:()=>{},
+      hydrateIncomingMaterialRecord:(record,current)=>{
+        const records=[...(current||[])];
+        if(record)records.push(record);
+        return hydrateSaved(records);
+      },
+      hydrateIncomingPhotoRecord:()=>null,
+      applyKnownFinishChange:()=>true,
+      restoreKnownFinishRecords:()=>[],
+      persistFinishForProject:()=>{},
+      persistMaterialForProject:(project,record,source)=>{
+        sent.push({materialId:record.materialId,record,source});
+        return Promise.resolve({ok:true});
+      },
+      persistPhotoForProject:()=>{},
+      listUnsent:()=>[],
+      putUnsent:()=>{},
+      mergeRecordByFieldEditedAt,
+      sameMergedBusinessRecord:()=>false,
+      markRemoteHistoryMutation:()=>{},
+      touchFieldEditedAt,
+      legacyMaterialInputId,
+      finishRecordStore:finishStore,
+      refreshMaterialUsageDerivedFields:()=>{},
+      materialRecordStore:materialStore,
+      photoRecordStore:photoStore,
+      syncDiagnosticLog:()=>{},
+      resolveVisualPhotoMetadata:()=>{},
+      sameProjectFieldEditedAt:()=>false,
+      getProjectRecordCursors:()=>({}),
+      createEmptyProjectViewImpact:()=>({}),
+      registerFinishProjectViewImpact:()=>{},
+      registerMaterialProjectViewImpact:()=>{},
+      registerPhotoProjectViewImpact:()=>{},
+      serializeProjectViewImpact:()=>({})
+    });
+    const result=apply(project,[{
+      recordType:'material',changeType:'added',id:b.materialId,
+      record:serializeMaterialRecord(b,{updatedAt:'server'})
+    }]);
+    assert.equal(result.persisted,persisted);
+    assert.equal(saved.length,1);
+    const materials=materialStore.exportSnapshot();
+    assert.equal(materials.length,3);
+    assert.equal(new Set(materials.map(r=>r.inputId)).size,3);
+    assert.equal(new Set(materials.map(r=>r.name)).size,3);
+    assert.equal(materialStore.get('R001').inputId,1);
+    for(const record of finishStore.exportSnapshot()){
+      assert.equal(
+        String(record.inputId),
+        String(materialStore.get(record.materialId).inputId)
+      );
+      assert.ok([a.materialId,b.materialId].includes(record.materialId));
+    }
+    if(persisted){
+      assert.ok(sent.length>=1,'修正された番号は保存成功後に再送する');
+      assert.ok(sent.every(item=>item.source==='material-identity-reconcile'));
+      assert.ok(sent.every(item=>item.record.materialId===item.materialId));
+    }else {
+      assert.equal(sent.length,0,'Snapshot永続化失敗時に競合解決の再送を開始しない');
+    }
+  }
+  simulateReceive(true);
+  simulateReceive(false);
+  console.log('Q-22 real listener apply: local/remote linked IDs and durable-before-sync PASS');
+}
