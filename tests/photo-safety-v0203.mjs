@@ -246,7 +246,7 @@ function deferred() {
     ])};
     const root={querySelector:(s)=>s==='[data-editor-fields]'?{textContent:''}:null};
     function clearEditorImage(){originalImage=null;}
-    function setEditorImageStatus(text, options={}){statuses.push({text,options});}
+    function setEditorImageStatus(text = '', options={}){statuses.push({text,options});}
     async function loadOriginalImageForEntry_(){
       if(loadFailure) throw Object.assign(Error('OneDriveの読み取り権限がありません。'),{status:403});
       originalImage={width:200,height:150};return true;
