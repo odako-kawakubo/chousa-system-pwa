@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（G1 v0.2.0.8 Q-02/Q-06/Q-08 開発CI合格／レビュー未公開）
+最終確認：2026-12-03　更新者：ChatGPT（G1 v0.2.0.8 レビュー公開成功／G2コード解析）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.8 / `6a4418d0e69cb86101905684143fe4a4d10ba635`（G1実装・Node 22/24 CI合格。記録更新は別コミット） |
-| レビュー（review/current） | v0.2.0.7 / `538f3f1076a1ff5ef533e6b29736d3101f3979e9`（Firebase配信成功・実機未確認） |
-| main・developの関係 | developはレビュー版v0.2.0.7よりG1実装と記録更新で先行。mainはv0.2.0で変更なし |
+| 開発（develop） | v0.2.0.8 / `aba745ac7753841acde58ae7d65706618bfef0aa`（G1実装と前回HANDOFF更新・Node 22/24 CI合格、今回の記録更新は別コミット） |
+| レビュー（review/current） | v0.2.0.8 / `aba745ac7753841acde58ae7d65706618bfef0aa`（2026-12-03 Firebase配信成功・実機未確認） |
+| main・developの関係 | G1レビュー公開時にはdevelopとreview/currentは同一 `aba745ac`。今回の記録更新後はdevelopのみ文書分先行。mainはv0.2.0のまま変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47023557456](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023557456) Node 22・24とも成功（G1 v0.2.0.8。記録更新前の実装コミット） |
-| review | [run 47021629374](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47021629374) v0.2.0.7 Node 22/24・Firebase配信成功（firebase-review status成功） |
+| develop CI | [run 47023669414](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023669414) Node 22・24とも成功（レビュー対象 `aba745ac`） |
+| review | [run 47023895193](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023895193) v0.2.0.8 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | G1（Q-02/Q-06/Q-08）v0.2.0.8をdevelopに実装・CI合格。レビュー公開は未承認。G2以降は未着手 |
+| 次の開発 | G1（Q-02/Q-06/Q-08）v0.2.0.8レビュー公開済み。G2（Q-10/Q-23）は現行コード解析・修正範囲提示まで。実装未承認 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -140,7 +140,7 @@
 
 ### v0.2.0.8 G1 保存整合性（Q-02／Q-06／Q-08、本スレッド担当）
 
-- **承認**：2026-12-03、G1の現状・変更・影響範囲・対象外・テスト条件を提示し、ユーザー「うんおっけーすすめて」で③実装〜⑤再検証を承認。レビュー公開・本番公開・Firestore/OneDriveの実通信検証は承認対象外。
+- **承認**：2026-12-03、G1の現状・変更・影響範囲・対象外・テスト条件を提示し、ユーザー「うんおっけーすすめて」で③実装〜⑤再検証を承認。同日の別途指示「おけすすめていいよ」でv0.2.0.8レビュー公開とG2解析を承認。本番公開・Firestore/OneDriveの実通信検証は承認対象外。
 - **開始時**：develop v0.2.0.7、review/current v0.2.0.7、main v0.2.0。AGENTS・DEVELOPMENT_RULES・CLAUDE・TECHNICAL_OPERATIONS・CURRENT_HANDOFFを参照。GitHubコネクタ経由で読取・更新・Actions結果とジョブログ取得を実施。コンテナからのgit直接通信はDNS解決不可のためコネクタを使用。
 - **Q-02**：`material-list-persistence.js` に`commitMaterialRecordBatch`と`commitPreparedMaterialRecordBatch`を追加。`normalizeActiveMaterialNumbers`は先にRecord候補を作り、全件を単一未送信キュー操作に確定後だけStoreに反映。`material-list-edit-actions.js`の採取自動入力も準備・編集時刻確定・一括キュー後Store反映に統一。単一編集Q-01の経路は維持。
 - **Q-06**：`analysis-import-controller.js` のPDF結果反映で、全件をStoreへ先書込み／個別persistする旧処理を廃止。選択対象をRecord IDでまとめ、同じ永続キュー一括確定を経てStore更新。失敗時は一件も画面確定しない。結果取込UI・PDF解析方式は不変。
@@ -148,9 +148,18 @@
 - **互換性**：R001採番・material/finish/photoのRecord IDとFirestoreスキーマ・仕上表疎保存・OneDrive・複数端末担当分担運用は変更なし。sampleは外部送信しない。関連保存の書き込みコスト上限450は既存仕様のまま。
 - **バージョン**：v0.2.0.8、`src/config/app-config.js`・`src/version.json`・`src/service-worker.js`の表示とキャッシュ名を整合。
 - **テスト**：`tests/g1-save-consistency-v0208.mjs`を追加して失敗時のStore不変、派生値の事前準備、finish/materialの単一キュー確定、分析取込の保存経路を検証。`tests/run-regression.sh`で実行。`tests/material-r-number-v0206.mjs`の版番号期待値のみ更新。最初のCI [47023356158](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023356158) は旧回帰チェックと編集時刻の責務分担により不合格。編集時刻の計算をpersistenceへ戻し、次のCI [47023443229](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023443229) はテスト関数抽出のexport扱いで不合格。テスト抽出側を修正。最終 [47023557456](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023557456) はNode.js 22/24両方success。既存回帰を削除・無効化していない。
-- **最終実装コミット**：`6a4418d0e69cb86101905684143fe4a4d10ba635`（HANDOFF更新は別コミット）。developのみ変更。review/currentは既存v0.2.0.7、mainはv0.2.0で不変。
-- **未実施**：実Firestore通信、圏外強制終了・実機再起動、複数端末編集、OneDrive連携・保存容量不足の実機、公開サイトの起動検証。レビュー/本番の公開・タグ作成は行っていない。レビュー公開には別途明示承認が必要。
-- **次**：v0.2.0.8のCI合格済み実装コミットを提示してレビュー公開承認を確認する。承認後のみreview/currentを非強制fast-forwardする。G2は別途解析・変更範囲提示・承認を得る。
+- **最終実装コミット**：`6a4418d0e69cb86101905684143fe4a4d10ba635`（HANDOFF更新は別コミット）。レビュー公開対象は記録更新済み `aba745ac7753841acde58ae7d65706618bfef0aa`。mainはv0.2.0で不変。
+- **レビュー公開完了（2026-12-03）**：`review/current`を `538f3f1076a1ff5ef533e6b29736d3101f3979e9` から `aba745ac7753841acde58ae7d65706618bfef0aa` へexpected SHA指定・forceなしfast-forward。変更時のdevelopと同一コミットを確認。Actions [47023895193](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023895193) でNode.js 22/24・deploy-reviewすべてsuccess。ログでFirebase Hosting `Deploy complete!`、status `firebase-review=success`、固定URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app`、expires 2027-01-02 02:58:32 UTCを確認。本番mainは不変。
+- **未実施**：実Firestore通信、圏外強制終了・実機再起動、複数端末編集、OneDrive連携・保存容量不足の実機、公開サイトの端末操作検証。本番公開・タグ作成なし。
+- **次**：レビュー版v0.2.0.8を外部非接続サンプルで実機検証する。G2（Q-10/Q-23）は現行コードを解析し、変更点5項目を提示して実装承認を得る。
+
+### G2 仕上表処理効率（Q-10／Q-23、コード解析のみ）
+
+- **承認範囲**：2026-12-03、ユーザー「おけすすめていいよ」によりG1レビュー公開と次のG2への移行を承認。G2は修正点の解析・提示段階であり、コード実装・開発版番号更新・レビュー公開は未承認。
+- **現行コードからの事実**：Q-10の「その他」部位確定で`commitCellActualPart`が`writeCellPatch`後に重ねて派生計算を起動する経路は、G1（v0.2.0.8）で解消済み。現行は候補finishから`deriveMaterialUsageChanges`を作るが、通常セル編集ごとに全finish/materialを走査するため、残る計算量・通知回数を計測して最小限の改善を行う候補。過去に対応済みの箇所を再修正しない。
+- **Q-23の根拠**：`finish-sparse-structure.js`の`sparseFinishRecordsFromFull`は各セルから`shouldKeepSparseFinishRecord(record, records)`を呼び、同関数は毎回`getRequiredStructureRecordIds(allRecords)`と同室検索を実行。`getRequiredStructureRecordIds`内も部屋ごとにactive全件をfilterするため大規模仕上表で反復走査が多い。`restoreFinishRecordsFromSparse`でも部屋のcarrier反映時に全mapを繰り返し走査する。
+- **提案方針**：対象操作ごとに必要なRecord群・構造ID集合・部屋別参照を一度構築し再利用する。finish疎保存の判定・602 carrier・603追加行・A棟互換・複数棟・未送信キュー・ID・保存データは変えない。大規模データで出力完全一致と処理量削減の両方を検証する。見た目・UI・帳票は対象外。
+- **次**：G2の変更点5項目（現状、変更、対象と影響、対象外、検証）を提示し別承認後に実装。G1レビューは本番共通Firebaseのため実案件で試験しない。
 
 ### v0.2.0.7 Q-01 建材リスト通常編集の保存失敗対策（本スレッド担当）
 
@@ -180,8 +189,8 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopで実装・自動テスト合格。レビュー公開は別承認待ち。公開後、外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
-2. Q-01〜Q-23はG1〜G5の系統別に進める。G1はdevelop実装済み。G2〜G5は未着手・別途解析と承認。Q-01/Q-07/Q-21は回帰対象のみ。
+1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
+2. Q-01〜Q-23はG1〜G5の系統別に進める。G1はレビュー公開済み。G2（Q-10/Q-23）は解析済み・実装未承認。G3〜G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
 3. Q-22はR001方式と担当分担運用を維持。強制同期待ち・番号帯予約・別の内部ID導入はしない。実Firestore/OneDrive通信・実機共同編集は安全に分離した環境が整うまで未実施。正式版v0.2.0は変更なし。
 
 ## 5. 別途検討事項（未承認）
