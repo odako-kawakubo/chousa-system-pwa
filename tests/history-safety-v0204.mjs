@@ -95,6 +95,9 @@ assert.throws(()=>apply('undo'),{code:'HISTORY_CONFLICT'});
 assert.equal(f.get('A').roomName,'local');
 console.log('Q-12 same-field remote edit conflict fail-closed PASS');
 
+// 次の独立テストは明示的な旧値から開始する（前テストの同値更新を引き継がない）。
+f.set({...f.get('A'),roomName:'REMOTE-OVERRIDE',fieldEditedAt:{roomName:500,roomNote:200}});
+
 // New independent operation: queue write failure cannot move Store or history.
 history.resetHistory();
 before=snapshot();
