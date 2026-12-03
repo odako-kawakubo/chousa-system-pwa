@@ -5,6 +5,33 @@
  */
 const past = [];
 const future = [];
+// 履歴操作が自分で付けた項目時刻だけ識別する。別端末の同値更新は自操作とみなさない。
+const localHistoryFieldStamps = new Map();
+function diffFields(a,b) {
+  const keys=new Set([...Object.keys(a||{}),...Object.keys(b||{})]);
+  return [...keys].filter(field=>!['finishId','materialId','updatedAt','updatedDevice','fieldEditedAt','color','photoCount'].includes(field)
+    && JSON.stringify(a?.[field] ?? null)!==JSON.stringify(b?.[field] ?? null));
+}
+function recordLocalStamps(entry,snapshot){
+  for(const kind of ['finish','material']){
+    const idField=kind==='finish'?'finishId':'materialId';
+    const old=new Map((entry.before?.[kind]||[]).map(r=>[String(r[idField]),r]));
+    const after=new Map((entry.after?.[kind]||[]).map(r=>[String(r[idField]),r]));
+    const current=new Map((snapshot?.[kind]||[]).map(r=>[String(r[idField]),r]));
+    for(const id of new Set([...old.keys(),...after.keys()])){
+      const fields=diffFields(old.get(id),after.get(id));
+      const record=current.get(id);
+      for(const field of fields){
+        const stamp=Number(record?.fieldEditedAt?.[field]||0);
+        if(stamp>0) localHistoryFieldStamps.set(`${kind}|${id}|${field}`,stamp);
+      }
+    }
+  }
+}
+export function isLocalHistoryStamp(kind,id,field,stamp){
+  const n=Number(stamp||0);
+  return n>0 && localHistoryFieldStamps.get(`${kind}|${id}|${field}`)===n;
+}
 
 /** Storeへ外部受信が反映された回数。長いフォーカス編集が遠隔変更を履歴に含めないため。 */
 let remoteEditEpoch = 0;
@@ -30,8 +57,10 @@ export function recordHistory(before, after, projectId = '') {
   if (!before || !after || snapshotSame(before, after)) return false;
   const first = snapshotClone(before);
   const last = snapshotClone(after);
-  past.push({ before:first, after:last, projectId:String(projectId || ''), undoExpected:last, redoExpected:first });
+  const entry={ before:first, after:last, projectId:String(projectId || ''), undoExpected:last, redoExpected:first };
+  past.push(entry);
   future.length = 0;
+  recordLocalStamps(entry,last);
   return true;
 }
 
@@ -45,15 +74,18 @@ export function commitUndo(entry, actualSnapshot) {
   if (past.at(-1) !== entry) throw new Error('戻る操作の履歴が変更されました。');
   past.pop();
   entry.redoExpected = snapshotClone(actualSnapshot);
+  recordLocalStamps(entry,actualSnapshot);
   future.push(entry);
 }
 export function commitRedo(entry, actualSnapshot) {
   if (future.at(-1) !== entry) throw new Error('進む操作の履歴が変更されました。');
   future.pop();
   entry.undoExpected = snapshotClone(actualSnapshot);
+  recordLocalStamps(entry,actualSnapshot);
   past.push(entry);
 }
 export function resetHistory() {
   past.length = 0;
   future.length = 0;
+  localHistoryFieldStamps.clear();
 }

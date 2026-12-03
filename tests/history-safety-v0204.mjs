@@ -33,11 +33,14 @@ let f=store([finish('A')],'finishId');
 let m=store([mat('M1')],'materialId');
 const queued=[];
 let queueFailure=false;
+const history=compile('src/js/finish-table/finish-table-history.js',
+ ['recordHistory','canUndo','canRedo','peekUndo','peekRedo','commitUndo','commitRedo','resetHistory','getRemoteHistoryEpoch','markRemoteHistoryMutation','isLocalHistoryStamp']);
 const persistence=compile('src/js/finish-table/finish-table-history-persistence.js',
  ['persistUndoRedoSnapshotDiff','planHistoryStep'],{
   finishRecordStore:f, materialRecordStore:m,
   getCurrentProject:()=>project,
   touchFieldEditedAt,
+  isLocalHistoryStamp:history.isLocalHistoryStamp,
   queueRelatedRecordsForProject:(p,entries,source)=>{
    if(queueFailure)throw Error('storage-full');
    queued.push({project:p.projectId,source,entries});
@@ -46,8 +49,7 @@ const persistence=compile('src/js/finish-table/finish-table-history-persistence.
   sparseFinishEntry:(_p,record)=>({recordType:'finish',recordId:record.finishId,operation:'set',record}),
   runRecordTransaction:mutate=>mutate()
  });
-const history=compile('src/js/finish-table/finish-table-history.js',
- ['recordHistory','canUndo','canRedo','peekUndo','peekRedo','commitUndo','commitRedo','resetHistory','getRemoteHistoryEpoch','markRemoteHistoryMutation']);
+
 const snapshot=()=>({finish:f.exportSnapshot(),material:m.exportSnapshot()});
 function apply(direction){
  const entry=direction==='undo'?history.peekUndo():history.peekRedo();
@@ -87,6 +89,10 @@ assert.equal(queued.length,qBefore);
 assert.equal(f.get('A').roomName,'REMOTE-OVERRIDE');
 assert.equal(f.get('B').roomName,'remote-room');
 assert.equal(history.canUndo(),true);
+// 別端末が同じ値で再確定した場合も、新しい時刻を自分のUndoで上書きしない。
+f.set({...f.get('A'),roomName:'local',fieldEditedAt:{roomName:999999,roomNote:200}});
+assert.throws(()=>apply('undo'),{code:'HISTORY_CONFLICT'});
+assert.equal(f.get('A').roomName,'local');
 console.log('Q-12 same-field remote edit conflict fail-closed PASS');
 
 // New independent operation: queue write failure cannot move Store or history.

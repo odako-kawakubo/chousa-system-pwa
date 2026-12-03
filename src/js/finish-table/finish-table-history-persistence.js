@@ -10,6 +10,7 @@ import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { sparseFinishEntry } from './finish-table-persistence.js';
 import { runRecordTransaction } from './finish-table-record-transaction.js';
+import { isLocalHistoryStamp } from './finish-table-history.js';
 
 const META = Object.freeze({
   finish: new Set(['finishId','updatedAt','updatedDevice','fieldEditedAt']),
@@ -59,6 +60,11 @@ function isSafeMaterialTombstone(current,target) {
   return current?.status === 'deleted'
     && fullBusinessSame({ ...current, status:target?.status },target,'material');
 }
+function unchangedFieldStamp(kind,id,field,current,baseline) {
+  const currentStamp=Number(current?.fieldEditedAt?.[field]||0);
+  const expectedStamp=Number(baseline?.fieldEditedAt?.[field]||0);
+  return currentStamp===expectedStamp || isLocalHistoryStamp(kind,id,field,currentStamp);
+}
 
 /** before/afterを履歴に保持し、current全体ではなく差分があるIDだけを計画する。 */
 export function planHistoryStep(entry, direction, currentSnapshot) {
@@ -90,12 +96,16 @@ export function planHistoryStep(entry, direction, currentSnapshot) {
         // 同じIDの無関係な項目が変わっていても、そこは現在値のまま保持する。
         fields=delta;
         for(const field of fields) {
-          if(!sameValue(current[field],baseline[field])) throw conflict(kind,id,field);
+          if(!sameValue(current[field],baseline[field])
+            || !unchangedFieldStamp(kind,id,field,current,baseline)) throw conflict(kind,id,field);
         }
         next=stamp({...current,...Object.fromEntries(fields.map(field=>[field,desired[field]]))},fields);
       } else if(old && !desired) {
         // この操作で生成したRecordのみ削除対象。以後、誰かが編集していれば消さない。
         if(!current || !baseline || !fullBusinessSame(current,baseline,kind)) throw conflict(kind,id);
+        for(const field of businessFields(old,null,kind)) {
+          if(!unchangedFieldStamp(kind,id,field,current,baseline)) throw conflict(kind,id,field);
+        }
         if(kind==='material') {
           fields=['status'];
           next=stamp({...current,status:'deleted'},fields);
@@ -104,6 +114,9 @@ export function planHistoryStep(entry, direction, currentSnapshot) {
         // Undoで消した建材はtombstoneを再活性化。その他の別Recordを誤上書きしない。
         if(current && !(kind==='material' && baseline && isSafeMaterialTombstone(current,desired))) {
           throw conflict(kind,id);
+        }
+        if(current && !unchangedFieldStamp(kind,id,'status',current,baseline)) {
+          throw conflict(kind,id,'status');
         }
         fields=businessFields(null,desired,kind);
         next=stamp({...desired, fieldEditedAt:{...(current?.fieldEditedAt || desired.fieldEditedAt || {})}},fields);
