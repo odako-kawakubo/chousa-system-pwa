@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.3写真保護・表示修正）
+最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.4 Q-12共同編集履歴保護）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.3 / `ffbd39410bf754d0f7217900b5f9a1fc8e09e918`（レビュー公開済み対象。HANDOFF追記は別コミット） |
+| 開発（develop） | v0.2.0.4 / `62c1c1540bb83f2969ae4c68ae9b38981cbc47a9`（Q-12履歴保護・CI合格。HANDOFF追記コミットは別） |
 | レビュー（review/current） | v0.2.0.3 / `ffbd39410bf754d0f7217900b5f9a1fc8e09e918`（Firebase配信成功・実機未確認） |
-| main・developの関係 | developが26コミット先行・behind 0（公開後の記録コミットは別）。写真保存・表示、テスト、文書・Workflowの変更を含む |
+| main・developの関係 | developはreview/currentより7コミット先行・behind 0（HANDOFF追記前）。mainとの差分は写真保護、Q-12、テスト、文書、Workflowを含む |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47003098690](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47003098690) Node 22・24成功（レビュー公開対象 `ffbd3941`） |
+| develop CI | [run 47006893913](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47006893913) Node 22・24とも成功（Q-12 v0.2.0.4） |
 | review | [run 47003675964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47003675964) v0.2.0.3 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | v0.2.0.3のレビュー実機確認待ち。Q-12は解析済み・実装未承認 |
+| 次の開発 | Q-12 v0.2.0.4はdevelopで自動テスト合格・レビュー公開別承認待ち。次はQ-09、Q-22 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -101,15 +101,26 @@
 - 確認事項：元画像がMicrosoft認証・権限・未接続binding等で取得不可なら自動復旧は保証できない。レビュー版と正式版のデータ差による実症状の根本原因は未確認であり、「正式版問題解消」とは扱わない。Service Workerのキャッシュ削除・端末データ消去など未送信データを破壊し得る操作は未実施。安全なテスト用OneDrive/Firestore分離が未確認なので本番案件での試験はしない。
 - **レビュー公開完了（2026-12-03）**：ユーザーから「うんレビュー公開していいよ」と明示承認。developのCI合格済み `ffbd39410bf754d0f7217900b5f9a1fc8e09e918` へreview/currentを旧 `b083e3c62b93c8be457df2917cdcc062ccc9ab6c` から非強制fast-forward。GitHub Actions [47003675964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47003675964) にてNode.js 22/24テスト・deploy-reviewすべて成功、GitHub `firebase-review` commit status成功。固定公開URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html`（Firebase CLIログのChannel URLが一致）。CLIによる公開成功は確認したが公開先 `version.json` 直接取得はWebツールのアクセス制約で失敗。FirebaseのCloud上のアプリと実機表示・OneDrive実通信・元の正式版固有問題の回復は未確認。main `7ad51610469c92c0373a62347f5e5f08bdc52626` は変更なし。正式版確定・本番公開は未承認・未実施。
 
+### v0.2.0.4 Q-12 仕上表Undo/Redoの他端末編集保護（本スレッド担当）
+
+- 承認：前段でQ-12を次の優先作業と説明し、現行コード解析と5項目（現状原因・変更点・範囲・対象外・検証）の提示後、ユーザー「うん続けて進めていこう」により開発継続を了承。対象はQ-12の差分Undo/Redo、競合・保存失敗・通常入力・構造追加・写真参照の保護。Q-09/Q-22の実装、新機能、Firestoreデータ移行、レビュー・正式版公開は対象外。
+- 原因：旧`finish-table-history.js`は全finish/materialのbefore Snapshotのみ記録。controllerがUndo/Redo時`replaceAll`し、別端末の変更や新規Recordを消去した状態を正本として差分同期していた。通常focusoutは変更をStoreへ確定する前に履歴記録していたため、新差分方式のままではUndoできない経路があった。
+- 修正：`finish-table-history.js`は変更前後の履歴と案件IDを保持し、Undo/Redoは`peek`→差分キュー確定・Store変更→`commitUndo/Redo`の順に履歴cursor移動。`finish-table-history-persistence.js`は当該操作で変えた項目とRecord IDだけを復元し、無関係な遠隔項目・部屋・建材を保護。同じ項目が競合（同じ値で新しい編集時刻を含む）した場合は`HISTORY_CONFLICT`で全操作を中止。新規建材Undoはstatus tombstoneとして同期し、他のfinish/photo Recordが参照する建材は削除拒否。新規部屋Undoも他端末/写真の使用中は削除を拒否する一方、既存部屋の入力行Undoは維持。通常blurと候補選択/明示確定は保存後の差分を履歴にする。遠隔受信が編集中に割り込んだ場合、その入力のUndo履歴を登録しない安全側の動作とする。
+- 影響ファイル：`src/js/finish-table/{finish-table-history.js,finish-table-history-persistence.js,finish-table-controller.js,finish-table-edit-session.js,finish-table-interactions.js}`、`src/js/projects/project-record-apply.js`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`。旧全Store`replaceAll`復元経路を除去。既存Record ID、Firestoreフィールド形式、OneDrive、写真データの削除・移動はしない。バージョン表記を0.2.0.4に更新。
+- テスト：`tests/history-safety-v0204.mjs`を新設し`tests/run-regression.sh`へ統合。`tests/integration-shared.mjs`・`tests/run-legacy-regression.sh`は全Store復元を前提とする古い文字列検査を新動作検査へ置換（実際の履歴テストは強化）。別端末の無関係なセル/部屋/建材・同Recordの別項目の保持、同項目競合、同値timestamp競合、保存失敗時のcursor保護、複数Undo/Redo、構造Record、関連写真/建材、通常blurと明示確定、遠隔割込、案件切替をMockで確認。最終GitHub Actions [47006893913](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47006893913) Node.js 22/24とも成功。Q-12専用ケースのPASSと既存回帰成功を確認。
+- CI途中の不合格：[47006496754](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47006496754) は同値遠隔更新のテスト後のfixture状態を次へ持ち越した期待値のズレ。続く[47006583344](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47006583344)で合格。[47006745497](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47006745497)は写真リンク付き入力行Undoケース追加後、プロジェクト切替テストで空の履歴からUndoしようとしたfixture不整合。fixtureを分離して[47006893913](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47006893913)で合格。合格のために実動作を緩めていない。
+- 完了時の対象コミット：`62c1c1540bb83f2969ae4c68ae9b38981cbc47a9`（handoff記録コミットは別）。変更の起点は`83f5cf66679c01ab8b7e5b616935cba4cb4d1e4b`。
+- 未確認：実Firestore・実iPad/PC同時編集、競合の実時刻・再起動・圏外復帰、巨大構造の一括キュー限度、未送信キューの実端末耐久性。構造追加自体の疎保存欠損/ID境界はQ-09の別修正範囲。実通信を伴う実機テストは安全に分離した案件・OneDrive保存先を準備するまでしない。レビュー・正式版は未変更。Q12 v0.2.0.4レビュー公開は個別承認が必要。
+
 ## 3. main側修正の取り込み
 
 v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正はdevelopへ取り込み済み。新しいレビュー用ワークフローはdevelopのみで確定、mainには次回の正式版・本番公開承認時に取り込む。今後の本番個別修正は取り込み要否を記録する。
 
 ## 4. 次の作業
 
-1. v0.2.0.3をPC・iPad・スマートフォンで確認し、サムネイル／拡大／看板編集の正常表示、元画像再取得時の失敗理由、再起動後の表示を確認する。端末内データ・キャッシュは消去しない。
-2. レビュー版と正式版の画像表示差の原因は未確定。実OneDrive・Firestoreとの通信を検証するには業務データと分離した安全なテスト環境が別途必要。本番案件への試験的書込みは行わない。
-3. 次の重大監査Q-12（Undo/Redoで他端末変更を消す危険）の実装範囲を提示・承認後にdevelopで修正する。Q-09・Q-22は後続。正式版確定・本番公開は別承認。
+1. Q-12 v0.2.0.4の自動テスト済み開発コミット`62c1c154`を確認し、別途ユーザーのレビュー公開承認を得た場合のみreview/currentへ非強制fast-forwardする。正式版mainは触れない。
+2. Q-12レビュー公開後の実機確認は本番データに触れない外部非接続サンプルから。実Firestore/OneDriveの分離テスト環境が整うまで、本番案件の試験書込・端末ストレージ消去をしない。
+3. 次の重大項目Q-09（仕上表の構造疎保存・ID境界）とQ-22（複数端末建材ID採番衝突）は範囲の事前提示・別承認後に着手する。v0.2.0.3写真の実機総合確認も未完了。
 
 ## 5. 別途検討事項（未承認）
 
