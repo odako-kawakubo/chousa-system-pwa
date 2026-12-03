@@ -57,19 +57,23 @@ function refreshDerivedFinishInputIds() {
 }
 
 /**
- * 案件を開く時だけ使う全画面初期反映。
- * リアルタイム同期では refreshProjectViewsForChanges() を使い、
- * 関係のないタブまで再描画しない。
+ * 案件開始時に必要なRecord整備は必ず完了し、表示中の画面だけを再描画する。
+ * 非表示タブはそれぞれのtab-change handlerが最新Storeから再描画する。
+ * 仕上表は案件開始直後の初期表示と構造の整合性を維持するため常に更新する。
  */
 export function refreshOpenProjectSessionViews() {
   prepareMaterialListProjectData();
   refreshDerivedFinishInputIds();
   refreshFinishTableFromStores();
-  refreshMaterialList();
-  refreshMaterialOperations();
-  refreshRecordView();
-  refreshPhotoTab();
-  refreshSettingsTab();
+
+  const activeTab = document.querySelector('.tabs .tab[data-tab].active')?.dataset?.tab || 'finish';
+  if (activeTab === 'materials') {
+    refreshMaterialList();
+    refreshMaterialOperations();
+  }
+  if (activeTab === 'records') refreshRecordView();
+  if (activeTab === 'photos') refreshPhotoTab();
+  if (activeTab === 'settings') refreshSettingsTab();
 }
 
 /**
