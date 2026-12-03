@@ -185,6 +185,10 @@ photoRecords=[];
 console.log('Q-12 photograph links block room/material deletion but not row Undo PASS');
 
 // Project switch guard, even if callers forget to reset in a racing callback.
+history.resetHistory();
+before=snapshot();
+f.set({...f.get('A'),roomNote:'project-switch-test'});
+history.recordHistory(before,snapshot(),'P1');
 const latest=history.peekUndo();
 project={projectId:'P2'};
 const beforeSwitch=snapshot();
