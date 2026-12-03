@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（G3 v0.2.0.10実装・Node 22/24 CI合格／レビュー未公開）
+最終確認：2026-12-03　更新者：ChatGPT（G3 v0.2.0.10レビュー公開成功／G4コード・CSS解析）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.10 / `0464026d18dec8671995afed93a2efff2110e126`（G3実装・Node 22/24 CI合格。今回の記録更新は別コミット） |
-| レビュー（review/current） | v0.2.0.9 / `19775e826a880d8654bf1feba82151300cfa4689`（2026-12-03 Firebase配信成功・実機未確認） |
-| main・developの関係 | G3開発版developはレビューv0.2.0.9より先行。mainはv0.2.0で変更なし |
+| 開発（develop） | v0.2.0.10 / `0c89de9fec1f5db02745711213647493dba2b008`（G3実装・直前HANDOFF更新を含む、Node 22/24 CI合格。今回の記録更新は別コミット） |
+| レビュー（review/current） | v0.2.0.10 / `0c89de9fec1f5db02745711213647493dba2b008`（2026-12-03 Firebase配信成功・実機未確認） |
+| main・developの関係 | G3レビュー公開時点でdevelopとreview/currentは同一`0c89de9f`。今回のHANDOFF更新後はdevelopが文書コミット分だけ先行。mainはv0.2.0で変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47033753763](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47033753763) Node 22・24とも成功（G3 v0.2.0.10実装コミット `0464026d`） |
-| review | [run 47025178859](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47025178859) v0.2.0.9 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
+| develop CI | [run 47033896612](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47033896612) Node 22・24とも成功（G3レビュー対象`0c89de9f`） |
+| review | [run 47035031481](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47035031481) v0.2.0.10 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | G1・G2はレビュー公開済み。G3（Q-04/Q-13/Q-20）v0.2.0.10はdevelop実装・CI合格、レビュー公開は別承認待ち。G4以降は未着手 |
+| 次の開発 | G1〜G3はレビュー公開済み。G4（Q-18/Q-19）は現行コードとCSSの解析・変更範囲提示、実装未承認。G5は未着手 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -169,7 +169,7 @@
 
 ### G3 表示・PDF性能（Q-04／Q-13／Q-20、v0.2.0.10開発・CI完了）
 
-- **承認**：2026-12-03、G3の現状・原因・変更点・対象・対象外・テスト条件を提示後、ユーザー「うんすすめていこう」で実装・自動テストを承認。レビュー公開・本番公開・実Firestore/OneDrive通信は承認外。
+- **承認**：2026-12-03、G3の現状・原因・変更点・対象・対象外・テスト条件を提示後、ユーザー「うんすすめていこう」で実装・自動テストを承認。その後のユーザー「うん進めよう」でv0.2.0.10レビュー公開とG4の解析を承認。本番公開・実Firestore/OneDrive通信は承認外。
 - **開始時**：develop v0.2.0.9（前回HANDOFF追記分だけレビューから先行）、review/current v0.2.0.9、main v0.2.0。developのAGENTS/DEVELOPMENT_RULES/CLAUDE/CURRENT_HANDOFF/TECHNICAL_OPERATIONSと現行Q-04/Q-13/Q-20のソース・既存回帰テストを確認。GitHubコネクタの読取・contents更新・Actions取得で作業。
 - **Q-04 実装**：`src/js/projects/project-session.js`の案件開始処理で`prepareMaterialListProjectData`と`refreshDerivedFinishInputIds`、仕上表初期描画はそのまま実施。非表示の建材・Record・写真・設定を無条件更新しないよう選択中タブで分岐。表示中が出力タブなら`renderOutputTab`で最新案件のViewModelへ更新。建材リストには既存のtab-change復帰描画あり。`src/js/materials/material-operations-controller.js`・`src/js/settings/settings-controller.js`・`src/js/record-view/record-view-controller.js`に必要なタブ表示時の最新Store再描画を接続。Record確認はクリック専用listenerをtab-changeへ置換し、プログラムからの切替にも対応。写真は既存のタブ復帰処理を使用。
 - **Q-13 実装**：`src/js/output/output-controller.js`の`outputTabIsVisible`を境界とし、非表示中のStore通知はdirtyだけ保持。非表示状態ではDOM全置換・ViewModel構築・写真source準備・PDF生成を始めない。タブ表示後、2フレームのレイアウト確定を経て最新Storeから初回PDF生成。表示中の通知はrequestAnimationFrame 1回へ合流。既存の設定UI・タブ復帰・出力操作は維持。タブから離れる際に生成予約を取り消し古いプレビューを無効化。
@@ -178,8 +178,20 @@
 - **テスト**：`tests/g3-view-pdf-performance-v02010.mjs`を新規追加。案件開始時のRecord整備を維持し非表示画面を再描画しない検証（finish/materials/records/photos/settings/sync）、タブ復帰更新契約、非表示中の生成予約0、6件の表示中Store通知を1回の描画へ集約、予約取消、遅い旧PDFが最新PDFを上書きしないこと、debounce取消、PDF.js読み込み中の二重destroyと新host保護をモックで検証。出力controllerの独立Export入口も確認。`tests/run-regression.sh`へNode syntax/実行を追加。`tests/material-r-number-v0206.mjs`はバージョン期待値だけ更新。既存レガシー検証は削除/緩和していない。
 - **開発バージョン**：v0.2.0.10。`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`の表示・キャッシュ版を統一。実装コミット`0464026d18dec8671995afed93a2efff2110e126`（HANDOFF追記は後続コミット）。
 - **CI合格**：[run 47033753763](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47033753763) Node.js 22・24とも全体回帰success。Node 24のログでG3専用テスト5項目のPASSを確認（他の旧テストも成功）。テストは実機・実PDF生成ではなくモックと既存出力回帰による自動検証。
-- **未実施**：Firebase・OneDriveの実通信、大規模現場案件・実機の初期表示/性能、端末別PDFページ描画や画像大量配置、複数端末・通信断復帰の実機、レビュー公開・本番公開・タグ作成。本番案件での試験書込は禁止。
-- **次**：ユーザーにv0.2.0.10の実装コミット・CI合格を提示し、レビュー公開の個別承認を得る。承認後のみ`review/current`をfast-forwardしレビュー配信・実機確認。G4（Q-18/Q-19）は別途解析・範囲提示・承認。
+- **レビュー公開完了（2026-12-03）**：`review/current`を`19775e826a880d8654bf1feba82151300cfa4689`から`0c89de9fec1f5db02745711213647493dba2b008`へexpected SHA指定・forceなしfast-forward。更新後のdevelopと同一コミットを確認。Actions [47035031481](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47035031481)でNode.js 22/24とdeploy-review全てsuccess。ログで`Deploy complete!`、Firebase Hosting version `909e64b5de0e1893`、固定URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app`、有効期限2027-01-02 04:25:20 UTC、commit status `firebase-review=success`を確認。mainは変更なし。
+- **未実施**：Firebase・OneDriveの実通信、大規模現場案件・実機の初期表示/性能、端末別PDFページ描画や画像大量配置、複数端末・通信断復帰の実機、本番公開・タグ作成。Hostingデプロイ成功は実機動作検証を意味しない。本番案件での試験書込は禁止。
+- **次**：v0.2.0.10レビュー版は外部非接続サンプルで実機起動・操作を確認する。G4（Q-18/Q-19）は現行コード・CSSに基づく5項目の変更案を提示し、別承認で実装へ進む。
+
+### G4 Store・CSSの重複整理（Q-18／Q-19、解析・設計段階）
+
+- **承認範囲**：2026-12-03、ユーザー「うん進めよう」でG3 v0.2.0.10レビュー公開と次のG4コード解析を承認。G4実装・版番号更新・レビュー/本番公開は別承認。
+- **Q-18 調査結果**：`src/js/store/finish-record-store.js`（62行）、`material-record-store.js`（148行）、`photo-record-store.js`（236行）は、独立したMap、購読listener配列、batchDepth、pendingNotify、notify/subscribe/batch、getAll/get、exportSnapshot/replaceAll/clearAllなど同種の骨格を各自実装。一方、materialはfindByInputId/findByName、finishは空欄Record維持、photoはcreatePhotoRecord・代表写真の0/1件正規化・論理削除・グループ再選定・planSetとsetRepresentativeを持つため、すべてのCRUDを共通化するのは適切でない。
+- **Q-18 変更案**：副作用を持たない通知管理の薄い共通ヘルパーを新設し、3 Storeが同一のsubscribe/unsubscribe・ネストbatch・通知保留・notify:falseを共有する。各StoreのMap・Record ID・snapshotの正規化・独自検索・photo代表写真ルールはそのまま保持。通知の実行順序と回数を厳密に守る。Map・CRUDまでの汎用Store化はテスト実績と保守負担を見て必要なら別判断し、原則今回見送る。
+- **Q-19 調査結果**：アプリ起動HTMLは`common.css`, `layout.css`, `finish-table.css`, `record-view.css`, `material-list.css`, `material-operations.css`, `photos.css`, `camera.css`, `settings.css`, `pwa-offline.css`, `guide.css`を順番に読込。出力タブの`output.css`はJSが遅延で追加。CSSでは重複selectorが複数あるが、`layout.css`の`.tabs`（通常と<=850px）、`material-list.css`の`.material-list-table`（通常と<=850px）、`photos.css`の`.photo-target-layout`（通常・<=850px・横スマホ）、`settings.css`の`.settings-subtabs`（通常・<=640px）、`output.css`の`.output-pdf-host`（通常・<=700px）は意図的なレスポンシブ上書き。さらに`layout.css`の`.photo-preview-body`を`photos.css`がPhotoViewer用途で上書きする例や、特殊なtheme/data-building属性、:is(...)の複合selectorがあり、単純な同名抽出で重複判定すると誤る。
+- **Q-19 変更案**：①CSSの読み込み順・メディア条件・スコープ・詳細度を基準に上書きを分類、②同じ条件・同じ値の実質的な重複と古い不要宣言だけを統合、③共通スタイルは既存CSS変数を活用する。意図的なレスポンシブ、ライト/ダーク、複数棟色、写真Viewerの固定ダーク表示、sticky要素、iPad Safari入力、後読みの出力CSSは保持。アプリ全体のclass名変更やデザイン変更はしない。
+- **対象・影響範囲**：Store 3モジュールと小さな通知ヘルパー、利用側の通知検証。CSSは`layout.css`/`photos.css`/`settings.css`/`finish-table.css`/`material-list.css`などのうち重複が実際に確認できた箇所だけ。データ保存・同期・record schema・OneDrive・Firebase・Service Worker変更なし（実装後は通常のアプリcache版を更新）。
+- **検証・完了条件**：3 Storeでsubscribe/unsubscribe、set/remove、batchネスト・例外、通知0/1回、snapshot置換 notify:false、clearAllの動作が旧実装と完全一致。写真代表の0/1正規化・削除/移動・planSet・復元、material検索・finish空欄Recordの回帰。CSSは同じセレクタ条件ごとの宣言比較、375/650/850/1024px・横向き・iPad・PC、明暗テーマ、複数棟カラー、写真・Viewer、設定・建材リストの視覚/操作回帰。自動テストではソース・computed style相当のモック検証を行い、実機目視はレビュー公開後別途実施。
+- **次**：5項目の変更案をユーザーへ提示しG4一括実装の承認を得る。コード実装は未着手。G5・本番反映も未承認。
 
 ### v0.2.0.7 Q-01 建材リスト通常編集の保存失敗対策（本スレッド担当）
 
@@ -210,7 +222,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 ## 4. 次の作業
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
-2. Q-01〜Q-23はG1〜G5の系統別に進める。G1・G2はレビュー公開済み。G3（Q-04/Q-13/Q-20）はv0.2.0.10でdevelop実装・CI合格、レビュー公開の別承認待ち。G4〜G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
+2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G3はレビュー公開済み。G4（Q-18/Q-19）は解析・設計まで完了し実装未承認。G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
 3. Q-22はR001方式と担当分担運用を維持。強制同期待ち・番号帯予約・別の内部ID導入はしない。実Firestore/OneDrive通信・実機共同編集は安全に分離した環境が整うまで未実施。正式版v0.2.0は変更なし。
 
 ## 5. 別途検討事項（未承認）
