@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（G4 v0.2.0.11 Q-18実装・Q-19 CSS非変更／CI確認中）
+最終確認：2026-12-03　更新者：ChatGPT（G4 v0.2.0.11 Q-18 CI合格／Q-19 CSS無変更）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.11 / `203a3aea55ddb29f91d71a781c53db41fe790d2d`（G4 Q-18共通通知・テスト追加、CI確認中。今回のHANDOFF更新は別コミット） |
+| 開発（develop） | v0.2.0.11 / `74afd1832c5fa2cef91f37270e18295a7b0c29f2`（G4 Q-18修正・Node 22/24 CI成功。今回のHANDOFF更新は別コミット） |
 | レビュー（review/current） | v0.2.0.10 / `0c89de9fec1f5db02745711213647493dba2b008`（2026-12-03 Firebase配信成功・実機未確認） |
 | main・developの関係 | developはG4 v0.2.0.11コード更新でレビュー版v0.2.0.10から先行。review/currentとmainは不変 |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47033896612](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47033896612) Node 22・24とも成功（G3レビュー対象`0c89de9f`） |
+| develop CI | [run 47036817647](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036817647) Node 22・24とも成功（G4 v0.2.0.11修正コミット`74afd183`） |
 | review | [run 47035031481](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47035031481) v0.2.0.10 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | G1〜G3はレビュー公開済み。G4（Q-18）はdevelop実装・CI確認中。Q-19はユーザーのCSS慎重指示に従い無変更、継続精査。G5未着手 |
+| 次の開発 | G1〜G3はレビュー公開済み。G4（Q-18）はdevelop実装・CI合格。Q-19はCSS慎重指示に従い無変更。レビュー公開は別承認待ち。G5未着手 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -194,9 +194,10 @@
 - **Q-18実装（2026-12-03）**：`src/js/store/record-store-notifier.js`を追加し、`finish-record-store.js`・`material-record-store.js`・`photo-record-store.js`の共通部分（順序付きsubscribe/unsubscribe、通知、ネストbatch、例外時finally）だけを共通化。Map、set/remove、snapshot復元、finish空欄、material検索、photo代表選択/削除/planSetは維持。旧重複通知関数を削除。外部データ構造・同期API変更なし。
 - **Q-19 CSS慎重対応**：`common.css`, `layout.css`, `finish-table.css`, `record-view.css`, `material-list.css`, `material-operations.css`, `photos.css`, `camera.css`, `settings.css`, `pwa-offline.css`, `guide.css`, `output.css`のselector重複とCSS宣言を確認。単純な同一ルール内の完全重複は検出されず、重複に見える箇所はレスポンシブ・状態別・後続の上書きを含む。この段階ではCSSを削除・統合せず差分ゼロとする。端末・ブラウザ別computed styleや画面を比較せずにCSS削除しない。Q-19の安全確認は残課題。
 - **テスト追加**：`tests/g4-record-store-notifier-v02011.mjs`に購読順・解除・ネストbatch・例外後通知、3 Storeの独立通知、finish空欄とsilent置換、material検索・R番号、写真代表0/1・planSet・論理削除・復元を追加。`tests/run-regression.sh`に構文検査・実行を追加。新helperを`src/service-worker.js`のAPP_SHELLへ登録し、`src/config/app-config.js`/`src/version.json`/SWをv0.2.0.11に統一。`tests/material-r-number-v0206.mjs`はバージョン期待値のみ更新。
-- **GitHub状態**：最終コード更新コミット`203a3aea55ddb29f91d71a781c53db41fe790d2d`。2026-12-03現在、develop CI [run 47036228600](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036228600)がpendingでジョブ結果未取得。完了・合格扱いはしない。更新後のHANDOFF変更は別コミット。本番main v0.2.0、review/current v0.2.0.10は変更なし。
+- **途中点検と修正**：初回のStore共通化で写真Storeの通知以外の補助関数`clone`・`getGroupRecords`・`normalizeRepresentativeForGroup`・`normalizeAllRepresentatives`を誤って除去していたことをコード点検で発見。旧レビュー版から４関数を機能変更せず復元し、コミット`74afd1832c5fa2cef91f37270e18295a7b0c29f2`に反映。初回Actions [47036228600](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036228600)は後続pushによりcancelled。引き継ぎ更新後のrun [47036367816](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036367816)も後続修正pushにより置換された。
+- **自動テスト合格（2026-12-03）**：最終コード修正コミット`74afd1832c5fa2cef91f37270e18295a7b0c29f2`でActions [47036817647](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036817647)がNode.js 22・24ともsuccess。G4専用testで通知順・batch・エラー処理・3 Storeと代表写真の動作を検証。既存の全体回帰もPASS。HANDOFF追記は後続コミット。本番main v0.2.0、review/current v0.2.0.10は変更なし。
 - **未実施**：実端末でのCSS表示比較・Q-19実装、Firestore・OneDrive実通信、レビュー/本番公開・タグ作成。
-- **次**：CIの実行・合格を確認。CI不合格なら承認範囲で修正して再検証。安全なCSS同一宣言を確証できないまま見た目を変更しない。
+- **次**：レビュー公開前に合格済み対象コミットとQ-18/Q-19の変更内容をユーザーへ提示し、別途レビュー公開承認を得る。CSSは変更せず、Q-19の安全な重複確認を残課題として維持。G5は別途解析/承認。
 
 
 ### v0.2.0.7 Q-01 建材リスト通常編集の保存失敗対策（本スレッド担当）
@@ -228,7 +229,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 ## 4. 次の作業
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
-2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G3はレビュー公開済み。G4（Q-18）はv0.2.0.11でdevelop実装・CI確認中、Q-19はCSS慎重指示により変更なし。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
+2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G3はレビュー公開済み。G4（Q-18）はv0.2.0.11でdevelop実装・CI合格、Q-19はCSS慎重指示により変更なし。レビュー公開は別途承認待ち。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
 3. Q-22はR001方式と担当分担運用を維持。強制同期待ち・番号帯予約・別の内部ID導入はしない。実Firestore/OneDrive通信・実機共同編集は安全に分離した環境が整うまで未実施。正式版v0.2.0は変更なし。
 
 ## 5. 別途検討事項（未承認）
