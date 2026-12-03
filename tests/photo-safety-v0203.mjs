@@ -332,3 +332,34 @@ function deferred() {
   assert.deepEqual(api.state().ids,['PIC']);
   console.log('Photo board editor stays actionable when initial load fails PASS');
 }
+
+
+{
+  // 再取得ボタンが実際のクリック処理へ繋がることを、DOMイベントのモックで確認する。
+  let switching=false,attempts=[];
+  const listeners={};
+  const stage={addEventListener:()=>{}};
+  const root={
+    querySelector:()=>stage,
+    addEventListener:(type,fn)=>{listeners[type]=fn;}
+  };
+  const api=compile('src/js/photos/photo-board-editor-interactions.js',
+    ['bindPhotoBoardEditorInteractions'],{window:{addEventListener:()=>{}},console});
+  api.bindPhotoBoardEditorInteractions({
+    root,isActive:()=>false,isSaving:()=>false,isSwitching:()=>switching,
+    getSessionIndex:()=>1,activateIndex:async index=>attempts.push(index),
+    updateDraftFromEvent:()=>{},requestClose:()=>{},applyHistory:()=>{},
+    saveSession:async()=>{},setSaving:()=>{},canNavigate:()=>false,
+    renderPreview:()=>{},reflectSamplingPlace:async()=>{}
+  });
+  const retryClick={
+    target:{closest:selector=>selector==='[data-editor-image-retry]'?{}:null}
+  };
+  switching=true;
+  listeners.click(retryClick);
+  assert.deepEqual(attempts,[]);
+  switching=false;
+  listeners.click(retryClick);
+  assert.deepEqual(attempts,[1]);
+  console.log('Photo board editor retry button invokes current photo recovery PASS');
+}
