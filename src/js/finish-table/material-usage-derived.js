@@ -19,9 +19,13 @@ function materialUsageDisplay(record, options = {}) {
  * 保存前の仕上表候補から建材派生値を計算する純粋処理。
  * Storeへの書込み・通信はここでは行わない。
  */
-export function deriveMaterialUsageChanges(finishRecords, materials, { touch = true } = {}) {
+export function deriveMaterialUsageChanges(finishRecords, materials, { touch = true, materialIds = null } = {}) {
+  // nullなら従来の全件再計算。セル単位の変更では関係する建材IDだけを対象にする。
+  const selectedIds = materialIds == null ? null : new Set([...materialIds].filter(Boolean));
   const byMaterial = new Map();
-  finishRecords.filter(record => record.status === 'active' && record.materialId).forEach(record => {
+  finishRecords.forEach(record => {
+    if (record.status !== 'active' || !record.materialId) return;
+    if (selectedIds && !selectedIds.has(record.materialId)) return;
     if (!byMaterial.has(record.materialId)) byMaterial.set(record.materialId, { parts: [], places: [] });
     const item = byMaterial.get(record.materialId);
     const part = String(record.part || '').trim();
@@ -30,6 +34,7 @@ export function deriveMaterialUsageChanges(finishRecords, materials, { touch = t
     if (place && !item.places.includes(place)) item.places.push(place);
   });
   return materials.flatMap(material => {
+    if (selectedIds && !selectedIds.has(material.materialId)) return [];
     const derived = byMaterial.get(material.materialId) || { parts: [], places: [] };
     const part = derived.parts.join('、');
     const usageLocation = derived.places.join('、');
@@ -48,7 +53,8 @@ export function deriveMaterialUsageChanges(finishRecords, materials, { touch = t
 export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc', options = {}) {
   const shouldPersist = options.persist !== false;
   const changes = deriveMaterialUsageChanges(
-    finishRecordStore.getAll(), materialRecordStore.getAll(), { touch: shouldPersist }
+    finishRecordStore.getAll(), materialRecordStore.getAll(),
+    { touch: shouldPersist, materialIds: options.materialIds ?? null }
   );
   if (!changes.length) return [];
   if (shouldPersist) {
