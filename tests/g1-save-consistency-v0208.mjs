@@ -25,7 +25,7 @@ const queueRelatedRecordsForProject = (_project, entries, source) => {
 };
 const commitMaterialRecordBatch = new Function(
   'getCurrentProject','queueRelatedRecordsForProject','materialRecordStore',
-  materialSource.slice(begin,stop).replace(/^export /,'')+'\nreturn commitMaterialRecordBatch;'
+  materialSource.slice(begin,stop).replaceAll('export function ', 'function ')+'\nreturn commitMaterialRecordBatch;'
 )(()=>project,queueRelatedRecordsForProject,materialRecordStore);
 
 fail=true;
