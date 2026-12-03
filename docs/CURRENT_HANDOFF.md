@@ -11,11 +11,11 @@
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.3 / `6cc1ea27ac1517ddaefeaec1e06ee12fac934130`（写真修正の実装CI合格。HANDOFF追記は別コミット） |
+| 開発（develop） | v0.2.0.3 / `ffd724f40d4e022fbfa89df0ea4221fdf02a943d`（既存正式版の写真読込失敗対応・専用テスト合格。HANDOFF追記は別コミット） |
 | レビュー（review/current） | v0.2.0.2 / `b083e3c62b93c8be457df2917cdcc062ccc9ab6c`（レビュー公開成功。v0.2.0.3は未公開） |
-| main・developの関係 | developが22コミット先行・behind 0。写真保存・表示、テスト、文書・Workflowの変更を含む |
+| main・developの関係 | developが26コミット先行・behind 0。写真保存・表示、テスト、文書・Workflowの変更を含む |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47000963275](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47000963275) Node 22・24成功（v0.2.0.3） |
+| develop CI | [run 47002980979](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47002980979) Node 22・24成功（v0.2.0.3写真編集中の元画像失敗対策も含む） |
 | review | [run 46996802877](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996802877) v0.2.0.2の共通CI・Firebase配信成功。v0.2.0.3は未公開 |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
 | 次の開発 | v0.2.0.3のレビュー公開承認待ち。写真以外のQ項目は別範囲で扱う |
@@ -94,6 +94,11 @@
 - テスト：新規`tests/photo-safety-v0203.mjs`を共通テストへ統合。旧`tests/multi-building-11F-photo.mjs`はIndexedDB重複書込除去に合わせ操作順の期待値のみ更新。旧`tests/run-legacy-regression.sh`は旧`const stored = ...`文字列検査を、案件IDチェック付きStore反映の検証へ変更。無関係な回帰検査の無効化はなし。
 - 実装：develop `6cc1ea27ac1517ddaefeaec1e06ee12fac934130`。Actions [47000963275](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47000963275) はNode.js 22・24とも成功。両ログでOneDrive参照探索/サムネfallback/403/404/曖昧一致、他案件画像cache隔離、保存失敗、Q-11複数写真+撮影案件切替、看板旧decode防止の専用テストPASSを確認。
 - 未実施：現物のOneDrive/Microsoft Graph実通信、稼働中Firestoreの写真Record参照状態、画像の実機表示・実端末キャッシュ更新、同時複数端末、実案件での検証は未実施。既存OneDriveファイルとFirestore業務データを操作・削除していない。サムネイルの「常時表示」はOneDriveが利用でき、参照または一意探索が成立する場合の期待動作で、権限不足や一致なしは失敗表示とする。
+- 2026-12-03追加要望：正式版v0.2.0で同じ案件の写真サムネイルが表示されず、看板編集で黒画面になる一方、レビュー版v0.2.0.2は編集可能とのユーザー報告。mainとreview/currentの看板編集・元画像取得コードが同一であることを確認。端末側ブラウザストレージ/同期Snapshot・OneDrive認証/参照IDなどの違いを疑うが、実端末内の状態は読めないため根本原因は未確定。ユーザーの「それも込みで修正」「どんどん進めよう」の方針に従い、承認済みv0.2.0.3写真読取・安全表示範囲で追加修正。
+- 追加修正：`photo-board-editor.js`・`photo-board-editor-interactions.js`・`photo-controller.js`・`css/photos.css`で、元画像取得/デコードの失敗時に黒Canvasを放置せず、失敗理由・再取得ボタンを表示。画像が準備できるまで編集/保存を止め、古いentryは有効化しない。初回読込失敗後も編集UIを維持し、閉じるか再取得を選べる。スワイプによる別写真移動・後続再取得を可能にする。元画像未準備では `saveSession_` を拒否。`photo-remote-reader.js`でレガシーの文字列 `undefined`/`null` を有効OneDrive itemIdと認めず、既存の案件フォルダ一意探索へ渡す。OneDrive既存ファイルやFirestore業務データへの書込みはしていない。
+- 追加テスト：`tests/photo-safety-v0203.mjs`へ旧参照欠損からの一意探索、originalフォルダ確認、読込失敗中の安全な編集UI・再取得成功、初回読込失敗時の画面維持、disabled既存状態の復元、実イベント経由の再取得ボタン動作を追加。Actions [47002810949](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47002810949) はテスト用表示関数の引数デフォルト不一致（本体ではなくmockの問題）で不合格、テストstubを仕様どおりに修正後 [47002891589](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47002891589) と [47002980979](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47002980979) はともにNode.js 22/24が合格。最終ジョブログで写真専用新規ケースをPASS確認。
+- 追加コミット：本体/テスト `b0c68f67e8284a0db02d252b7105ad5d088cbb3f`、テストstub修正 `f4d23325ddfdda1cffd6c99f04aa40486bd9ba15`、再取得イベント検証 `ffd724f40d4e022fbfa89df0ea4221fdf02a943d`。
+- 確認事項：元画像がMicrosoft認証・権限・未接続binding等で取得不可なら自動復旧は保証できない。レビュー版と正式版のデータ差による実症状の根本原因は未確認であり、「正式版問題解消」とは扱わない。Service Workerのキャッシュ削除・端末データ消去など未送信データを破壊し得る操作は未実施。安全なテスト用OneDrive/Firestore分離が未確認なので本番案件での試験はしない。
 - 公開：review/currentとmainは触れていない。v0.2.0.3レビュー公開、本番公開、正式版確定は未承認・未実施。次工程は今回のCI合格対象を提示し、個別のレビュー公開承認後に公開すること。
 
 ## 3. main側修正の取り込み
