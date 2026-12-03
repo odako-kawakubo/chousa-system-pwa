@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.5レビュー公開・Q-22読取調査）
+最終確認：2026-12-03　更新者：ChatGPT（Q-22 v0.2.0.6 ID衝突対策・CI確認）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.5 / `012b2315c434318f77ceb6224b703ab8381cec5b`（レビュー公開対象。今回のHANDOFF更新は別コミット） |
+| 開発（develop） | v0.2.0.6 / `dea2bdff63ec8e669f06c52e6c9356ac79103d84`（Q-22修正・自動テスト合格。HANDOFF追記は別コミット） |
 | レビュー（review/current） | v0.2.0.5 / `012b2315c434318f77ceb6224b703ab8381cec5b`（Firebase配信成功・実機未確認） |
-| main・developの関係 | レビュー公開時にdevelop・review/currentは `012b2315` で一致。今回の記録コミットでdevelopだけ先行。mainは変更なし |
+| main・developの関係 | Q-22のCI合格時点でdevelopはreview/currentより5コミット先行、behind 0（HANDOFF追記前）。mainは変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47008904361](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47008904361) Node 22・24とも成功（v0.2.0.5レビュー公開対象） |
+| develop CI | [run 47012745591](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012745591) Node 22・24とも成功（Q-22 v0.2.0.6開発版） |
 | review | [run 47009295004](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47009295004) v0.2.0.5 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | Q-09 v0.2.0.5レビュー公開済み。Q-22の原因解析・変更範囲提示まで実施、実装は別承認待ち |
+| 次の開発 | Q-22 v0.2.0.6はdevelopで実装・自動テスト合格。レビュー公開・本番公開は未承認、旧本番v0.2.0との混在による互換リスクあり |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -127,13 +127,19 @@
 - **未確認/リスク**：端末ブラウザIndexedDB/localStorageの実耐久性、Firebase/Firestore実通信、複数端末同時追加でのID重複（別監査項目の共同編集・採番問題）、大量案件でのUI体感、実機の通信断→復帰→再起動。実通信を要するテスト先の安全分離は未整備であり、本番案件への試験書込みはしていない。
 - **公開状況**：2026-12-03ユーザー「うんお願い進めていこう」をv0.2.0.5レビュー公開・Q-22次の解析の承認として受領。review/currentを `8380d434202f1e631b7abac60accfb3aa0892739` → `012b2315c434318f77ceb6224b703ab8381cec5b` へ非強制fast-forward。[47009295004](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47009295004) でNode 22/24とFirebase deploy 3 job成功、GitHub commit status `firebase-review=success`、CLI `Deploy complete!`。レビューアプリ https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html 、ホスティングChannel URL同一、期限 2027-01-02 01:11:07 UTC。実機・直接HTTP版取得とFirestore実通信は未確認。main v0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626` は変更なし。正式版確定・本番公開は別承認。
 
-### Q-22 複数端末での建材ID採番衝突（read-only解析・実装未承認）
+### v0.2.0.6 Q-22 複数端末での建材内部ID重複防止（本スレッド担当）
 
-- **現状・原因**：`src/js/records/material-record.js`の`nextMaterialId(existingIds)`は端末内Storeにある最大`R数字` + 1を`R001`形式で返す。`src/js/finish-table/finish-table-cell-actions.js`の`registerMaterialForCell`と`src/js/materials/material-operations.js`の`reregisterDeletedMaterial`で採用。端末A/Bが古い同一スナップショットのまま同時/圏外に新建材を作ると、同じmaterialId、inputId、名称末尾を付与し得る。
-- **破壊経路**：`src/js/firestore/firestore-repository.js`の`appendRecordOperationToBatch`は`recordId`をFirestore document IDにした`batch.set`を実施し、create-only制約・サーバーID予約がない。2端末で同じ`materialId`なら別建材を同一ドキュメントとして上書き・field mergeし得る。`materialRecordStore`もmaterialId keyed Map、関連finish/photoはmaterialId参照であるため誤結合の可能性がある。
-- **互換制約**：`src/js/sync/project-record-persistence.js`の`inputIdFromMaterialId`は`/^R(\d+)$/`から入力番号を復元し、形式外IDは並び順のfallback。`serializeMaterialRecord`は`sortOrder`を保存するがinputIdを独立して永続化していない。単にランダムID形式へ変えるだけでは旧R形式依存、Excel連携、部屋入力・写真参照、表示Noの整合が崩れ得る。
-- **候補方針（未承認）**：端末ローカルの最大R番号だけを採番の正本にしない。既存R IDは改名・再採番せず、将来の新建材はオフラインでも衝突しない不変内部識別子を利用する構成、またはオンライン原子予約＋オフライン安全待避の構成を比較する。表示用の建材No/inputIdと内部主キーの役割を分離し、既存Firestore/端末Snapshotの読込、未送信キュー、finish/photo参照、再登録、名称末尾・Excel/PDF連携を全件評価してから仕様を確定する。単に同期前の重複チェックを足すだけでは同時実行を防げない。
-- **実施済み/未実施**：関連コードの読み取り解析まで。Q-22の実装・テスト追加・ID移行・Firestoreスキーマ更新・レビュー/本番公開は行っていない。ユーザーへ5項目の変更範囲を示して別途開発承認を得る。実機・Firestore/OneDrive実通信のための安全なテスト環境は未分離。
+- **承認・対象**：2026-12-03、Q-22の現状、変更点、影響範囲、対象外、検証条件を提示。ユーザー「うんすすめていこう」によりdevelopでの実装・自動テストを承認。建材登録・削除済み再登録、仕上表・写真の内部ID参照、表示用入力ID/建材No、同期・復元・Excel/PDF等の既存データ互換を対象。レビュー・main公開、既存R型一括再採番・移行、無関係な新機能は承認外。
+- **原因**：旧`nextMaterialId`は端末ローカルの最大R番号+1。2端末が独立したスナップショット/オフラインで新規登録すると同じFirestore material document IDになり、`batch.set`で上書きし得た。`inputId`と`materialNo`および建材名称末尾も同時重複する。旧hydrateは`R数字`以外のmaterialIdを配列順から暫定inputIdへ変換するため、新不変IDには独立した入力番号の保存が必要。
+- **実装① 内部ID**：`src/js/records/material-identity.js`を新設。ブラウザ`crypto.randomUUID()`を用いて新規建材の`M-UUID`を発行し、安全なUUIDを生成できない端末では登録失敗として停止（Date/Math.randomによる弱い代替をしない）。`finish-table-cell-actions.js`の仕上表からの新規登録と`materials/material-operations.js`の削除済み建材再登録で共通採番。既存`R001`等は一括変更せず、そのまま読み書きする。削除/統合済みのID再利用をしない。
+- **実装② 表示番号/名称の衝突保護**：`reconcileMaterialNumbers`で、端末が受信した同一案件のmaterialId集合に対し、既存R型の入力番号を最優先、新M型の重複入力番号はmaterialId順で次の未使用整数に割当てる。active建材のmaterialNo重複も後方へ割当てる。同時オフラインで同一名称/枝番を登録した場合、新M型の名称を次の枝番へ決定的に再割当て。**別Recordの内部materialIdは統合も再採番もしない。** 旧R型の名称を自動変更しない。現在の画面の入力番号を変更する可能性があるため、現場導入前に利用者への表示と認識の仕組みを実機確認する必要がある。
+- **実装③ 同期/復元**：`src/js/firestore/record-serializer.js`に従来の`sortOrder`とは独立した`inputId`数値フィールドを追加（既存レコードの読取を維持、旧レコードはR番号から復元）。`src/js/sync/project-record-persistence.js`で新IDを保存済みinputIdからhydrateし、重複番号を純粋関数で再計算。`src/js/sync/record-field-merge.js`のmaterialフィールドマージ対象にinputIdを追加。`src/js/projects/project-record-apply.js`は変更した番号・名称に`fieldEditedAt`を付け、材料Storeの新しい番号に対応して仕上表`inputId`表示をmaterialId参照から更新。Snapshotの永続保存に成功した場合だけ、補正済みmaterialを各内部IDで再送。仕上表・写真の`materialId`は変更しない。
+- **実装④ オフライン**：`src/service-worker.js`のv0.2.0.6 cacheへ`material-identity.js`を追加。アプリのversion設定も`src/config/app-config.js`・`src/version.json`で統一。旧`nextMaterialId`は他モジュール/既存テストとの互換のため純粋helperとして残すが、新規登録2経路からは呼ばない。
+- **テスト/ログ**：`tests/material-identity-v0206.mjs`新設し`tests/run-regression.sh`へ統合。100個のUUID固有性、2端末で同一inputId/materialNo/建材名称を登録しても別々のmaterialIdが保持されること、旧R番号の維持、削除済み番号の再利用防止、部分同期→全件同期での番号確定、旧remoteフィールドとのmerge、実`applyProjectRecordChanges`関数にmaterial deltaを通した受信・仕上表表示番号更新・Snapshot保存成功前の補正再送禁止、実`registerMaterialForCell`を2独立端末モックで実行した同時登録と未送信キュー保存失敗時のStoreロールバックを検証。保存先/端末はMockで、本番Firestore/OneDriveへ書き込みなし。
+- **CI履歴**：初回実装`c56ff755aa9282bee9149fb4340fc35a8232482d`のCI [47012243739](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012243739) は新JSモジュールのService Worker precache漏れで不合格。修正`1b12cc803b7ebe67d5bfacb6959904106ff5bafb`で [47012330404](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012330404) Node 22/24とも合格。実listenerテスト追加`741c551956bac101035f4f696a30ea707d080561`で [47012551547](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012551547) 合格。登録実関数テスト追加`dea2bdff63ec8e669f06c52e6c9356ac79103d84`で最終 [47012745591](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012745591) Node 22/24とも成功。Q-22専用全ケースのPASSをジョブログで確認。既存テストの削除/緩和なし。
+- **重大な公開前確認（混在バージョン）**：正式版mainはv0.2.0で、`R数字`でない`M-UUID`を入力番号へ復元できず配列indexのfallbackを用いる。新レビューv0.2.0.6を既存の本番案件で利用すると、正式版v0.2.0から同じ案件を開いた場合に入力IDの誤認や誤参照の危険がある。レビュー/本番はFirebaseとFirestoreを共有するため、**同じ本番案件での新旧版混在利用は不可**。既存本番案件での試験登録を禁止。専用testProjectsとOneDriveルートの完全分離、旧版同時使用対策と段階的展開の可否を確認するまでは実業務への適用を安全と認定しない。
+- **未実施**：実ブラウザ/端末でのUUID生成・画面挙動、稼働Firestoreセキュリティルール、`inputId`追加フィールドの書込み権限、通信断→復帰→再起動、異なる旧/新版同時使用、端末間で訂正値が反映されるまでの体験、Excel/PDF帳票実機確認、持続的なSync収束の実通信テスト。UUIDの衝突確率は非常に低いが、絶対ゼロの数学的保証ではない。現行CIはモックのみで、実サーバー/アプリの完全な安全性は未確認。
+- **公開状況**：developのみv0.2.0.6。review/currentはv0.2.0.5 `012b2315c434318f77ceb6224b703ab8381cec5b`、mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。レビュー公開・正式版確定・本番公開は未承認・未実施。
 
 ## 3. main側修正の取り込み
 
@@ -141,9 +147,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. Q-22の内部IDの衝突防止と、既存`R数字`・`inputId`・`materialNo`との互換設計を5項目に整理し、ユーザー承認後に初めてdevelopで実装する。端末ごとの最大番号+1方式への局所的な重複チェック追加だけで解決済みにしない。
-2. v0.2.0.5レビュー環境を外部非接続サンプルで実機確認。Firestore/OneDrive実通信や複数端末同期はデータ分離済みのテスト先が確認できるまで本番案件へ試験書込みしない。
-3. Q-22のレビュー公開、正式版確定、main本番反映はそれぞれ別承認。既存ID・端末未送信データの削除・移行は承認なく行わない。
+1. Q-22 v0.2.0.6の最終CI合格開発コミット `dea2bdff` と上記の新旧版混在の危険をレビューする。レビュー公開は今回の承認に含まれない。安全な外部非接続サンプルまたは完全分離したテスト案件で新IDを扱える条件を整備してから、個別のレビュー公開承認を得る。
+2. 正式版v0.2.0はM-UUID形式を正しくhydrateできない。v0.2.0.6で新規建材登録した案件を旧正式版で同時編集しない方針を確立する。既存本番データへの試験書込・端末キャッシュ消去は禁止。
+3. 実Firestoreルールと入力IDフィールド保存、2端末同時登録、圏外復帰、ロールバック、Excel/PDFの現場実機検証を分離環境で実施する。問題が出た場合は次の承認済み開発範囲として修正、正式版確定・main公開は別承認。
 
 ## 5. 別途検討事項（未承認）
 
