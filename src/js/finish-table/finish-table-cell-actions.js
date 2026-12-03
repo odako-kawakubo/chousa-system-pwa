@@ -19,8 +19,8 @@ import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { applySingleRecordSamplingAutofill } from '../materials/material-sampling-autofill.js';
-import { persistSparseFinishRecord, sparseFinishEntry } from './finish-table-persistence.js';
-import { refreshMaterialUsageDerivedFields, getMaterialUsageRoomOptions } from './material-usage-derived.js';
+import { sparseFinishEntry } from './finish-table-persistence.js';
+import { refreshMaterialUsageDerivedFields, deriveMaterialUsageChanges, getMaterialUsageRoomOptions } from './material-usage-derived.js';
 
 const PERSISTED_FINISH_EDIT_FIELDS = new Set(['roomNo', 'roomName', 'roomNote', 'part', 'materialId', 'materialName']);
 
@@ -74,16 +74,38 @@ function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
       ? touchFieldEditedAt(existing.fieldEditedAt, syncFields)
       : { ...(existing.fieldEditedAt || {}) }
   };
-  finishRecordStore.set(next);
-  if (syncFields.length && options.persistFinish !== false) {
-    persistSparseFinishRecord(
-      getCurrentProject(),
-      next,
-      finishRecordStore.getAll(),
-      existing
-    );
+  // 登録処理の一括確定では呼び出し元が全Recordを保存・ロールバックする。
+  if (options.persistFinish === false && options.persistMaterialDerived === false) {
+    finishRecordStore.set(next);
+    refreshMaterialUsageDerivedFields('finish-cell-patch', { persist: false });
+    return next;
   }
-  refreshMaterialUsageDerivedFields('finish-cell-patch', { persist: options.persistMaterialDerived !== false });
+
+  const beforeFinish = finishRecordStore.getAll();
+  const afterFinish = beforeFinish.map(record => record.finishId === finishId ? next : record);
+  const project = getCurrentProject();
+  const finishEntry = syncFields.length && options.persistFinish !== false
+    ? sparseFinishEntry(project, next, afterFinish, existing, beforeFinish)
+    : null;
+  const derived = deriveMaterialUsageChanges(
+    afterFinish, materialRecordStore.getAll(),
+    { touch: options.persistMaterialDerived !== false }
+  );
+  const entries = [
+    ...(finishEntry ? [finishEntry] : []),
+    ...(options.persistMaterialDerived === false ? [] : derived.map(record => ({
+      recordType: 'material', recordId: record.materialId, operation: 'set', record
+    })))
+  ];
+  if (entries.length && !project?.isSample) {
+    if (!project?.projectId) throw new Error('案件がありません。');
+    const result = queueRelatedRecordsForProject(project, entries, 'finish-cell-related');
+    if (result.queuedCount !== entries.length) throw new Error('仕上表の関連保存に失敗しました。');
+  }
+  finishRecordStore.set(next);
+  if (derived.length) {
+    materialRecordStore.batch(() => derived.forEach(record => materialRecordStore.set(record)));
+  }
   return next;
 }
 
@@ -147,7 +169,6 @@ export function commitCellActualPart(roomKey, partIndex, row, rawValue) {
   const anchor = findRepresentativeByRoomKey(roomKey);
   if (!anchor) return;
   writeCellPatch(anchor, partIndex, row, { part: String(rawValue ?? '') });
-  refreshMaterialUsageDerivedFields('actual-part-edit');
 }
 
 export function isCellPendingRegistration(roomKey, partIndex, row) {
