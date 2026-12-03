@@ -25,16 +25,29 @@ export class OutputPdfPreview{
     this.zoom=100;
     this.renderToken=0;
     this.renderTask=null;
+    this.loadingTask=null;
+    this.destroyed=false;
   }
 
   async load(blob,{page=1,zoom=100}={}){
+    if(this.destroyed)return null;
     const pdfjsLib=await loadPdfJs();
+    if(this.destroyed)return null;
     const data=await blob.arrayBuffer();
-    this.pdf=await pdfjsLib.getDocument({data}).promise;
+    if(this.destroyed)return null;
+    const task=pdfjsLib.getDocument({data});
+    this.loadingTask=task;
+    const pdf=await task.promise;
+    this.loadingTask=null;
+    if(this.destroyed){
+      void pdf.destroy();
+      return null;
+    }
+    this.pdf=pdf;
     this.page=Math.max(1,Math.min(Number(page)||1,this.pageCount));
     this.zoom=Math.max(50,Math.min(200,Number(zoom)||100));
     await this.render();
-    return {pageCount:this.pageCount,page:this.page,zoom:this.zoom};
+    return this.destroyed?null:{pageCount:this.pageCount,page:this.page,zoom:this.zoom};
   }
 
   get pageCount(){return this.pdf?.numPages||1;}
@@ -52,7 +65,7 @@ export class OutputPdfPreview{
   }
 
   async render(){
-    if(!this.host||!this.pdf)return;
+    if(this.destroyed||!this.host||!this.pdf)return;
     const token=++this.renderToken;
     if(this.renderTask){
       try{this.renderTask.cancel();}catch{/* no-op */}
@@ -60,7 +73,7 @@ export class OutputPdfPreview{
     }
 
     const page=await this.pdf.getPage(this.page);
-    if(token!==this.renderToken)return;
+    if(this.destroyed||token!==this.renderToken)return;
 
     const baseViewport=page.getViewport({scale:1});
     const availableWidth=Math.max(120,this.host.clientWidth-24);
@@ -97,7 +110,14 @@ export class OutputPdfPreview{
   }
 
   destroy(){
+    // 旧loadの完了後に再度destroyされても新rendererのhostを消さない。
+    if(this.destroyed)return;
+    this.destroyed=true;
     this.renderToken+=1;
+    if(this.loadingTask){
+      try{void this.loadingTask.destroy();}catch{/* no-op */}
+      this.loadingTask=null;
+    }
     if(this.renderTask){
       try{this.renderTask.cancel();}catch{/* no-op */}
       this.renderTask=null;
