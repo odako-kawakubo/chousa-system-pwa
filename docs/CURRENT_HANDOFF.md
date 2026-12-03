@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.4レビュー公開・Q-09解析）
+最終確認：2026-12-03　更新者：ChatGPT（Q-09 v0.2.0.5構造保存保護）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.4 / `8380d434202f1e631b7abac60accfb3aa0892739`（レビュー公開対象。今回の記録コミットは別） |
+| 開発（develop） | v0.2.0.5 / `6af7d8b4a97c09840b429cfa430eaf0b9e76be58`（Q-09修正・CI合格。HANDOFF記録は別コミット） |
 | レビュー（review/current） | v0.2.0.4 / `8380d434202f1e631b7abac60accfb3aa0892739`（Firebase配信成功・実機未確認） |
-| main・developの関係 | レビュー公開時点のdevelop・review/currentは同じ `8380d434`。本記録追記後はdevelopのみ先行。mainは変更なし |
+| main・developの関係 | Q-09修正時、developはreview/currentより3コミット先行・behind 0（HANDOFF追記前）。mainは変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47007064677](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47007064677) Node 22・24とも成功（v0.2.0.4公開対象） |
+| develop CI | [run 47008728049](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47008728049) Node 22・24とも成功（Q-09 v0.2.0.5） |
 | review | [run 47007361022](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47007361022) v0.2.0.4 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | Q-12 v0.2.0.4レビュー公開済み。次はQ-09の実装範囲提示・承認、その後Q-22 |
+| 次の開発 | Q-09 v0.2.0.5修正・CI合格、レビュー公開別承認待ち。次はQ-22の解析・範囲提示 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -114,13 +114,18 @@
 
 - **Q-12レビュー公開（2026-12-03）**：ユーザー「運公開して次に進もう」をv0.2.0.4のレビュー公開と次項目Q-09の解析着手として承認確認。開発済みコミット`8380d434202f1e631b7abac60accfb3aa0892739`にreview/currentを旧`ffbd39410bf754d0f7217900b5f9a1fc8e09e918`から非強制fast-forward。GitHub Actions [47007361022](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47007361022)：Node 22/24・deploy-reviewの3 jobすべてsuccess、GitHub commit status `firebase-review=success`。Firebase CLI `Deploy complete!`、固定Channel URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app`、expires 2027-01-02 00:57:08 UTC。レビューアプリ `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html`。mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。アプリの直接HTTP取得と実機動作、実Firestoreは未確認。正式版確定・本番公開は別承認。
 
-### Q-09 仕上表構造保存・位置ID上限（read-only調査／実装未承認）
+### v0.2.0.5 Q-09 仕上表構造保存・位置ID上限（本スレッド担当）
 
-- 現行の`finish-table-structure-actions.js`では複数の階段・屋上等の追加に`persistAddedStructureMarker(records)`を使用。`finish-table-persistence.js`の同関数は渡された全Recordのうち最初の602を1件だけ保存し、最後の部屋の位置マーカーを保存しない。例えば既存2階段に3階段追加すると、S003の602だけを保存し、S004/S005は疎復元で復活しない場合がある。階追加は最後の部屋だけ渡すので動作差がある。
-- `persistAddedStructureMarker`と入力行追加の`persistFinishForProject`は非同期保存の成功確認を待たず、失敗時でもStore側に追加構造が残る。仕上表の`withHistory`は一括通知であり永続トランザクションではない。
-- `records/finish-record.js`の`buildFloorRoomPosition(floor,indexInFloor)`は末尾2桁で部屋indexを表し、`roomIndexFromRoomPosition`は末尾2桁だけ読む。index100以上でindexが0等となり復元不整合、101では異なるfloorのroomPositionと衝突する余地がある。`computeCellPosition(part,row)=part*100+row`はrow101以降に他部位の既存位置と衝突。現UIは1操作の部屋追加数を99までに丸めるが現在の合計数・入力行数の上限を検査しない。
-- 変更提案（**未承認**）：必要な最後の追加部屋/最大行マーカーを既存疎保存規則で選定し、ローカル未送信キューへ操作単位で原子的確定し、失敗時にStoreを変更しない。既存のroomPosition/finishIdは変更せず2桁floor部屋indexの容量上限（99）、セル行の容量上限（99）を新規追加前に検証。内部/地下/階段/屋上/外部、複数棟、再起動、オフライン、失敗注入、追加Undo/Redoを既存ID互換で検証する。Q-22建材採番、写真、Firestore schema変更は含めない。
-- Q-09のコード・テストへの書込みは未実施。次に5項目で具体的範囲を提示して改めて実装承認を得る。実際のFirestore・複数端末への反映検証は別途安全環境が必要。
+- **承認範囲**：2026-12-03、Q-09の5項目（現状・原因、変更点、対象・影響、対象外、検証・完了条件）を提示し、ユーザーが「うんお願い」で実装承認。階・部屋・行追加の疎保存マーカー、ローカル保存失敗時の反映防止、最大99の部屋位置と行位置、対応するUndo/Redo、複数棟・オフライン/再起動模擬の回帰テスト。Q-22、写真、新機能、Firestoreスキーマ変更、既存ID再採番、レビュー公開、本番公開は対象外。
+- **原因**：旧`finish-table-structure-actions.js`は複数の階段/屋上追加で先頭の部屋602を保存しており、追加した最大部屋を疎復元できなかった。全追加経路はStoreを先に更新し、非同期保存`persistAddedStructureMarker`/単発`persistFinishForProject`の失敗で画面と再起動後の構造が乖離し得た。部屋採番に現在の件数を使用すると欠番を再利用し、99部屋/99行の容量境界を越すと位置IDが衝突する。
+- **実装① 構造追加**：`src/js/finish-table/finish-table-persistence.js`に`commitAddedFinishStructure`を導入し、追加予定RecordのID重複を事前検査。既存`getRequiredStructureRecordIds`で最大部屋・最大行のマーカーを選び、初期値との差がある部屋代表602も含めて`queueRelatedRecordsForProject`で一括原子的にローカル未送信保存したあとだけfinish Storeへ反映。旧`persistAddedStructureMarker`を廃止。サンプル案件はOneDrive/Firestoreへ送らずローカルのみ追加。編集内容や既存Record ID、Firestore形式を変更しない。
+- **実装② ID境界**：`src/js/finish-table/finish-table-structure-actions.js`は単一/複数追加すべて上記共通処理へ統一。新しい部屋位置を現在の件数からではなく、現在の最大番号から採番。既存に不正位置があれば追加を拒否し、最大部屋99・最大入力行99を事前検証。最後の部屋、既存の欠番、同じ部屋の6部位、内部/地下/階段/屋上/外部、棟ごとのID分離に対応。元の`finishId`・`roomPosition`の形式は変更しない。Controllerでは追加失敗を画面メッセージで通知して履歴へ積まない。
+- **実装③ Undo/Redo**：`src/js/finish-table/finish-table-history-persistence.js`の構造追加Undoでは、従来全新規セルへdeleteを送っていたのを必要な疎構造マーカー・保存済みRecordへ限定。Redoでも新規空欄セル全件をsetせず疎マーカーだけ送る。これにより97室の構造追加（1,164件のローカルセル）でも、関連未送信書込み上限450件を越えず戻る/進むを実行できる。Q-12で導入した競合保護・写真参照保護は維持。
+- **変更ファイル**：`src/js/finish-table/finish-table-structure-actions.js`、`finish-table-persistence.js`、`finish-table-controller.js`、`finish-table-history-persistence.js`、`src/version.json`、`src/config/app-config.js`、`src/service-worker.js`、`tests/run-regression.sh`、`tests/finish-structure-v0205.mjs`（新設）、`tests/history-safety-v0204.mjs`（history-persistenceが追加した依存関数をmockへ注入。既存テストを削除/緩和していない）。
+- **検証済み**：Q-09の実コードを利用したMock環境で、既存2階段+3室、既存2屋上+3室、外部5番の部屋表示、地上/地下階追加、フロア内追加、603行マーカーと6部位復元、欠番時のID非再利用、部屋99/行99上限、不正レガシー位置、別棟Bの独立採番、サンプルのローカル動作、保存エラー時の無変更を検証。97室一括追加・疎Undo・疎Redoで各1マーカー操作を検証。`restoreFinishRecordsFromSparse`は実際のモジュールを使用し、Firestoreやブラウザストレージへは通信していない。
+- **コミット・CI**：Q-09実装`c10fe6e743ddd8506693e15ac5140a24507d59eb`、大量Undo/Redo最適化`6af7d8b4a97c09840b429cfa430eaf0b9e76be58`。GitHub Actions [47008407024](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47008407024) と最終 [47008728049](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47008728049) はいずれもNode.js 22/24成功、Q-09および既存Q-12テストPASSをジョブログで確認。
+- **未確認/リスク**：端末ブラウザIndexedDB/localStorageの実耐久性、Firebase/Firestore実通信、複数端末同時追加でのID重複（別監査項目の共同編集・採番問題）、大量案件でのUI体感、実機の通信断→復帰→再起動。実通信を要するテスト先の安全分離は未整備であり、本番案件への試験書込みはしていない。
+- **公開状況**：developのみv0.2.0.5。review/currentはv0.2.0.4 `8380d434202f1e631b7abac60accfb3aa0892739`、mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。レビュー公開、正式版確定、本番公開は未承認・未実施。
 
 ## 3. main側修正の取り込み
 
@@ -128,9 +133,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. v0.2.0.4レビュー版のQ-12動作を外部非接続サンプルで確認。実Firestore/OneDriveは本番データと分離したテスト環境ができるまで試験書込みせず、端末Storageを消さない。
-2. Q-09の構造マーカー永続化、ID境界、失敗時ロールバックに関する変更範囲をユーザーへ提示し実装承認を得る。承認後だけdevelopで実装・CI検証し、レビュー公開はまた別承認。
-3. 次の監査項目Q-22（建材ID採番衝突）はQ-09後に範囲確認・別承認。正式版確定・main公開は未承認。
+1. Q-09 v0.2.0.5のCI合格コミット `6af7d8b4` を確認し、別途ユーザーのレビュー公開承認を得てからreview/currentを非強制fast-forwardする。本番mainは変更しない。
+2. レビューで実機確認できるのは外部非接続サンプルから。Firestore/OneDrive実通信・複数端末の同期はテスト先分離ができるまでは業務データを変更して試さない。端末ストレージも消去しない。
+3. 次の重大項目Q-22（複数端末の建材ID採番衝突）のコード解析と5項目の範囲提示を行い、別承認後に実装する。
 
 ## 5. 別途検討事項（未承認）
 
