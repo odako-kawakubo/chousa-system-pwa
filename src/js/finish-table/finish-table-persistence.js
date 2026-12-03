@@ -1,12 +1,12 @@
 /**
  * 仕上表の疎保存と構造変更保存。
  */
-import { computeCellPosition, partIndexFromPosition } from '../records/finish-record.js';
+import { computeCellPosition } from '../records/finish-record.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
 import { INITIAL_ROW_COUNT } from './finish-table-constants.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { deleteFinishForProject, persistFinishForProject, hasKnownFinishRecord, queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
-import { shouldKeepSparseFinishRecord } from '../sync/finish-sparse-structure.js';
+import { shouldKeepSparseFinishRecord, getRequiredStructureRecordIds, defaultRoomFieldsForRecord } from '../sync/finish-sparse-structure.js';
 
 const PART_COUNT = 6;
 
@@ -60,11 +60,45 @@ export function persistSparseFinishRecord(
     : persistFinishForProject(project, record, 'finish-sparse-cell');
 }
 
-export function persistAddedStructureMarker(records = []) {
+/**
+ * 階・部屋・行を追加するときは、構造の疎Recordをローカル未送信キューへ
+ * 原子的に確定してからStoreに反映する。失敗時に画面とUndo履歴を変更しない。
+ */
+export function commitAddedFinishStructure(records = [], source = 'finish-structure-add') {
+  if (!records.length) return { queuedCount: 0, skippedCount: 0 };
   const project = getCurrentProject();
-  if (!project?.projectId || project.isSample || !records.length) return;
-  const marker = roomCarrierRecord(records);
-  if (marker) persistFinishForProject(project, marker, 'finish-structure-marker');
+  if (!project?.projectId) throw new Error('案件を開いてから仕上表を追加してください。');
+
+  const before = finishRecordStore.exportSnapshot();
+  const existing = new Set(before.map((record) => record.finishId));
+  const added = new Set();
+  for (const record of records) {
+    if (!record?.finishId || existing.has(record.finishId) || added.has(record.finishId)) {
+      throw new Error('仕上表の追加先IDが既存データと重複しています。追加を中止しました。');
+    }
+    added.add(record.finishId);
+  }
+
+  let result = { queuedCount: 0, skippedCount: 0 };
+  if (!project.isSample) {
+    const after = [...before, ...records];
+    const required = getRequiredStructureRecordIds(after);
+    const carrierPosition = computeCellPosition(PART_COUNT, INITIAL_ROW_COUNT);
+    const entries = records.filter((record) => {
+      if (required.has(record.finishId)) return true;
+      if (Number(record.position) !== carrierPosition) return false;
+      const defaults = defaultRoomFieldsForRecord(record);
+      return ['roomNo','roomName','roomNote'].some(
+        (field) => String(record[field] ?? '') !== String(defaults[field] ?? '')
+      );
+    }).map((record) => ({
+      recordType: 'finish', recordId: record.finishId, operation: 'set', record
+    }));
+    if (!entries.length) throw new Error('追加した仕上表の構造保存情報を確定できません。');
+    result = queueRelatedRecordsForProject(project, entries, source);
+  }
+  finishRecordStore.batch(() => records.forEach((record) => finishRecordStore.set(record)));
+  return result;
 }
 
 const STRUCTURE_COMPARE_FIELDS = Object.freeze([

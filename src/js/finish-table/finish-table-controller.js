@@ -224,7 +224,11 @@ async function confirmDrawerStructureAdd(kind, roomCount) {
   );
   if (!confirmed) return;
 
-  scrollToAddedFloor(withHistory(mutate));
+  try {
+    scrollToAddedFloor(withHistory(mutate));
+  } catch (error) {
+    window.alert(error?.message || '仕上表の追加情報を保存できませんでした。');
+  }
 }
 
 /**
@@ -505,6 +509,15 @@ async function handleCopyRoomClick(roomKeyValue) {
  * Controllerへ集約された仕上表共通actionを種類別moduleへ振り分ける。直接業務ロジックを持たず、描画/履歴更新の接着点として使う。
  */
 function handleAction(button) {
+  try {
+    return performFinishStructureAction(button);
+  } catch (error) {
+    window.alert(error?.message || '仕上表の追加情報を保存できませんでした。');
+    return true;
+  }
+}
+
+function performFinishStructureAction(button) {
   switch (button.dataset.action) {
     case 'add-normal-floor':
       withHistory(() => addNormalFloor());
