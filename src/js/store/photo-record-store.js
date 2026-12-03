@@ -11,6 +11,9 @@
  * - 代表写真を論理削除した場合、次の有効写真を代表へ繰り上げる。
  */
 
+import { createRecordStoreNotifier } from './record-store-notifier.js';
+
+
 import {
   createPhotoRecord,
   getPhotoRepresentativeGroupKey,
@@ -21,62 +24,9 @@ import {
 /** @type {Map<string, import('../records/photo-record.js').PhotoRecord>} */
 let records = new Map();
 
-const listeners = [];
-let batchDepth = 0;
-let pendingNotify = false;
+const { notify, subscribe, batch } = createRecordStoreNotifier();
+export { subscribe, batch };
 
-function notify() {
-  if (batchDepth > 0) {
-    pendingNotify = true;
-    return;
-  }
-  listeners.forEach((callback) => callback());
-}
-
-function clone(record) {
-  return { ...record };
-}
-
-function getGroupRecords(groupKey, { includeDeleted = false } = {}, target = records) {
-  return Array.from(target.values()).filter((record) => {
-    if (!includeDeleted && !isActivePhotoRecord(record)) return false;
-    return getPhotoRepresentativeGroupKey(record) === groupKey;
-  });
-}
-
-/** 同一グループの代表写真を必ず0件または1件に正規化する。 */
-function normalizeRepresentativeForGroup(groupKey, target = records) {
-  const active = getGroupRecords(groupKey, {}, target);
-  if (!active.length) return;
-
-  const representatives = active.filter((record) => record.isRepresentative);
-  const representativeId = representatives[0]?.photoId || active[0].photoId;
-
-  active.forEach((record) => {
-    const nextRepresentative = record.photoId === representativeId;
-    if (record.isRepresentative === nextRepresentative) return;
-    target.set(record.photoId, { ...record, isRepresentative: nextRepresentative });
-  });
-}
-
-function normalizeAllRepresentatives() {
-  const groupKeys = new Set(
-    Array.from(records.values())
-      .filter(isActivePhotoRecord)
-      .map(getPhotoRepresentativeGroupKey)
-  );
-  groupKeys.forEach((groupKey) => normalizeRepresentativeForGroup(groupKey));
-}
-
-export function subscribe(callback) {
-  listeners.push(callback);
-  return () => {
-    const index = listeners.indexOf(callback);
-    if (index >= 0) listeners.splice(index, 1);
-  };
-}
-
-/** @returns {import('../records/photo-record.js').PhotoRecord[]} */
 export function getAll() {
   return Array.from(records.values());
 }
@@ -216,18 +166,7 @@ export function replaceAll(snapshotRecords, options = {}) {
   if (options.notify !== false) notify();
 }
 
-export function batch(callback) {
-  batchDepth += 1;
-  try {
-    callback();
-  } finally {
-    batchDepth -= 1;
-    if (batchDepth === 0 && pendingNotify) {
-      pendingNotify = false;
-      notify();
-    }
-  }
-}
+
 
 
 export function clearAll() {
