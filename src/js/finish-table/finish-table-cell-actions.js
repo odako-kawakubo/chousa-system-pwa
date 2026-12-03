@@ -74,10 +74,16 @@ function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
       ? touchFieldEditedAt(existing.fieldEditedAt, syncFields)
       : { ...(existing.fieldEditedAt || {}) }
   };
+  // 使用箇所は変更前後の両建材に影響する。部屋ラベル更新は安全のため全件を対象とする。
+  const affectedMaterialIds = changedFields.some(field => field === 'roomNo' || field === 'roomName')
+    ? null
+    : new Set([existing.materialId, next.materialId].filter(Boolean));
   // 登録処理の一括確定では呼び出し元が全Recordを保存・ロールバックする。
   if (options.persistFinish === false && options.persistMaterialDerived === false) {
     finishRecordStore.set(next);
-    refreshMaterialUsageDerivedFields('finish-cell-patch', { persist: false });
+    refreshMaterialUsageDerivedFields('finish-cell-patch', {
+      persist: false, materialIds: affectedMaterialIds
+    });
     return next;
   }
 
@@ -89,7 +95,7 @@ function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
     : null;
   const derived = deriveMaterialUsageChanges(
     afterFinish, materialRecordStore.getAll(),
-    { touch: options.persistMaterialDerived !== false }
+    { touch: options.persistMaterialDerived !== false, materialIds: affectedMaterialIds }
   );
   const entries = [
     ...(finishEntry ? [finishEntry] : []),
