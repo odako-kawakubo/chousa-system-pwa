@@ -1,8 +1,8 @@
 /*
- * v0.2.0.6 Service Worker
+ * v0.2.0.7 Service Worker
  * 最新版優先 + 圏外時は直近キャッシュから起動する。
  */
-const APP_CACHE = 'chousa-app-v0.2.0.6';
+const APP_CACHE = 'chousa-app-v0.2.0.7';
 const FIREBASE_SDK_CACHE = 'chousa-firebase-v12.1.0';
 const OUTPUT_LIB_CACHE = 'chousa-output-libs-v0199';
 const APP_CACHE_PREFIX = 'chousa-app-';

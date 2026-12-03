@@ -5,7 +5,7 @@
 import * as materialRecordStore from '../store/material-record-store.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistMaterialForProject } from '../sync/project-record-persistence.js';
+import { persistMaterialForProject, queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { getMaterialDisplayNo } from '../records/material-record.js';
 
 const MATERIAL_META_FIELDS = new Set([
@@ -43,8 +43,24 @@ export function setAndPersistMaterialRecord(
     fieldEditedAt: touchFieldEditedAt(previous?.fieldEditedAt, fields)
   };
 
+  // 編集を「保存済み」として画面へ反映する前に、未送信キューを端末へ確定する。
+  // 通信が圏外でもキューへの永続保存が成功すれば編集を続行できる。
+  const project = getCurrentProject();
+  if (!project?.isSample) {
+    try {
+      const result = queueRelatedRecordsForProject(project, [{
+        recordType: 'material',
+        recordId: next.materialId,
+        operation: 'set',
+        record: next
+      }], source);
+      if (result?.queuedCount !== 1) throw new Error('未送信キューへの登録が確認できませんでした。');
+    } catch (error) {
+      throw new Error('建材の変更を端末へ保存できませんでした。変更前の内容を保持しています。', { cause: error });
+    }
+  }
+  // 保存に失敗した場合はStoreに触れない。サンプル案件は従来どおり外部同期しない。
   materialRecordStore.set(next);
-  persistMaterialForProject(getCurrentProject(), next, source);
   return next;
 }
 

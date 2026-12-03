@@ -448,6 +448,22 @@ function activateNativeControl(control) {
 }
 
 /**
+ * Q-01: 建材通常編集の端末保存失敗をUIへ伝え、実際のStore値で行を復元する。
+ * 圏外でも未送信キューへの永続保存が成功すれば編集を続行する。
+ */
+function runMaterialListEdit(edit, materialId) {
+  try {
+    return edit();
+  } catch (error) {
+    console.error('建材リストの端末保存に失敗しました', error);
+    window.alert(error?.message || '建材の変更を保存できませんでした。');
+    if (!refreshMaterialRow(materialId)) refreshMaterialList();
+    refreshRecordView();
+    return null;
+  }
+}
+
+/**
  * level・分析要否・採取数・採取場所・採取日等のcontrol値をedit-actionsへ渡し、必要な画面を再描画する。
  */
 async function updateMaterialControl(control) {
@@ -485,8 +501,8 @@ async function updateMaterialControl(control) {
     return;
   }
 
-  const result = updateMaterialControlValue(control);
-  if (!result.changed) return;
+  const result = runMaterialListEdit(() => updateMaterialControlValue(control), materialId);
+  if (!result?.changed) return;
 
   // 分析要否はツールバー集計も変わるため全体更新。それ以外は行だけ差し替える。
   if (field === 'analysisRequired') refreshMaterialList();
@@ -514,8 +530,8 @@ function updateSamplePartsFromChecklist(materialId) {
     .map((input) => String(input.value || '').trim())
     .filter(Boolean);
 
-  const result = updateMaterialSampleParts(materialId, selected);
-  if (!result.changed) return;
+  const result = runMaterialListEdit(() => updateMaterialSampleParts(materialId, selected), materialId);
+  if (!result?.changed) return;
 
   const details = inputs[0]?.closest('[data-material-multi-select]');
   const summary = details?.querySelector('.material-multi-select-summary');
@@ -537,7 +553,8 @@ function updateSamplePartsFromChecklist(materialId) {
  * 建材名称変更をedit-actionsへ委譲し、重複/未入力エラーをUI表示する。成功時は仕上表等の関連画面も更新する。
  */
 function updateMaterialName(materialId, rawValue) {
-  const result = updateMaterialNameValue(materialId, rawValue);
+  const result = runMaterialListEdit(() => updateMaterialNameValue(materialId, rawValue), materialId);
+  if (!result) return;
   if (result.error) window.alert(result.error);
   if (result.refreshConnected) {
     refreshConnectedViews();
@@ -550,7 +567,8 @@ function updateMaterialName(materialId, rawValue) {
  * 調査備考の更新をedit-actionsへ委譲し、変更があれば関連画面を再描画する。
  */
 function updateMaterialNote(materialId, rawValue) {
-  const result = updateMaterialNoteValue(materialId, rawValue);
+  const result = runMaterialListEdit(() => updateMaterialNoteValue(materialId, rawValue), materialId);
+  if (!result) return;
   if (result.refreshConnected) {
     refreshConnectedViews();
     return;
@@ -562,7 +580,8 @@ function updateMaterialNote(materialId, rawValue) {
  * 分析結果/分析備考の文字列更新をedit-actionsへ渡す。保存後は一覧とRecord Viewを同期表示する。
  */
 function updateMaterialAnalysisText(materialId, field, rawValue) {
-  const result = updateMaterialAnalysisTextValue(materialId, field, rawValue);
+  const result = runMaterialListEdit(() => updateMaterialAnalysisTextValue(materialId, field, rawValue), materialId);
+  if (!result) return;
   if (result.refreshList) refreshMaterialList();
   if (result.refreshRecordView) refreshRecordView();
 }

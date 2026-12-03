@@ -138,6 +138,14 @@
 - **未確認**：実現場の写真担当と仕上表担当の端末間同期、PC/iPad・圏外復帰・担当交代時の引継ぎ、実Firestore/OneDrive通信と帳票の実機動作。既存本番案件を実通信テストには使わない。端末キャッシュやIndexedDBを消去しない。review/currentはv0.2.0.6 `46fd8cba2d8ebebbbffe40deea3b4b2f92f75ba3`へユーザーの「そしたら公開しよう」をレビュー公開承認として非強制fast-forward済み。mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。正式版確定・公開は別承認。
 - **レビュー公開結果（2026-12-03）**：レビュー用`review/current`を`012b2315c434318f77ceb6224b703ab8381cec5b`から`46fd8cba2d8ebebbbffe40deea3b4b2f92f75ba3`へ**force=false・expected SHA照合・Fast-forward**で更新。公開 [run 47019036832](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47019036832) のNode 22/24両方success、deploy-review success、Firebase CLI `Deploy complete!`・commit status `firebase-review=success` を確認。公開先：https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html （Firebase提示のチャンネル期限 2027-01-02 02:22:21 UTC）。GitHub/CLI経由の配信確認であり、ユーザー端末上での最新バージョン表示・SWキャッシュ更新・実画面動作は未確認。本番main/Firestore/OneDriveのレコードは変更なし。今回のレビュー更新は静的配信のみ（レビューと本番はFirebase/Firestore共通なので、実案件でレビューを使った試験書込みは禁止）。
 
+### v0.2.0.7 Q-01 建材リスト通常編集の保存失敗対策（本スレッド担当）
+
+- **承認**：2026-12-03、ユーザー「うんすすめていいよ」。前会話のQ-01修正範囲（通常の建材リスト編集を端末へ確定した後に表示変更、失敗時の未変更・警告、圏外・再起動・保存障害の自動テスト）に対する開発承認。Q-02一括更新仕様の改変、Firestoreデータ構造変更、R採番変更、写真/OneDrive変更、レビュー/正式版公開は未承認。
+- **変更方針**：`setAndPersistMaterialRecord`で先に`queueRelatedRecordsForProject`の耐久`putUnsentBatch`へ対象material1件を確定し、成功後にだけStoreへ反映。登録失敗は例外を上位へ通知して従来値を維持。sampleは外部キュー送信しない。建材リストUIの通常編集5経路はエラーをcatchし、通知・該当行再描画・RecordView更新。オフライン時は耐久キューの成功をもってローカル変更を有効にする。関連操作の一括保存経路は流用するが、Q-02の複数建材まとめ処理はこの修正対象外。
+- **実装対象**：`src/js/materials/material-list-persistence.js`, `src/js/materials/material-list-controller.js`, `tests/material-save-v0207.mjs`, `tests/run-regression.sh`, `tests/material-r-number-v0206.mjs`（版番号の期待値のみ更新）、版番号3ファイル。バージョンv0.2.0.7。develop上のみ。保存されるFirestore schema、Record IDは不変。
+- **検証目標**：未送信キュー書込/読取失敗時にStore/キュー/通知が変わらない、圏外成功と再起動復元、通常編集アクション複数種、サンプル隔離、画面警告・再描画、R001互換、共通CI Node 22/24。実Firestore/OneDrive通信、実端末試験、レビュー/本番公開は実施しない。
+- **状態**：実装コード・テスト準備済み。CI結果を確認し、次の更新でコミット/検証結果/未完了事項を明記する。
+
 ## 3. main側修正の取り込み
 
 v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正はdevelopへ取り込み済み。新しいレビュー用ワークフローはdevelopのみで確定、mainには次回の正式版・本番公開承認時に取り込む。今後の本番個別修正は取り込み要否を記録する。

@@ -21,6 +21,7 @@ node --check tests/photo-safety-v0203.mjs
 node --check tests/history-safety-v0204.mjs
 node --check tests/finish-structure-v0205.mjs
 node --check tests/material-r-number-v0206.mjs
+node --check tests/material-save-v0207.mjs
 
 # Check module and offline app shell references
 printf '%s\n' "Check module and offline app shell references"
@@ -100,6 +101,7 @@ node tests/photo-safety-v0203.mjs
 node tests/history-safety-v0204.mjs
 node tests/finish-structure-v0205.mjs
 node tests/material-r-number-v0206.mjs
+node tests/material-save-v0207.mjs
 
 # Historical multi-building behavior regressions still present on develop
 node --check tests/sample-11C.mjs
