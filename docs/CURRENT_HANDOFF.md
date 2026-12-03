@@ -4,23 +4,32 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（SHIRABEは正式版v0.2.1のみ反映・レビュー版据え置き、公開未承認）
+最終確認：2026-12-03　更新者：ChatGPT（SHIRABE入り正式版v0.2.1候補の版整合・回帰CI合格、本番公開未承認）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | **v0.2.1.1（正式版向け未公開変更を含む開発コード）** / コード更新最終 `b6c8e8baea7d6e41b3fc1fe33ea60fb5ba02791b`（SHIRABE登録名、版更新、テスト追加。正式版確定時にv0.2.1へ改番する） |
+| 開発（develop） | **v0.2.1（正式版公開候補・未公開）** / バージョン修正最終 `807a2f96efee135230d997f930106edb0325b376`（SHIRABE登録名を含み、3区切りに統一。後続文書コミットあり） |
 | レビュー（review/current） | **v0.2.1.0** / `3183f1d4a1221c998dbb660e83d4a983991e064a`（2026-12-03 Node 22/24・Firebase review配信成功。実機は未確認） |
-| main・developの関係 | developはSHIRABE登録名のv0.2.1.1へ先行。review/currentはv0.2.1.0のまま、mainはv0.2.0のまま |
+| main・developの関係 | developはSHIRABE入り正式版v0.2.1公開候補。review/currentは従来名v0.2.1.0を維持。mainはv0.2.0で未変更 |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47051396767](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47051396767) v0.2.1.1候補 `b6c8e8ba` Node 22・24とも成功 |
+| develop CI | [run 47052457961](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47052457961) v0.2.1正式版候補 `807a2f96` Node 22・24とも成功 |
 | review | [run 47049988035](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47049988035) v0.2.1.0 Node 22/24・Firebase配信成功（firebase-review status成功、固定URLは従来と同じ） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | **ユーザー希望でSHIRABEへの登録名変更は正式版v0.2.1のみ反映。レビューv0.2.1.0は従来名のまま据え置き、v0.2.1.1のレビュー公開は行わない。正式版候補の3区切り改番・CIと確定・本番公開は所定の別承認。mainはv0.2.0。** |
+| 次の開発 | **SHIRABE入りv0.2.1正式版公開候補に改番済みでNode 22/24 CI合格。正式版内容の確認と本番公開の個別承認待ち。レビューv0.2.1.0は従来名のまま維持、本番mainはv0.2.0で未変更。** |
 
 ## 2. 作業別ブロック（承認範囲・状態）
+
+### 【正式版公開候補】v0.2.1（2026-12-03／develop CI合格・本番公開未承認）
+
+- **今回の承認範囲**：ユーザー「では正式版行こうか」を、直前に案内した『3区切りへの統一・再テスト・公開候補の確定準備』を進める指示として実施。**mainへのpushは本番自動デプロイのため、リリース対象SHAと結果を提示したのち別途明示承認を得る**。レビューをv0.2.1.1に更新する意図はなく、レビューv0.2.1.0は旧ホーム登録名で維持。
+- **実施変更**：`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`の版コメント・APP_CACHE、`tests/material-r-number-v0206.mjs`の期待値をv0.2.1.1→**v0.2.1**に統一。最終コードSHA `807a2f96efee135230d997f930106edb0325b376`。作業前のdevelop SHA `adbd7ef10a524f440a43f2c5d6139cb62a51a722`との比較で変更は上記4ファイルのみ（4コミット）。業務ロジック／Record／Firestore／OneDrive／CSS／アプリ内の表示名には変更なし。
+- **含める既存改善**：v0.2.0.1〜v0.2.0.12の既存レビュー済み品質改善（写真の端末保存・閲覧／Q-01通常編集保存失敗対策／Q-07・Q-21データ保護／Q-09仕上表構造保存／Q-12 Undo/Redo競合保護／Q-22のR001採番運用維持／G1保存整合性／G2仕上表処理／G3表示・PDF／G4 Q-18 Store通知・共通化／v0.2.0.12のホーム起動障害修正）。**Q-19 CSS整理、G5新調査モードは含めない**。今回正式版のみの追加としてPWAホーム登録名をSHIRABE（manifest name・short_name、iOS meta）に変更する。レビューには反映していない。
+- **検証**：[develop CI run 47052457961](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47052457961)でNode.js 22・24とも全共有回帰テストsuccess。GitHubで`src/version.json`・appConfig.version・Service Worker APP_CACHEのv0.2.1一致、appConfig.mode=stable・revision空、manifest SHIRABEの設定を再取得確認。本番Actions`firebase-hosting-deploy.yml`はmainへのpush時に同じ全テスト・3区切り版番号の条件・exact main SHAを検証後、本番Hostingへ自動配信する。
+- **未検証・注意**：Chromeで前版ホーム操作が復旧した旨のユーザー報告はあるが、v0.2.1正式版の本番サイト・iOS/Androidホーム登録名・iPad・圏外起動/更新・本番Firestore/OneDrive実通信・複数端末共同編集の今回の実機検証は**未実施**。reviewと本番はFirebase/OneDriveの業務データを共有するため、実案件への試験書込みは禁止。既存ホームアイコンは改名の自動反映が保証されず、端末内未送信データの保全前にPWAを削除しない。
+- **公開前の停止条件**：①SHIRABE入りv0.2.1の対象最終SHAとテスト結果をユーザーへ提示、②正式版内容の確認・**本番公開の個別承認**、③main現在SHAとdevelopの祖先関係を最終確認、④forceなしfast-forward、⑤GitHub Actions本番deployのtest(22/24)・stable version gate・deploy成功を確認、⑥実配信確認とタグ作成可否（タグ作成API未確認、できなければ未作成と記録）。本番デプロイの失敗は文書ルールに従い停止・原因報告、無承認の設定変更・再デプロイはしない。
 
 ### 【ホーム登録名】SHIRABE／正式版v0.2.1のみ（2026-12-03／develop CI合格、レビュー公開は行わない）
 
@@ -282,7 +291,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-**ユーザー承認によりSHIRABEのホーム登録名は正式版v0.2.1だけに反映する。developの実装とNode 22/24 CIは合格済み。レビュー版v0.2.1.0の登録名は変更せず、v0.2.1.1のレビュー公開は行わない。次工程は正式版v0.2.1向けの3区切り改番・版整合テスト・変更差分の最終確認。ただし正式版確定とmainへの本番公開はそれぞれ別承認。Q-19 CSSとG5新機能は対象外。**
+**SHIRABE入り正式版v0.2.1候補の3区切り版番号統一・Node 22/24回帰テストが成功。review/currentはv0.2.1.0の従来登録名で維持、mainはv0.2.0のまま。次はリリース対象SHA・未検証範囲を提示して本番公開の個別承認を得る。承認前にmainを更新しない。Q-19 CSSとG5新機能は対象外。**
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
 2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G4（G4はQ-18のみ）はレビュー公開済み。Q-19はCSS慎重指示により後日別工程。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
