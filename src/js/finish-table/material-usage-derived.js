@@ -5,7 +5,7 @@ import * as finishRecordStore from '../store/finish-record-store.js';
 import * as materialRecordStore from '../store/material-record-store.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistMaterialForProject } from '../sync/project-record-persistence.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { roomLocationKey, roomLocationDisplay, roomLocationFieldLabel, resolveRoomLocation } from './room-location.js';
 import { normalizeRoomId } from '../records/room-id.js';
 
@@ -15,12 +15,13 @@ function materialUsageDisplay(record, options = {}) {
   return buildingId && buildingId !== 'A' && place ? `${buildingId}-${place}` : place;
 }
 
-export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc', options = {}) {
-  const shouldPersist = options.persist !== false;
-  const finishRecords = finishRecordStore.getAll().filter((record) => record.status === 'active' && record.materialId);
+/**
+ * 保存前の仕上表候補から建材派生値を計算する純粋処理。
+ * Storeへの書込み・通信はここでは行わない。
+ */
+export function deriveMaterialUsageChanges(finishRecords, materials, { touch = true } = {}) {
   const byMaterial = new Map();
-
-  finishRecords.forEach((record) => {
+  finishRecords.filter(record => record.status === 'active' && record.materialId).forEach(record => {
     if (!byMaterial.has(record.materialId)) byMaterial.set(record.materialId, { parts: [], places: [] });
     const item = byMaterial.get(record.materialId);
     const part = String(record.part || '').trim();
@@ -28,25 +29,40 @@ export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc
     if (part && !item.parts.includes(part)) item.parts.push(part);
     if (place && !item.places.includes(place)) item.places.push(place);
   });
-
-  materialRecordStore.batch(() => {
-    materialRecordStore.getAll().forEach((material) => {
-      const derived = byMaterial.get(material.materialId) || { parts: [], places: [] };
-      const part = derived.parts.join('、');
-      const usageLocation = derived.places.join('、');
-      if (material.part === part && material.usageLocation === usageLocation) return;
-      const next = {
-        ...material,
-        part,
-        usageLocation,
-        fieldEditedAt: shouldPersist
-          ? touchFieldEditedAt(material.fieldEditedAt, ['part', 'usageLocation'])
-          : { ...(material.fieldEditedAt || {}) }
-      };
-      materialRecordStore.set(next);
-      if (shouldPersist) persistMaterialForProject(getCurrentProject(), next, source);
-    });
+  return materials.flatMap(material => {
+    const derived = byMaterial.get(material.materialId) || { parts: [], places: [] };
+    const part = derived.parts.join('、');
+    const usageLocation = derived.places.join('、');
+    if (material.part === part && material.usageLocation === usageLocation) return [];
+    return [{
+      ...material,
+      part,
+      usageLocation,
+      fieldEditedAt: touch
+        ? touchFieldEditedAt(material.fieldEditedAt, ['part', 'usageLocation'])
+        : { ...(material.fieldEditedAt || {}) }
+    }];
   });
+}
+
+export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc', options = {}) {
+  const shouldPersist = options.persist !== false;
+  const changes = deriveMaterialUsageChanges(
+    finishRecordStore.getAll(), materialRecordStore.getAll(), { touch: shouldPersist }
+  );
+  if (!changes.length) return [];
+  if (shouldPersist) {
+    const project = getCurrentProject();
+    if (!project?.isSample) {
+      if (!project?.projectId) throw new Error('案件がありません。');
+      const result = queueRelatedRecordsForProject(project, changes.map(record => ({
+        recordType: 'material', recordId: record.materialId, operation: 'set', record
+      })), source);
+      if (result.queuedCount !== changes.length) throw new Error('関連建材の保存に失敗しました。');
+    }
+  }
+  materialRecordStore.batch(() => changes.forEach(record => materialRecordStore.set(record)));
+  return changes;
 }
 
 function materialUsageSortKey(record) {
