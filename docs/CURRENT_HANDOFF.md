@@ -4,34 +4,36 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（重要：v0.2.0.11更新後の操作不能をユーザー報告・原因調査中／G5停止）
+最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.11起動障害の原因確認・v0.2.0.12をdevelop修正／CI待ち）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.11 / `8c16e1da80427eba557c1e616ff349ac084f73fc`（G4 Q-18と直前HANDOFF・Node 22/24 CI成功。今回のHANDOFF更新は別コミット） |
+| 開発（develop） | v0.2.0.12 / `069a9400ad5e5f76f64adeac42297f2a549a1a9a`（ホーム起動修正・回帰テスト・版更新。今回のHANDOFF追記は別コミット） |
 | レビュー（review/current） | v0.2.0.11 / `8c16e1da80427eba557c1e616ff349ac084f73fc`（2026-12-03 Firebase配信成功・実機未確認） |
-| main・developの関係 | G4レビュー公開時点でdevelopとreview/currentが同一`8c16e1da`。本HANDOFF更新後はdevelopの文書コミット分だけ先行。mainはv0.2.0で変更なし |
+| main・developの関係 | developは起動不具合修正のv0.2.0.12でレビューv0.2.0.11より先行。review/current v0.2.0.11、main v0.2.0は変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47036894937](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036894937) Node 22・24とも成功（公開対象`8c16e1da`） |
+| develop CI | [run 47042274755](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042274755) v0.2.0.12修正・新回帰テスト。2026-12-03現在pending（結果待ち）。本HANDOFFコミットのCIも別途確認 |
 | review | [run 47039046964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47039046964) v0.2.0.11 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | **最優先：v0.2.0.11の更新直後、仕上表が開かず全ボタン無反応との実機報告。原因未確定。G5・Q-19は停止。公開と本番反映を保留。** |
+| 次の開発 | **最優先：v0.2.0.8から入ったサンプル初期化の「案件がありません。」例外によりv0.2.0.11画面操作不能。v0.2.0.12をdevelopで修正・CI待ち。G5/Q-19停止。レビュー公開は別承認待ち。** |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【優先障害】v0.2.0.11更新直後に仕上表・ボタン操作不能（2026-12-03／調査中）
+### 【優先障害】v0.2.0.11更新後の操作不能 → v0.2.0.12ホーム起動修正（2026-12-03／develop CI待ち）
 
-- **ユーザー実機報告**：「前よくあったけど アプデ後仕上表とか開かないボタンも押せない何もできないの状況」。更新画面のダウンロード/適用中で止まる話ではなく、**更新後の画面は表示されるが仕上表もその他のボタンも操作できない**とのこと。過去にも類似事象あり。発生端末、ブラウザコンソール、Service Worker状態、同期済み件数・再起動後の再現は未確認。**復旧・再発防止の確認前に解決済みとしない**。
-- **直前変更**：v0.2.0.11はG4 Q-18で3 Storeの通知・batch部分を`record-store-notifier.js`へ分離。最初に写真Storeの4つの補助関数を誤除去したが、その後復元済みでNode 22/24 CI [47036894937](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036894937)が合格。Q-19 CSSは差分なし。レビュー配信 [47039046964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47039046964)はHosting成功。ただし実機のアプリ起動とJSイベント登録の検証は未実施だった。
-- **静的確認の結果**：v0.2.0.10→.11の実行ファイル差分は3 Store、`record-store-notifier.js`新規、`app-config.js`、`service-worker.js`、`version.json`（＋テスト／文書）。共通Storeは現時点でexport不足を確認できず、写真helperも復元済み。Firebase Hosting`public=src`で新モジュールは配信対象・SW APP_SHELLにも記載。
-- **重要な仮説（未確定）**：`src/js/app-update.js`の`reloadLatestApp`は`preparePwaUpdate`が`null`、または`activatePreparedPwaUpdate`が`false`でも`location.reload()`へ進む。このため、SW未切替のまま新しいJavaScript資材を再読み込みする可能性がある。旧SWのnetwork-first・キャッシュフォールバック、`cache.addAll(APP_SHELL)`の大量資材プリキャッシュ、iOS/PWAキャッシュ混在などとの関連を調査する。過去にもSW切替とキャッシュ混在の不具合歴があるが、今回の直接原因と断定しない。単にStoreコードのJS例外の可能性も保留。
-- **端末データ保護**：LocalStorage／IndexedDB／未送信キュー／写真／SWキャッシュを一括削除しない。アプリの削除・再インストール・サイトデータ消去をユーザーに勧めない。ページ再起動は利用端末の状態を確認して慎重に。別Safariタブで動作を確かめてもローカルデータの移行とはみなさない。
-- **作業制限**：G5を中断。review/current v0.2.0.11とmain v0.2.0の公開は現時点でそのまま（勝手なrollbackや再公開は未実施）。今後のG5開発、Q-19 CSS編集、main反映は禁止。詳細な検証と必要な修正範囲を提示して対応を進める。ユーザーの更新前ローカルデータを消す回復操作はしない。
-- **次の調査**：①端末で再起動後の状態、Safariからの新規タブ起動との比較、可能ならJSコンソール・Networkの失敗読み込みを確認、②旧/new SWの制御と資材世代の整合性・更新時タイムアウトを再現、③起動時の全モジュール読み込みを実ブラウザで煙テストに追加、④旧版での復旧・修正後の試験は実機/未送信キュー保護を条件に行う。
- 
+- **実機症状・確定証拠**：ユーザー報告「アップデート後、仕上表やボタンを押せず、バージョン確認ボタンだけ反応する」。Chromeでreview v0.2.0.11を直接開いても再現。F12 Consoleの実エラー：`Uncaught Error: 案件がありません。`、stack `refreshMaterialUsageDerivedFields (material-usage-derived.js:63:38) → seedInitialFinishRecords (finish-table-sample-seed.js:264:3) → initializeSampleProjectSnapshot (sample-session.js:19:3) → initHome (home-init.js:24:3)`。バージョンボタンは`initHome`先頭で登録されるが、新規作成等のボタンは末尾`initializeHome`で登録されるため、途中の例外で全操作が停止する。エラーログと経路のコード照合で直接原因を特定。以前に起こった類似不具合のすべてが同一原因かは不明。
+- **導入時点の特定**：v0.2.0.6/7の`refreshMaterialUsageDerivedFields`は実案件なしでもサンプルの派生値をStoreへ計算可能だった。v0.2.0.8 G1で保存成功後のStore更新へ変更し、`shouldPersist`が真で現在案件なしなら`throw new Error('案件がありません。')`を追加。一方、`finish-table-sample-seed.js`側はv0.2.0.6〜11を通して`refreshMaterialUsageDerivedFields('seed-initial-finish')`を呼び続けていた。したがってv0.2.0.8以降の保存チェックとサンプル起動の組合せが直接原因。v0.2.0.11のStore notifier自体は当該例外の直接原因ではない。
+- **修正承認**：ユーザーに直接原因、対象ファイル、変更前後、非対象、テスト条件を提示し「うんすすめていいよ」でdevelopでのコード修正・自動テストを承認。review/current・main公開やデータ削除は未承認。
+- **修正内容**：`src/js/finish-table/finish-table-sample-seed.js`のサンプル派生値呼出を`refreshMaterialUsageDerivedFields('seed-initial-finish', { persist: false })`に変更。**サンプルのpart・usageLocationは再計算し、現在案件がないときもエラーにせず、未送信キュー・Firestoreを変更せず、fieldEditedAtを更新しない。**`src/js/finish-table/material-usage-derived.js`の実案件保存ガードと通常の保存パスはそのまま維持。
+- **回帰テスト**：`tests/home-startup-sample-v02012.mjs`を追加。実際の`refreshMaterialUsageDerivedFields`・`seedInitialFinishRecords`・`initializeSampleProjectSnapshot`・`initHome`の関数コードをメモリ上の依存で実行。①実案件未選択の永続化を拒否、②サンプルの派生値だけ計算しQueue呼出0・timestamp無変更・Store清掃、③ホーム初期化を最後まで通し、`home-controller.js`の実`bindHomeEvents`で新規作成・サンプル・チュートリアルのクリックが動作することを検証。Firestore/OneDrive/LocalStorageへの実通信・実書込なし。`tests/run-regression.sh`に構文チェック・実行を追加、旧テストは削除/緩和なし。
+- **開発版・未変更範囲**：v0.2.0.12で`src/config/app-config.js`・`src/version.json`・`src/service-worker.js`の版を更新。実装コード最終`069a9400ad5e5f76f64adeac42297f2a549a1a9a`（HANDOFF追記は別）。実案件保存/同期、Record構造、R001採番、写真ルール、CSS、Service Workerの更新アルゴリズムは変更なし。レビューv0.2.0.11、本番v0.2.0は不変。
+- **テスト状態**：GitHub Actions [47042274755](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042274755)がpendingで未完了。**CI合格・実機復旧・レビュー配信はまだ確認していない。** CI実行結果を確認し、不合格なら承認範囲内で修正する。HANDOFF追記後の最終コミットCIも確認する。
+- **残課題・停止条件**：レビュー公開はCI合格コミットを提示して別承認を得る。実機の起動/更新後動作はレビュー公開後ユーザーが確認。以前のアップデート経路のSW切替未確認reloadは独立した潜在リスクとして残るが、今回の直接原因ではなく今回は修正対象外。端末保存・未送信キュー・写真・キャッシュを消去しない。G5は実機復旧の確認まで停止、Q-19 CSSも後日別工程。
+
+
 ### v0.2.0 複数棟・保存同期・正式版反映（別スレッド担当）
 
 - 状況：ユーザーから正式版反映完了の報告あり。本番公開とCIの成功、当時のmain・developの一致をGitHubで確認した。その後レビュー用Actionsのみ変更した。以前の11Mの不合格は現在のCI結果ではない。
@@ -239,7 +241,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-**最優先：v0.2.0.11アップデート後の画面全体操作不能を切り分け、ユーザーの端末データを保持したまま復旧させる。G5は障害解消まで停止。**
+**最優先：v0.2.0.12サンプル起動修正のCI合格を確認する。レビュー公開は合格済みコミットを提示して別承認を取得し、外部非接続サンプルで実機再確認。G5は障害解消まで停止。**
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
 2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G4（G4はQ-18のみ）はレビュー公開済み。Q-19はCSS慎重指示により後日別工程。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
