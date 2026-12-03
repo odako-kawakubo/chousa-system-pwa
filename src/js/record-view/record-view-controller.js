@@ -44,8 +44,10 @@ export function initializeRecordView() {
 
   document.getElementById('recordViewRefreshButton')?.addEventListener('click', refreshRecordView);
 
-  // 上部タブから「レコード」を開くたび、現在のStore内容を読み直す。
-  document.querySelector('.tabs .tab[data-tab="records"]')?.addEventListener('click', refreshRecordView);
+  // クリックだけでなく案内操作からのタブ切替でも、最新の案件Recordを表示する。
+  window.addEventListener('chousa:tab-change', (event) => {
+    if (event.detail?.currentTab === 'records') refreshRecordView();
+  });
 
   // 初期DOMを空のままにしない。レコードタブ自体は非表示なので起動時コストは小さい。
   refreshRecordView();
