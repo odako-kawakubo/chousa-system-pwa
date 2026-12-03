@@ -174,8 +174,8 @@ export async function renderOutputPdfPreview({
     setPreviewStatus(root, '実際に出力されるPDFを1ページずつ表示しています。');
     updatePreviewControls(root);
   } catch (error) {
-    console.error('実PDFレビュー生成に失敗しました', error);
     if (serial !== renderSerial) return;
+    console.error('実PDFレビュー生成に失敗しました', error);
 
     host.innerHTML = '<div class="output-preview-error">PDFレビューを生成できませんでした。</div>';
     setPreviewStatus(
