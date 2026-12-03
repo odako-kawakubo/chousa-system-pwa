@@ -17,6 +17,7 @@ import * as photoRecordStore from '../store/photo-record-store.js';
 import { resolveRoomLocation, resolveSamplingBoardPlace } from '../finish-table/room-location.js';
 import { PHOTO_TYPES, SHOOTING_TYPES, isSamplingPhotoUnorganized, isVisualPhotoUnorganized } from '../records/photo-record.js';
 import { resolveEditorOriginalPhoto } from './photo-original-source.js';
+import { photoRemoteErrorMessage } from './photo-remote-reader.js';
 import {
   BOARD_POSITION_LABELS,
   BOARD_SIZE_LABELS,
@@ -287,7 +288,7 @@ function ensureRoot() {
   root.hidden = true;
   root.innerHTML = `
     <div class="photo-board-editor-shell">
-      <div class="photo-board-editor-stage"><canvas data-photo-board-editor-canvas></canvas><span class="photo-board-editor-image-status" data-editor-image-status hidden></span></div>
+      <div class="photo-board-editor-stage"><canvas data-photo-board-editor-canvas></canvas><div class="photo-board-editor-image-status" data-editor-image-state hidden><span data-editor-image-status></span><button type="button" class="btn small" data-editor-image-retry hidden>元画像を再取得</button></div></div>
       <aside class="photo-board-editor-controls">
         <div class="photo-board-editor-head"><b>看板編集</b><button class="btn small" type="button" data-editor-close>閉じる</button></div>
         <div class="photo-board-editor-sequence-hint" data-editor-sequence-hint hidden></div>
@@ -341,11 +342,30 @@ function renderControls() {
 /**
  * 画像BlobをObject URL経由でHTMLImageElementとしてdecodeし、Canvas描画可能状態で返す。
  */
-function setEditorImageStatus(message = '') {
+function setEditorImageStatus(message = '', { retry = false } = {}) {
+  const state = root?.querySelector('[data-editor-image-state]');
   const label = root?.querySelector('[data-editor-image-status]');
-  if (!label) return;
-  label.textContent = message;
-  label.hidden = !message;
+  const button = root?.querySelector('[data-editor-image-retry]');
+  if (state) state.hidden = !message;
+  if (label) label.textContent = message;
+  if (button) button.hidden = !retry;
+
+  // 画面に元画像が確定していないとき、過去のフォームから編集・保存できないようにする。
+  const canEdit = Boolean(originalImage) && !message;
+  root?.querySelectorAll('.photo-board-editor-controls input, .photo-board-editor-controls select, .photo-board-editor-controls button')
+    .forEach((control) => {
+      if (control.matches('[data-editor-close]')) return;
+      if (!canEdit) {
+        if (control.dataset.imageGuardDisabled === undefined) {
+          control.dataset.imageGuardDisabled = control.disabled ? '1' : '0';
+        }
+        control.disabled = true;
+      } else if (control.dataset.imageGuardDisabled !== undefined) {
+        // 読込前にもともと無効だった操作は無効のまま復元する。
+        control.disabled = control.dataset.imageGuardDisabled === '1';
+        delete control.dataset.imageGuardDisabled;
+      }
+    });
 }
 
 /** 次の画像を読む前に前の画像を消す。旧renderコールバックも無効化する。 */
@@ -505,7 +525,7 @@ async function reflectSamplingPlace_() {
  * 現在session内のdirty entryを順に保存する。画像合成とRecord更新はpersistence moduleへ委譲する。
  */
 async function saveSession_() {
-  if (!active || saving) return;
+  if (!active || !originalImage || saving || switching) return;
   saving = true;
   try {
     const dirtyEntries = session.ids.map((photoId) => session.entries.get(photoId)).filter((entry) => entry?.dirty);
@@ -547,28 +567,31 @@ async function activateIndex_(index) {
 
   const sessionRevision = editorSessionRevision;
   switching = true;
+  session.index = index;
+  active = null;
   clearEditorImage();
+  const fields = root?.querySelector('[data-editor-fields]');
+  if (fields) fields.textContent = '';
   setEditorImageStatus('元画像を読み込んでいます…');
   try {
     const loaded = await loadOriginalImageForEntry_(entry, sessionRevision);
     if (sessionRevision !== editorSessionRevision) return false;
     if (!loaded) {
-      setEditorImageStatus('元画像を取得できませんでした。');
-      window.alert('元写真を取得できませんでした。OneDrive上の元画像を確認してください。');
+      setEditorImageStatus('この写真の元画像が見つかりません。OneDrive接続と保存先を確認してください。', { retry: true });
       return false;
     }
-    session.index = index;
     active = entry;
-    setEditorImageStatus();
     renderControls();
+    setEditorImageStatus();
     updateHistoryButtons();
     renderPreview();
     return true;
   } catch (error) {
+    console.warn('看板編集の元画像取得に失敗しました。', { photoId, error });
     if (sessionRevision === editorSessionRevision) {
-      setEditorImageStatus('元画像を取得できませんでした。');
+      setEditorImageStatus(photoRemoteErrorMessage(error), { retry: true });
     }
-    throw error;
+    return false;
   } finally {
     if (sessionRevision === editorSessionRevision) switching = false;
   }
@@ -620,13 +643,10 @@ async function startSession_(photoIds) {
   session = { ids, index: 0, entries };
   root.hidden=false;
   document.body.classList.add('photo-board-edit-open');
-  const opened = await activateIndex_(0);
-  if (!opened) {
-    // 途中で別の編集Sessionへ移っていた場合は、新Sessionを閉じない。
-    if (session.ids === ids) closeEditorInternal_('cancel');
-    return false;
-  }
-  return true;
+  // 元画像の取得に失敗しても、閉じる・再取得できる編集画面を保持する。
+  // trueは編集画面が開いたことを意味し、画像取得・編集可能状態を意味しない。
+  await activateIndex_(0);
+  return session.ids === ids;
 }
 
 /**

@@ -667,8 +667,13 @@ export function initializePhotoTab() {
     getPhotoSource: previewSourceForPhoto,
     getCompareTargets: compareTargetsForViewer,
     onEditPhoto: async (photoId) => {
-      const opened = await openPhotoBoardEditor(photoId);
-      if (opened) closePhotoViewer();
+      try {
+        const opened = await openPhotoBoardEditor(photoId);
+        if (opened) closePhotoViewer();
+      } catch (error) {
+        console.error('写真編集画面を開けませんでした。', error);
+        window.alert(`看板編集を開始できませんでした。\n${error.message || error}`);
+      }
     }
   });
 

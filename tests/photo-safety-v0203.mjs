@@ -68,6 +68,12 @@ function deferred() {
 
   result=await api.fetchRemoteCompletedPhotoWithReference({...direct,completedItemId:'STALE'});
   assert.equal(result.ref.itemId,'FOUND'); // verified missing item can recover by unique name
+  // 旧Recordの欠損値を文字列化した "undefined" はOneDrive IDとして使わない。
+  result=await api.fetchRemoteCompletedPhotoWithReference({...direct,completedItemId:'undefined'});
+  assert.equal(result.ref.itemId,'FOUND');
+  const original=await api.fetchRemoteOriginalPhotoWithReference({...photo,originalItemId:null});
+  assert.equal(original.ref.itemId,'FOUND');
+  assert.equal(folders.at(-1).itemId,'ORIGINAL');
 
   children=[{file:{},name:'E-6-外壁-5_03.jpg',driveId:'DRIVE',itemId:'A'},
     {file:{},name:'E-6-外壁-5_03_ID-1.jpg',driveId:'DRIVE',itemId:'B'}];
@@ -180,7 +186,7 @@ function deferred() {
   }
   const api=new Function('URL','Image','resolveEditorOriginalPhoto','Blob',`
     let originalImage=null,originalUrl='',renderToken=0,editorSessionRevision=1,imageLoadRevision=0;
-    let root={querySelector:()=>null};
+    let root={querySelector:()=>null,querySelectorAll:()=>[]};
     let clearCount=0;
     let canvas={width:200,height:100,getContext:()=>({clearRect:()=>clearCount++})};
     ${selected}
@@ -221,4 +227,108 @@ function deferred() {
   assert.match(viewer,/showViewerDownloadError/);
   assert.match(viewer,/data-photo-viewer-retry/);
   console.log('Photo thumbnail / full viewer error and retry wiring PASS');
+}
+
+
+// 正式版側で元画像が欠けた端末に相当する状態を検証。
+// 編集画面を黒いまま放置せず、失敗理由と再取得操作を保持し、誤保存を防ぐ。
+{
+  const source=read('src/js/photos/photo-board-editor.js');
+  const begin=source.indexOf('async function activateIndex_(index) {');
+  const end=source.indexOf('\n/**\n * 閉じる操作時',begin);
+  assert.ok(begin>=0 && end>begin);
+  const api=new Function('photoRemoteErrorMessage',`
+    let switching=false,saving=false,editorSessionRevision=4,active={record:{photoId:'OLD'}};
+    let originalImage={width:120,height:90},loadFailure=true;
+    const statuses=[],renders=[];
+    const session={ids:['OLD','NEW'],index:0,entries:new Map([
+      ['OLD',{record:{photoId:'OLD'}}],['NEW',{record:{photoId:'NEW'}}]
+    ])};
+    const root={querySelector:(s)=>s==='[data-editor-fields]'?{textContent:''}:null};
+    function clearEditorImage(){originalImage=null;}
+    function setEditorImageStatus(text, options={}){statuses.push({text,options});}
+    async function loadOriginalImageForEntry_(){
+      if(loadFailure) throw Object.assign(Error('OneDriveの読み取り権限がありません。'),{status:403});
+      originalImage={width:200,height:150};return true;
+    }
+    function renderControls(){renders.push('controls');}
+    function updateHistoryButtons(){renders.push('history');}
+    function renderPreview(){renders.push('preview');}
+    ${source.slice(begin,end)}
+    return {activateIndex_, setLoadFailure:value=>{loadFailure=value;},
+      state:()=>({active,index:session.index,originalImage,turning:switching,statuses,renders})};
+  `)(err=>err.message);
+  assert.equal(await api.activateIndex_(1),false);
+  let state=api.state();
+  assert.equal(state.index,1);
+  assert.equal(state.active,null);
+  assert.equal(state.originalImage,null);
+  assert.equal(state.turning,false);
+  assert.match(state.statuses.at(-1).text,/読み取り権限/);
+  assert.equal(state.statuses.at(-1).options.retry,true);
+  assert.deepEqual(state.renders,[]);
+  api.setLoadFailure(false);
+  assert.equal(await api.activateIndex_(1),true);
+  state=api.state();
+  assert.equal(state.active.record.photoId,'NEW');
+  assert.ok(state.originalImage);
+  assert.deepEqual(state.renders,['controls','history','preview']);
+  assert.equal(state.statuses.at(-1).text,'');
+  assert.match(source,/if \(!active \|\| !originalImage \|\| saving \|\| switching\) return/);
+
+  const statusSource=source.slice(
+    source.indexOf('function setEditorImageStatus('),source.indexOf('/** 次の画像を読む前に',source.indexOf('function setEditorImageStatus('))
+  );
+  const close={dataset:{},disabled:false,matches:s=>s==='[data-editor-close]'};
+  const save={dataset:{},disabled:false,matches:()=>false};
+  const undo={dataset:{},disabled:true,matches:()=>false};
+  const wrapper={hidden:true},message={textContent:''},retry={hidden:true};
+  const view={
+    querySelector:s=>({
+      '[data-editor-image-state]':wrapper,'[data-editor-image-status]':message,
+      '[data-editor-image-retry]':retry
+    })[s]||null,
+    querySelectorAll:()=>[close,save,undo]
+  };
+  const controls=new Function('root',`
+    let originalImage=null;
+    ${statusSource}
+    return {status:setEditorImageStatus,setImage:value=>{originalImage=value;}};
+  `)(view);
+  controls.status('画像取得失敗',{retry:true});
+  assert.equal(save.disabled,true);
+  assert.equal(undo.disabled,true);
+  assert.equal(close.disabled,false);
+  assert.equal(retry.hidden,false);
+  assert.equal(wrapper.hidden,false);
+  controls.setImage({width:100,height:100});
+  controls.status();
+  assert.equal(save.disabled,false);
+  assert.equal(undo.disabled,true); // 取得前から無効の履歴操作は無効を維持
+  assert.equal(wrapper.hidden,true);
+  // エラーメッセージは消え、編集ボタンの無効状態を正しく復元する。
+  console.log('Photo board editor failed original fetch: safe UI, retry, no stale save PASS');
+}
+
+{
+  const source=read('src/js/photos/photo-board-editor.js');
+  const start=source.indexOf('async function startSession_(photoIds) {');
+  const end=source.indexOf('\n/**\n * 単一photoId',start);
+  assert.ok(start>0 && end>start);
+  const api=new Function('photoRecordStore',`
+    let saving=false,switching=false,editorSessionRevision=0,imageLoadRevision=0,active=null;
+    let session={ids:[],index:-1,entries:new Map()};
+    const root={hidden:true},document={body:{classList:{add:()=>{}}}};
+    function ensureRoot(){}
+    function createEntry_(record){return {record};}
+    function clearEditorImage(){}
+    function setEditorImageStatus(){}
+    async function activateIndex_(){return false;} // intentional image retrieval failure
+    ${source.slice(start,end)}
+    return {startSession_,state:()=>({hidden:root.hidden,ids:session.ids})};
+  `)({get:id=>({photoId:id})});
+  assert.equal(await api.startSession_(['PIC']),true);
+  assert.equal(api.state().hidden,false);
+  assert.deepEqual(api.state().ids,['PIC']);
+  console.log('Photo board editor stays actionable when initial load fails PASS');
 }

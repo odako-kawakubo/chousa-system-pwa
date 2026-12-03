@@ -9,9 +9,14 @@ import { getCurrentProject, getProjectSyncMeta } from '../projects/project-store
 import { getPhotoUploadFileName, getCollisionPhotoFileName } from './photo-filename.js';
 import { PHOTO_TYPES } from '../records/photo-record.js';
 
+function usableItemId(value) {
+  const id = String(value ?? '').trim();
+  return id && id !== 'undefined' && id !== 'null' ? id : '';
+}
+
 function directRef(record, variant) {
   const driveId = String(record?.oneDriveDriveId || '').trim();
-  const itemId = String((variant === 'original' ? record?.originalItemId : record?.completedItemId) || '').trim();
+  const itemId = usableItemId(variant === 'original' ? record?.originalItemId : record?.completedItemId);
   return driveId && itemId ? { driveId, itemId } : null;
 }
 
