@@ -701,9 +701,9 @@ grep -q "record-field-merge.js" src/service-worker.js || { echo "M-04 merge modu
 test -f src/js/finish-table/finish-table-history-persistence.js
 grep -q "persistUndoRedoSnapshotDiff" src/js/finish-table/finish-table-controller.js || { echo "M-02 undo/redo persistence hook missing"; exit 1; }
 grep -q "touchFieldEditedAt" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 history restore does not refresh fieldEditedAt"; exit 1; }
-grep -q "status: 'deleted'" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone status missing"; exit 1; }
-grep -q "operation: 'set'" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone set operation missing"; exit 1; }
-grep -q "touchFieldEditedAt(previous.fieldEditedAt, 'status')" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone edit metadata missing"; exit 1; }
+grep -q "status:'deleted'" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone status missing"; exit 1; }
+grep -q "operation:'set'" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone set operation missing"; exit 1; }
+grep -q "next=stamp({...current,status:'deleted'},fields)" src/js/finish-table/finish-table-history-persistence.js || { echo "M-02 material tombstone edit metadata missing"; exit 1; }
 grep -q "persistFinishForProject(project, record, 'finish-sparse-cell')" src/js/finish-table/finish-table-persistence.js || { echo "M-02 sparse finish persistence is not awaitable"; exit 1; }
 grep -q "finish-table-history-persistence.js" src/service-worker.js || { echo "M-02 history persistence module missing from app shell"; exit 1; }
 

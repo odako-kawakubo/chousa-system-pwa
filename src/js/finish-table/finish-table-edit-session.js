@@ -13,6 +13,7 @@
 import { setFocusedInputKey } from './finish-table-state.js';
 import { runRecordTransaction } from './finish-table-record-transaction.js';
 import { recordHistory } from './finish-table-history.js';
+import { getCurrentProject } from '../projects/project-store.js';
 import {
   closeCandidatePopup,
   restoreDynamicRegisterButton
@@ -79,7 +80,7 @@ export function completeCellEdit(input, mutate) {
   setFocusedInputKey(null);
 
   runRecordTransaction(mutate);
-  if (before) recordHistory(before);
+  if (before) recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
   onHistoryChanged();
 
   pendingEditSnapshot = null;
@@ -93,7 +94,7 @@ export function completeCellEdit(input, mutate) {
  */
 export function finalizePendingEdit(currentValue) {
   if (pendingEditSnapshot && currentValue !== pendingEditBeforeValue) {
-    recordHistory(pendingEditSnapshot);
+    recordHistory(pendingEditSnapshot, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
     onHistoryChanged();
   }
   pendingEditSnapshot = null;

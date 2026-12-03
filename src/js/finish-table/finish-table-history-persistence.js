@@ -1,7 +1,7 @@
 /**
- * Undo/RedoでStore全体を復元した後、復元前後の差分だけをFirestoreへ反映する。
- * 履歴snapshot内の古いfieldEditedAtはそのまま戻さず、
- * Undo/Redo自体を新しい編集として変更項目だけ現在時刻でtouchする。
+ * Undo/Redoで当該操作の差分のみを適用・永続化する。
+ * スナップショットのreplaceAllは禁止。別端末が変更した無関係レコード/項目は保持し、
+ * 同じ項目の変更競合は保存前に検出して操作全体を中止する。
  */
 import * as finishRecordStore from '../store/finish-record-store.js';
 import * as materialRecordStore from '../store/material-record-store.js';
@@ -9,128 +9,180 @@ import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { sparseFinishEntry } from './finish-table-persistence.js';
+import { runRecordTransaction } from './finish-table-record-transaction.js';
 
-const FINISH_META_FIELDS = new Set([
-  'updatedAt','updatedDevice','fieldEditedAt','inputId','finishId'
-]);
-const MATERIAL_META_FIELDS = new Set([
-  'updatedAt','updatedDevice','fieldEditedAt','color','photoCount',
-  'materialId','materialNo','inputId','baseName','suffixLetter'
-]);
+const META = Object.freeze({
+  finish: new Set(['finishId','updatedAt','updatedDevice','fieldEditedAt']),
+  material: new Set(['materialId','updatedAt','updatedDevice','fieldEditedAt','color','photoCount','materialNo','inputId','baseName','suffixLetter'])
+});
 
 function recordMap(records, idField) {
-  return new Map((records || []).map((record) => [String(record?.[idField] || ''), record]));
+  return new Map((records || []).filter(record => record?.[idField])
+    .map(record => [String(record[idField]),record]));
 }
-
 function sameValue(a, b) {
   if (Array.isArray(a) || Array.isArray(b)) return JSON.stringify(a || []) === JSON.stringify(b || []);
-  if (a && typeof a === 'object' || b && typeof b === 'object') return JSON.stringify(a || {}) === JSON.stringify(b || {});
+  if ((a && typeof a === 'object') || (b && typeof b === 'object')) return JSON.stringify(a || {}) === JSON.stringify(b || {});
   return String(a ?? '') === String(b ?? '');
 }
-
-function changedBusinessFields(previous, next, metaFields) {
-  const keys = new Set([...Object.keys(previous || {}), ...Object.keys(next || {})]);
-  return [...keys].filter((field) => !metaFields.has(field) && !sameValue(previous?.[field], next?.[field]));
+function businessFields(a, b, kind) {
+  return [...new Set([...Object.keys(a || {}),...Object.keys(b || {})])]
+    .filter(field => !META[kind].has(field));
+}
+function changedFields(a, b, kind) {
+  return businessFields(a,b,kind).filter(field => !sameValue(a?.[field],b?.[field]));
+}
+function conflict(kind,id,field = '') {
+  const message = field
+    ? '他端末または別の操作で更新された項目があるため、戻る／進む操作を中止しました。'
+    : '戻る／進む操作の対象Recordが変更されているため、操作を中止しました。';
+  const error = new Error(message);
+  error.code = 'HISTORY_CONFLICT';
+  error.recordType = kind;
+  error.recordId = id;
+  error.field = field;
+  return error;
+}
+function stamp(record, fields) {
+  const timestamps = (fields || []).map(field => Number(record?.fieldEditedAt?.[field] || 0));
+  const timestamp = Math.max(Date.now(),...timestamps.map(value => value + 1));
+  return {
+    ...record,
+    fieldEditedAt: touchFieldEditedAt(record?.fieldEditedAt,fields,timestamp),
+    updatedAt: new Date(timestamp).toISOString()
+  };
+}
+function fullBusinessSame(a,b,kind) {
+  return changedFields(a,b,kind).length === 0;
+}
+function isSafeMaterialTombstone(current,target) {
+  return current?.status === 'deleted'
+    && fullBusinessSame({ ...current, status:target?.status },target,'material');
 }
 
-function stampRestoredRecord(previousCurrent, restored, metaFields) {
-  const fields = changedBusinessFields(previousCurrent, restored, metaFields);
-  if (!fields.length) return { record: restored, fields };
+/** before/afterを履歴に保持し、current全体ではなく差分があるIDだけを計画する。 */
+export function planHistoryStep(entry, direction, currentSnapshot) {
+  if (!entry || !['undo','redo'].includes(direction)) throw new Error('履歴の操作方向が不正です。');
+  const source = direction === 'undo' ? entry.after : entry.before;
+  const target = direction === 'undo' ? entry.before : entry.after;
+  const expected = direction === 'undo' ? entry.undoExpected : entry.redoExpected;
+  const updates={finish:[],material:[]};
+  const finalMaps={};
+  for(const kind of ['finish','material']) {
+    const idField=kind==='finish'?'finishId':'materialId';
+    const oldMap=recordMap(source?.[kind],idField);
+    const targetMap=recordMap(target?.[kind],idField);
+    const expectedMap=recordMap(expected?.[kind],idField);
+    const currentMap=recordMap(currentSnapshot?.[kind],idField);
+    const nextMap=new Map(currentMap);
+    const ids=new Set([...oldMap.keys(),...targetMap.keys()]);
+    for(const id of ids) {
+      const old=oldMap.get(id)||null;
+      const desired=targetMap.get(id)||null;
+      const delta=changedFields(old,desired,kind);
+      if(!delta.length && Boolean(old)===Boolean(desired)) continue;
+      const current=currentMap.get(id)||null;
+      const baseline=expectedMap.get(id)||null;
+      let next=null;
+      let fields=[];
+      if(old && desired) {
+        if(!current || !baseline) throw conflict(kind,id);
+        // 同じIDの無関係な項目が変わっていても、そこは現在値のまま保持する。
+        fields=delta;
+        for(const field of fields) {
+          if(!sameValue(current[field],baseline[field])) throw conflict(kind,id,field);
+        }
+        next=stamp({...current,...Object.fromEntries(fields.map(field=>[field,desired[field]]))},fields);
+      } else if(old && !desired) {
+        // この操作で生成したRecordのみ削除対象。以後、誰かが編集していれば消さない。
+        if(!current || !baseline || !fullBusinessSame(current,baseline,kind)) throw conflict(kind,id);
+        if(kind==='material') {
+          fields=['status'];
+          next=stamp({...current,status:'deleted'},fields);
+        }
+      } else if(!old && desired) {
+        // Undoで消した建材はtombstoneを再活性化。その他の別Recordを誤上書きしない。
+        if(current && !(kind==='material' && baseline && isSafeMaterialTombstone(current,desired))) {
+          throw conflict(kind,id);
+        }
+        fields=businessFields(null,desired,kind);
+        next=stamp({...desired, fieldEditedAt:{...(current?.fieldEditedAt || desired.fieldEditedAt || {})}},fields);
+      }
+      if(next) nextMap.set(id,next);
+      else nextMap.delete(id);
+      updates[kind].push({id,previous:current,next,fields});
+    }
+    finalMaps[kind]=nextMap;
+  }
+
+  // 建材新規登録のUndoで、他のセルが新しくその建材を参照していれば削除を拒否する。
+  const newlyTombstoned=new Set(updates.material
+    .filter(change=>change.previous?.status!=='deleted' && change.next?.status==='deleted')
+    .map(change=>change.id));
+  if(newlyTombstoned.size) {
+    for(const finish of finalMaps.finish.values()) {
+      if(finish.status !== 'deleted' && newlyTombstoned.has(String(finish.materialId || ''))) {
+        throw conflict('material',String(finish.materialId),'materialId');
+      }
+    }
+  }
   return {
-    record: {
-      ...restored,
-      fieldEditedAt: touchFieldEditedAt(previousCurrent?.fieldEditedAt, fields),
-      updatedAt: new Date().toISOString()
-    },
-    fields
+    finishUpdates:updates.finish,
+    materialUpdates:updates.material,
+    beforeFinish:currentSnapshot.finish||[],
+    afterFinish:[...finalMaps.finish.values()]
   };
 }
 
-export async function persistUndoRedoSnapshotDiff(before, restored, source = 'finish-history-restore') {
-  const project = getCurrentProject();
-  if (!project?.projectId || project.isSample) {
-    return { ok:true, skipped:true, finishCount:0, materialCount:0, queuedCount:0 };
+/** Queueの原子的なローカル保存が成功してから、変更のあったIDだけStoreへ反映する。 */
+export function persistUndoRedoSnapshotDiff(entry, direction, source = 'finish-history-restore') {
+  const project=getCurrentProject();
+  if(!project?.projectId || (entry?.projectId && entry.projectId!==project.projectId)) {
+    throw new Error('案件が切り替わったため、戻る／進む操作を中止しました。');
+  }
+  const current={
+    finish:finishRecordStore.exportSnapshot(),
+    material:materialRecordStore.exportSnapshot()
+  };
+  const planned=planHistoryStep(entry,direction,current);
+  const finishEntries=[];
+  const materialEntries=[];
+  if(!project.isSample) {
+    for(const update of planned.finishUpdates) {
+      if(!update.next) {
+        finishEntries.push({recordType:'finish',recordId:update.id,operation:'delete',record:update.previous});
+      }else {
+        const entryToQueue=sparseFinishEntry(project,update.next,planned.afterFinish,
+          update.previous,planned.beforeFinish);
+        if(entryToQueue) finishEntries.push(entryToQueue);
+      }
+    }
+    for(const update of planned.materialUpdates) {
+      if(!update.next) continue;
+      // materialの削除は物理deleteではなくstatus='deleted'のtombstone。
+      materialEntries.push({
+        recordType:'material', recordId:update.id, operation:'set',record:update.next
+      });
+    }
+    // 失敗時はStoreと履歴cursorの両方を未変更にする。
+    queueRelatedRecordsForProject(project,[...finishEntries,...materialEntries],source);
   }
 
-  const beforeFinish = recordMap(before?.finish, 'finishId');
-  const restoredFinish = recordMap(restored?.finish, 'finishId');
-  const beforeMaterial = recordMap(before?.material, 'materialId');
-  const restoredMaterial = recordMap(restored?.material, 'materialId');
-
-  // 復元された業務値を、Undo/Redoそのものを行った現在時刻でstampする。
-  restoredFinish.forEach((restoredRecord, id) => {
-    const previous = beforeFinish.get(id);
-    const { record, fields } = stampRestoredRecord(previous || null, restoredRecord, FINISH_META_FIELDS);
-    if (!previous || fields.length) finishRecordStore.set(record);
-  });
-  restoredMaterial.forEach((restoredRecord, id) => {
-    const previous = beforeMaterial.get(id);
-    const { record, fields } = stampRestoredRecord(previous || null, restoredRecord, MATERIAL_META_FIELDS);
-    if (!previous || fields.length) materialRecordStore.set(record);
-  });
-
-  const finalFinish = finishRecordStore.exportSnapshot();
-  const finalMaterial = materialRecordStore.exportSnapshot();
-  const finalFinishMap = recordMap(finalFinish, 'finishId');
-  const finalMaterialMap = recordMap(finalMaterial, 'materialId');
-
-  const finishEntries = [];
-  finalFinish.forEach((record) => {
-    const previous = beforeFinish.get(String(record.finishId || '')) || null;
-    if (previous && !changedBusinessFields(previous, record, FINISH_META_FIELDS).length) return;
-    const entry = sparseFinishEntry(project, record, finalFinish, previous, before?.finish || []);
-    if (entry) finishEntries.push(entry);
-  });
-  beforeFinish.forEach((previous, id) => {
-    if (finalFinishMap.has(id)) return;
-    finishEntries.push({
-      recordType: 'finish',
-      recordId: previous.finishId,
-      operation: 'delete',
-      record: previous
+  runRecordTransaction(()=>{
+    planned.finishUpdates.forEach(update=>{
+      if(update.next) finishRecordStore.set(update.next);
+      else finishRecordStore.remove(update.id);
+    });
+    planned.materialUpdates.forEach(update=>{
+      if(update.next) materialRecordStore.set(update.next);
+      else materialRecordStore.remove(update.id);
     });
   });
-
-  const materialEntries = [];
-  finalMaterial.forEach((record) => {
-    const previous = beforeMaterial.get(String(record.materialId || '')) || null;
-    if (previous && !changedBusinessFields(previous, record, MATERIAL_META_FIELDS).length) return;
-    materialEntries.push({
-      recordType: 'material',
-      recordId: record.materialId,
-      operation: 'set',
-      record
-    });
-  });
-  beforeMaterial.forEach((previous, id) => {
-    if (finalMaterialMap.has(id)) return;
-    // materialは差分同期で削除を伝えられるよう物理deleteせずtombstoneを保存する。
-    const tombstone = {
-      ...previous,
-      status: 'deleted',
-      updatedAt: new Date().toISOString(),
-      fieldEditedAt: touchFieldEditedAt(previous.fieldEditedAt, 'status')
-    };
-    materialEntries.push({
-      recordType: 'material',
-      recordId: previous.materialId,
-      operation: 'set',
-      record: tombstone
-    });
-  });
-
-  try {
-    const result = queueRelatedRecordsForProject(project, [...finishEntries, ...materialEntries], source);
-    return {
-      ok: true,
-      finishCount: finishEntries.length,
-      materialCount: materialEntries.length,
-      queuedCount: result.queuedCount,
-      skippedCount: result.skippedCount
-    };
-  } catch (error) {
-    finishRecordStore.replaceAll(before?.finish || []);
-    materialRecordStore.replaceAll(before?.material || []);
-    throw error;
-  }
+  return {
+    ok:true,finishCount:finishEntries.length,materialCount:materialEntries.length,
+    snapshot:{
+      finish:finishRecordStore.exportSnapshot(),
+      material:materialRecordStore.exportSnapshot()
+    }
+  };
 }

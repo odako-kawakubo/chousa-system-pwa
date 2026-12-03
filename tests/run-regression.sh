@@ -18,6 +18,7 @@ node --check tests/multi-building-11K.mjs
 node --check tests/output-11L.mjs
 node --check tests/integration-shared.mjs
 node --check tests/photo-safety-v0203.mjs
+node --check tests/history-safety-v0204.mjs
 
 # Check module and offline app shell references
 printf '%s\n' "Check module and offline app shell references"
@@ -94,6 +95,7 @@ node tests/output-11L.mjs
 printf '%s\n' "Verify shared integration contract"
 node tests/integration-shared.mjs
 node tests/photo-safety-v0203.mjs
+node tests/history-safety-v0204.mjs
 
 # Historical multi-building behavior regressions still present on develop
 node --check tests/sample-11C.mjs

@@ -1,91 +1,53 @@
 /**
- * src/js/finish-table/finish-table-history.js
- *
- * 仕上表全体に対する「戻る／進む」（Undo/Redo）専用の
- * 履歴スタックだけを持つモジュール。
- *
- * 何を取得しているか：
- *   何も取得しない。呼び出し側（finish-table-controller.js）が渡す
- *   スナップショット（finish-table-state.jsのgetUndoableSnapshot()の戻り値）
- *   を積み下ろしするだけで、状態の中身は一切解釈しない。
- *
- * 何を判定しているか：
- *   履歴が積めるか（canUndo/canRedo）だけ。
- *
- * どこへ書き込んでいるか：
- *   このモジュール内のメモリ上の配列（past/future）のみ。保存・外部通信は行わない。
- *
- * 他の状態との関係（重要）：
- *   ・コピー専用の「戻す」（finish-table-state.jsのroomCopy.done/backups）とは
- *     別物。「戻す」＝コピー機能専用のUndo、「戻る／進む」＝仕上表全体の
- *     操作履歴、という役割分担を維持する（このファイルはroomCopyの中身を
- *     直接は触らない。スナップショットにroomCopyが含まれていても、
- *     中身を見ずにまるごと保存・復元するだけ）。
- *   ・selectedRoomKey等の入力選択状態、collapsedFloors（階の折りたたみ）とは
- *     完全に独立しており、このファイルはそれらの存在を知らない
- *     （finish-table-state.js側のgetUndoableSnapshot()が、何を対象に含めるかを決める）。
- *   ・階の折りたたみ開閉・内部外部切替・カラー表示・チップ入力ON/OFF・
- *     簡易リスト開閉は、この履歴の対象に含めない
- *     （finish-table-controller.js側が、これらの操作ではrecordHistory()を
- *     呼ばないことで対象外にしている）。
+ * 仕上表のUndo/Redo履歴。
+ * UI全体のSnapshotを差し替えず、操作前後の差分だけを記録する。
+ * 変更の実適用と耐久化はfinish-table-history-persistence.jsが行う。
  */
-
-/** @type {any[]} 戻る用スタック（末尾が直近）。 */
 const past = [];
-
-/** @type {any[]} 進む用スタック（末尾が直近にUndoしたもの）。 */
 const future = [];
 
-/**
- * 対象操作の直前に呼ぶ。操作前のスナップショットをpast側へ積み、
- * 新しい操作が発生したのでredo履歴（future）は破棄する。
- *
- * @param {any} beforeSnapshot 操作前の状態（finish-table-state.jsのgetUndoableSnapshot()）
- */
-export function recordHistory(beforeSnapshot) {
-  past.push(beforeSnapshot);
+function snapshotClone(snapshot = {}) {
+  return {
+    finish: (snapshot.finish || []).map(record => ({ ...record, fieldEditedAt: { ...(record.fieldEditedAt || {}) } })),
+    material: (snapshot.material || []).map(record => ({ ...record, fieldEditedAt: { ...(record.fieldEditedAt || {}) } }))
+  };
+}
+function snapshotSame(a, b) {
+  const normalize = records => (records || [])
+    .map(record => Object.fromEntries(Object.entries(record).filter(([key]) =>
+      !['updatedAt','updatedDevice','fieldEditedAt'].includes(key))))
+    .sort((left,right) => String(left.finishId || left.materialId).localeCompare(String(right.finishId || right.materialId)));
+  return JSON.stringify(normalize(a?.finish)) === JSON.stringify(normalize(b?.finish))
+    && JSON.stringify(normalize(a?.material)) === JSON.stringify(normalize(b?.material));
+}
+
+export function recordHistory(before, after, projectId = '') {
+  if (!before || !after || snapshotSame(before, after)) return false;
+  const first = snapshotClone(before);
+  const last = snapshotClone(after);
+  past.push({ before:first, after:last, projectId:String(projectId || ''), undoExpected:last, redoExpected:first });
   future.length = 0;
+  return true;
 }
 
-/** @returns {boolean} 戻る操作が可能か。 */
-export function canUndo() {
-  return past.length > 0;
-}
+export function canUndo() { return past.length > 0; }
+export function canRedo() { return future.length > 0; }
+export function peekUndo() { return past.at(-1) || null; }
+export function peekRedo() { return future.at(-1) || null; }
 
-/** @returns {boolean} 進む操作が可能か。 */
-export function canRedo() {
-  return future.length > 0;
+/** 実際の同期キュー確定・Store反映が成功してからのみcursorを移動する。 */
+export function commitUndo(entry, actualSnapshot) {
+  if (past.at(-1) !== entry) throw new Error('戻る操作の履歴が変更されました。');
+  past.pop();
+  entry.redoExpected = snapshotClone(actualSnapshot);
+  future.push(entry);
 }
-
-/**
- * 戻る。現在のスナップショット（呼び出し側が渡す）をredo用に積み、
- * 直前に保存しておいた「操作前スナップショット」を返す。
- * 履歴が無ければ何もせずnullを返す。
- *
- * @param {any} currentSnapshot 戻る操作時点の「現在の状態」
- * @returns {any|null} 復元すべきスナップショット
- */
-export function popUndo(currentSnapshot) {
-  if (!past.length) return null;
-  const snapshot = past.pop();
-  future.push(currentSnapshot);
-  return snapshot;
+export function commitRedo(entry, actualSnapshot) {
+  if (future.at(-1) !== entry) throw new Error('進む操作の履歴が変更されました。');
+  future.pop();
+  entry.undoExpected = snapshotClone(actualSnapshot);
+  past.push(entry);
 }
-
-/**
- * 進む。popUndoの逆方向。
- *
- * @param {any} currentSnapshot 進む操作時点の「現在の状態」
- * @returns {any|null} 復元すべきスナップショット
- */
-export function popRedo(currentSnapshot) {
-  if (!future.length) return null;
-  const snapshot = future.pop();
-  past.push(currentSnapshot);
-  return snapshot;
-}
-
-/** 初期化時に呼ぶ。履歴を空にする（サンプル案件の再読込時など）。 */
 export function resetHistory() {
   past.length = 0;
   future.length = 0;

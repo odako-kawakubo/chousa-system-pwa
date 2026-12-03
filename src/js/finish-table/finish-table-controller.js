@@ -62,7 +62,7 @@ import {
   showFinishConfirm,
   updateStickyMetrics
 } from './finish-table-renderer.js';
-import { recordHistory, canUndo, canRedo, popUndo, popRedo, resetHistory } from './finish-table-history.js';
+import { recordHistory, canUndo, canRedo, peekUndo, peekRedo, commitUndo, commitRedo, resetHistory } from './finish-table-history.js';
 import { persistUndoRedoSnapshotDiff } from './finish-table-history-persistence.js';
 import { initSimpleList, renderSimpleList } from '../materials/simple-list.js';
 import {
@@ -365,41 +365,29 @@ function scrollToAddedFloor(floorKey) {
   });
 }
 
-/** 「戻る／進む」ボタンを配線する。コピー専用の「戻す」とは別の履歴。 */
+/** 操作に含まれる差分だけ復元し、永続化成功後に履歴cursorを移動する。 */
 function bindUndoRedoButtons() {
-  document.getElementById('finishUndoBtn')?.addEventListener('click', async () => {
-    if (!isTutorialActionAllowed('finish.history.undo')) return;
-    const before = getUndoableSnapshot();
-    const restored = popUndo(before);
-    if (restored) {
-      restoreUndoableSnapshot(restored);
-      try {
-        await persistUndoRedoSnapshotDiff(before, restored, 'finish-history-undo');
-      } catch (error) {
-        // popUndoで動いた履歴cursorも元へ戻す。
-        popRedo(restored);
-        window.alert(error?.message || '戻る操作を端末に保存できませんでした。');
-      }
+  const applyHistory=(direction)=>{
+    const entry=direction==='undo'?peekUndo():peekRedo();
+    if(!entry) return;
+    const source=direction==='undo'?'finish-history-undo':'finish-history-redo';
+    try {
+      const result=persistUndoRedoSnapshotDiff(entry,direction,source);
+      if(direction==='undo') commitUndo(entry,result.snapshot);
+      else commitRedo(entry,result.snapshot);
+    } catch(error) {
+      // 競合・端末保存失敗は全操作中止。変更前のStoreと履歴を維持する。
+      window.alert(error?.message || '履歴操作を保存できませんでした。');
+    } finally {
       refreshFromStores();
+      updateUndoRedoButtons();
     }
-    updateUndoRedoButtons();
+  };
+  document.getElementById('finishUndoBtn')?.addEventListener('click',()=>{
+    if(isTutorialActionAllowed('finish.history.undo')) applyHistory('undo');
   });
-  document.getElementById('finishRedoBtn')?.addEventListener('click', async () => {
-    if (!isTutorialActionAllowed('finish.history.redo')) return;
-    const before = getUndoableSnapshot();
-    const restored = popRedo(before);
-    if (restored) {
-      restoreUndoableSnapshot(restored);
-      try {
-        await persistUndoRedoSnapshotDiff(before, restored, 'finish-history-redo');
-      } catch (error) {
-        // popRedoで動いた履歴cursorも元へ戻す。
-        popUndo(restored);
-        window.alert(error?.message || '進む操作を端末に保存できませんでした。');
-      }
-      refreshFromStores();
-    }
-    updateUndoRedoButtons();
+  document.getElementById('finishRedoBtn')?.addEventListener('click',()=>{
+    if(isTutorialActionAllowed('finish.history.redo')) applyHistory('redo');
   });
 }
 
@@ -426,22 +414,6 @@ function getUndoableSnapshot() {
 }
 
 /**
- * getUndoableSnapshot()で取得したスナップショットへ両Storeを復元する。
- * runRecordTransaction()では両Storeの更新通知をbatch()でまとめる。
- * この仕上表自身は従来どおり復元完了後にrefreshFromStores()を1回だけ呼ぶ。
- * replaceAll()も通常通知を使い、外部ViewはStore.subscribe()だけで更新へ追従する。
- * 仕上表自身は従来どおり直後のrefreshFromStores()で1回だけ確定描画する。
- */
-function restoreUndoableSnapshot(snapshot) {
-  if (!snapshot) return;
-  runRecordTransaction(() => {
-    finishRecordStore.replaceAll(snapshot.finish);
-    materialRecordStore.replaceAll(snapshot.material);
-  });
-  refreshFromStores();
-}
-
-/**
  * Undo/Redo対象の操作を、操作前スナップショットの記録とセットで実行する。
  * mutate自体はrunRecordTransaction()でくるみ、Store通知はbatch()でまとめる。
  * 実行後に仕上表自身はrefreshFromStores()を1回だけ呼ぶ。
@@ -456,7 +428,7 @@ function withHistory(mutate) {
   runRecordTransaction(() => {
     result = mutate();
   });
-  recordHistory(before);
+  recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
   updateUndoRedoButtons();
   refreshFromStores();
   return result;

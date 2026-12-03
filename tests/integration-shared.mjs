@@ -509,18 +509,23 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 }
 
 
-// Undo/Redo must queue finish/material changes together and restore the history cursor on failure.
+// Q-12: Undo/Redo must commit only changed Record IDs and preserve cursor on conflict.
 {
   const persistence=read('../src/js/finish-table/finish-table-history-persistence.js');
-  assert.ok(persistence.includes('queueRelatedRecordsForProject(project, [...finishEntries, ...materialEntries], source)'));
-  assert.ok(persistence.includes('finishRecordStore.replaceAll(before?.finish || [])'));
-  assert.ok(persistence.includes('materialRecordStore.replaceAll(before?.material || [])'));
-  assert.ok(persistence.includes("status: 'deleted'"));
-  assert.ok(!persistence.includes("recordType: 'material',\n      recordId: previous.materialId,\n      operation: 'delete'"));
+  const history=read('../src/js/finish-table/finish-table-history.js');
+  assert.ok(persistence.includes('queueRelatedRecordsForProject(project,[...finishEntries,...materialEntries],source)'));
+  assert.ok(persistence.includes('planHistoryStep(entry,direction,current)'));
+  assert.ok(!persistence.includes('finishRecordStore.replaceAll('));
+  assert.ok(!persistence.includes('materialRecordStore.replaceAll('));
+  assert.ok(persistence.includes("status:'deleted'"));
+  assert.ok(persistence.includes("operation:'set'"));
+  assert.ok(history.includes('peekUndo()'));
+  assert.ok(history.includes('commitUndo(entry, actualSnapshot)'));
   const controller=read('../src/js/finish-table/finish-table-controller.js');
-  assert.ok(controller.includes('popRedo(restored);'));
-  assert.ok(controller.includes('popUndo(restored);'));
-  console.log('Undo redo related persistence and history rollback contract PASS');
+  assert.ok(controller.includes('persistUndoRedoSnapshotDiff(entry,direction,source)'));
+  assert.ok(controller.includes('commitUndo(entry,result.snapshot)'));
+  assert.ok(controller.includes('commitRedo(entry,result.snapshot)'));
+  console.log('Q-12 diff-only Undo/Redo and cursor durability contract PASS');
 }
 
 // Completed-photo edits can affect representative records too; metadata must queue as one group.
@@ -708,18 +713,14 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   console.log('Finish cursor stays behind when sparse-cache persistence fails PASS');
 }
 
-// Phase 4: Undo/Redo material removals use a tombstone so delta sync can transmit deletion.
+// Q-12: material created in this operation becomes a tombstone, not a physical delete.
 {
   const source=read('../src/js/finish-table/finish-table-history-persistence.js');
-  const start=source.indexOf('beforeMaterial.forEach((previous, id) => {');
-  const end=source.indexOf('\n  });',start)+6;
-  const block=source.slice(start,end);
-  assert.ok(block.includes("status: 'deleted'"));
-  assert.ok(block.includes("operation: 'set'"));
-  assert.ok(!block.includes("operation: 'delete'"));
-  console.log('Undo material deletion is transmitted as an updatedAt tombstone PASS');
+  assert.ok(source.includes("next=stamp({...current,status:'deleted'},fields)"));
+  assert.ok(source.includes("recordType:'material', recordId:update.id, operation:'set'"));
+  assert.ok(!source.includes("recordType:'material',recordId:update.id,operation:'delete'"));
+  console.log('Q-12 material tombstone delta remains syncable PASS');
 }
-
 
 // Phase 4: only confirmed finish baselines may be persisted and used for delta restore.
 {
