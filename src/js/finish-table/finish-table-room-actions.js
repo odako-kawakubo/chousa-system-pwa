@@ -58,7 +58,9 @@ export function commitRoomField(roomKey, field, rawValue) {
     finishRecordStore.batch(() => nextRecords.forEach((record) => finishRecordStore.set(record)));
 
     if (dataField === 'roomNo' || dataField === 'roomName') {
-      refreshMaterialUsageDerivedFields('room-common-edit', { persist: false });
+      // 部屋ラベル変更の影響は、この部屋で使われる建材に限る。
+      const materialIds = new Set(records.map(record => record.materialId).filter(Boolean));
+      refreshMaterialUsageDerivedFields('room-common-edit', { persist: false, materialIds });
     }
 
     const project = getCurrentProject();
