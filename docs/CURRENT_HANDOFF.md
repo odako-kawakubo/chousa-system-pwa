@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（Q-07・Q-21データ保護）
+最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.3写真保護・表示修正）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.2 / `f291f49b1d9bd1c86189f06e4490e3a30746e387`（Q-07・Q-21修正、自動テスト合格。完了記録追記のコミットは別） |
-| レビュー（review/current） | v0.2.0.1 / `34ee5fcae3b679bbc68b4ca9ac6db26bde4f4580`（公開成功） |
-| main・developの関係 | 検証済みSHA時点でdevelopが13コミット先行・behind 0。差分は文書・Workflow・テスト、src/差分なし |
+| 開発（develop） | v0.2.0.3 / `6cc1ea27ac1517ddaefeaec1e06ee12fac934130`（写真修正の実装CI合格。HANDOFF追記は別コミット） |
+| レビュー（review/current） | v0.2.0.2 / `b083e3c62b93c8be457df2917cdcc062ccc9ab6c`（レビュー公開成功。v0.2.0.3は未公開） |
+| main・developの関係 | developが22コミット先行・behind 0。写真保存・表示、テスト、文書・Workflowの変更を含む |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 46818635439](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46818635439) Node 22・24成功（v0.2.0.1） |
-| review | [run 46818686774](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46818686774) 共通CI・Firebase配信成功。従来URL。実機未確認 |
+| develop CI | [run 47000963275](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47000963275) Node 22・24成功（v0.2.0.3） |
+| review | [run 46996802877](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996802877) v0.2.0.2の共通CI・Firebase配信成功。v0.2.0.3は未公開 |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | 通常開発へ移行。次回レビュー版はv0.2.0.2を想定 |
+| 次の開発 | v0.2.0.3のレビュー公開承認待ち。写真以外のQ項目は別範囲で扱う |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -80,15 +80,31 @@
 - 公開後検証：配信先 `version.json` / `service-worker.js` の直接取得はWeb側アクセス制約により未確認。iPad・PC・スマートフォンでの実機起動、圏外再起動、複数端末同期、Firestore実通信は未検証。レビューと本番はFirebaseプロジェクトが共通であるため、実案件をテストに使用しない。main `7ad51610469c92c0373a62347f5e5f08bdc52626` は変化なし。本番公開・版の正式確定は未承認、未実施。
 - HANDOFF追記のためのdevelopの新規コミットは公開対象とは別であり、review/currentは検証済みSHA `b083e3c62b93c8be457df2917cdcc062ccc9ab6c` を維持する。
 
+
+### v0.2.0.3 写真保存・他端末表示・看板編集（本スレッド担当）
+
+- 承認：2026-12-03、Q-11・他端末の写真/サムネイル取得不良・拡大画像表示・看板編集で前画像が残る不具合を同じ開発版で修正する提示に対し、ユーザーが「うんそれでいこうかな」と回答。解析で判明した原因と関連する既存経路までを対象とする。Q-17など新調査モード、PDF性能、写真ID/Recordスキーマ変更、OneDrive既存ファイルの移動・削除、レビュー/本番公開は対象外。
+- 開始時：develop `1d73d3c7a965433d069f0831457c29463784d3e8`、review/current `b083e3c62b93c8be457df2917cdcc062ccc9ab6c`、main `7ad51610469c92c0373a62347f5e5f08bdc52626`。GitHubのread/push権限とActions結果・ジョブログ取得を確認。developのpushは共通テストのみで公開なし。
+- Q-11：`photo-record-actions.js`の外部取込とカメラ保存で開始時の案件IDを保持、IndexedDB `saveCapturedPhoto`に明示指定して別案件のBlob/Record誤帰属を防ぐ。案件切替後は現在の写真Store・previewへ混入させず、開始案件への写真メタデータ同期を後送。IndexedDBがBlob+Recordを一括保存するため旧追加 `updateCameraPhotoRecord` 重複書込を除去。`camera-controller.js`もシャッター開始時の案件を引き継ぎ、`photo-controller.js`のpicker contextに開始案件IDを保持。
+- 他端末表示：`photo-remote-reader.js`で既存OneDrive物理参照優先。参照欠落または404時のみ、その案件の対象画像種別フォルダで正式名/写真ID由来の衝突回避名が一意一致するファイルを読み取り取得。曖昧な複数一致は拒否。Graph thumbnailが失敗した場合、完成画像本体を取得して一覧表示を試行。Graph権限、認証、OneDrive folder接続、404/参照不足の理由をUIへ区別表示。
+- 画像復元：`photo-viewer-source.js`・`photo-original-source.js`は他案件projectIdのBlobを使用せず、ファイル参照が欠けていても上記の一意探索を試みる。見つけたdriveId/itemIdで端末cacheへ保存。IndexedDB読込・保存失敗時も取得済みBlobの表示を妨げない（実cache失敗はconsoleで通知）。OneDriveやFirestoreの業務データは直接変更しない。永続的なFirestore参照の自動補修はこの版では実施しない。
+- UI：`photo-preview-manager.js`・`photo-renderer.js`・`photo-interactions.js`・`photo-viewer.js`・`photo-controller.js`・`css/photos.css`でサムネイルと拡大写真の失敗理由・再取得操作を追加。失敗ループを止め、明示的な再試行と新しい参照到着で再取得できる。通常の画像がある場合は従来どおり表示。
+- 看板編集：`photo-board-editor.js`で写真/編集session切替時に旧canvasをクリアし、session/image revisionで非同期の古いdecode結果を破棄。読み込み中の画面表示を追加。既存の写真元画像・編集Recordは変更なし。
+- v0.2.0.3：`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`の版とキャッシュ名を更新。
+- テスト：新規`tests/photo-safety-v0203.mjs`を共通テストへ統合。旧`tests/multi-building-11F-photo.mjs`はIndexedDB重複書込除去に合わせ操作順の期待値のみ更新。旧`tests/run-legacy-regression.sh`は旧`const stored = ...`文字列検査を、案件IDチェック付きStore反映の検証へ変更。無関係な回帰検査の無効化はなし。
+- 実装：develop `6cc1ea27ac1517ddaefeaec1e06ee12fac934130`。Actions [47000963275](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47000963275) はNode.js 22・24とも成功。両ログでOneDrive参照探索/サムネfallback/403/404/曖昧一致、他案件画像cache隔離、保存失敗、Q-11複数写真+撮影案件切替、看板旧decode防止の専用テストPASSを確認。
+- 未実施：現物のOneDrive/Microsoft Graph実通信、稼働中Firestoreの写真Record参照状態、画像の実機表示・実端末キャッシュ更新、同時複数端末、実案件での検証は未実施。既存OneDriveファイルとFirestore業務データを操作・削除していない。サムネイルの「常時表示」はOneDriveが利用でき、参照または一意探索が成立する場合の期待動作で、権限不足や一致なしは失敗表示とする。
+- 公開：review/currentとmainは触れていない。v0.2.0.3レビュー公開、本番公開、正式版確定は未承認・未実施。次工程は今回のCI合格対象を提示し、個別のレビュー公開承認後に公開すること。
+
 ## 3. main側修正の取り込み
 
 v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正はdevelopへ取り込み済み。新しいレビュー用ワークフローはdevelopのみで確定、mainには次回の正式版・本番公開承認時に取り込む。今後の本番個別修正は取り込み要否を記録する。
 
 ## 4. 次の作業
 
-1. 6文書を確認し、developに反映する。文書コミットと検証済みアプリ・公開SHAを区別する。
-2. 文書反映後のCI・レビュー未公開を確認する。
-3. ChatGPTプロジェクト指示を差し替え、新ルールで次の開発を開始する。
+1. v0.2.0.3のdevelop自動テスト合格コミットを基準に、別途ユーザーからレビュー公開の承認を得る。
+2. 承認後だけreview/currentを非強制fast-forwardし、レビュー環境の再テスト・Firebase配信結果を照合する。実OneDrive/Firestore通信・実機操作は未確認として扱う。
+3. 次の監査Q項目は個別に範囲を提示して承認を得る。安全な実通信テスト環境の検討は継続する。
 
 ## 5. 別途検討事項（未承認）
 
