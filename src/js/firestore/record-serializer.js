@@ -39,8 +39,6 @@ export function serializeMaterialRecord(record, { updatedAt }) {
   return {
     status: text(record.status) || 'active',
     materialId: text(record.materialId),
-    // 旧R形式は従来どおりIDから復元可能。新M-UUID形式では必須の独立属性。
-    inputId: Number(record.inputId) || 0,
     sortOrder: Number(record.materialNo) || Number(record.inputId) || 0,
     name: text(record.name),
     part: text(record.part),

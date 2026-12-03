@@ -9,9 +9,9 @@ import {
   createMaterialRecord,
   normalizeMaterialName,
   splitBaseNameAndSuffix,
-  nextMaterialSuffix
+  nextMaterialSuffix,
+  nextMaterialId
 } from '../records/material-record.js';
-import { createUniqueMaterialId } from '../records/material-identity.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
 import { roomIdFor } from '../records/room-id.js';
 import * as materialRecordStore from '../store/material-record-store.js';
@@ -211,7 +211,7 @@ export function registerMaterialForCell(roomKey, partIndex, row, rawName, runRec
           const inputId = nextInputIdForMaterials();
           const materialNo = nextMaterialNoForMaterials();
           material = createMaterialRecord({
-            materialId: createUniqueMaterialId(),
+            materialId: nextMaterialId(materialRecordStore.getAll().map((m) => m.materialId)),
             inputId,
             materialNo,
             name: finalName,
@@ -220,7 +220,7 @@ export function registerMaterialForCell(roomKey, partIndex, row, rawName, runRec
           });
           material = {
             ...material,
-            fieldEditedAt: touchFieldEditedAt(material.fieldEditedAt, ['name', 'analysisRequired', 'sampleCount', 'inputId', 'materialNo'])
+            fieldEditedAt: touchFieldEditedAt(material.fieldEditedAt, ['name', 'analysisRequired', 'sampleCount'])
           };
           materialRecordStore.set(material);
         }

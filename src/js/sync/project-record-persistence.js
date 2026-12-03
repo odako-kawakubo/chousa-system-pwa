@@ -31,7 +31,6 @@ import {
   setCommittedEntriesDurabilityGuard
 } from '../firestore/firestore-repository.js';
 import { createMaterialRecord, colorForInputId } from '../records/material-record.js';
-import { reconcileMaterialNumbers, legacyMaterialInputId } from '../records/material-identity.js';
 import { createFinishRecord } from '../records/finish-record.js';
 import { createPhotoRecord } from '../records/photo-record.js';
 import { listUnsent, putUnsent, putUnsentBatch, replaceUnsentIfMatching, getUnsentQueueRevision } from './unsent-queue.js';
@@ -568,28 +567,22 @@ export async function flushPendingWrites() {
 /**
  * materialIdから表示/互換用inputIdを補完する。古いRecordを現行形式へhydrateする際のfallback。
  */
-function inputIdFromMaterialId(materialId, fallbackIndex, raw = {}) {
-  const legacy = legacyMaterialInputId(materialId);
-  if (legacy) return legacy;
-  const saved = Number(raw.inputId);
-  if (Number.isSafeInteger(saved) && saved > 0) return saved;
-  // 初期の移行途中/古い端末SnapshotでinputIdが欠ける場合だけ表示順を代用。
-  const no = Number(raw.materialNo || raw.sortOrder);
-  return Number.isSafeInteger(no) && no > 0 ? no : fallbackIndex + 1;
+function inputIdFromMaterialId(materialId, fallbackIndex) {
+  const match = /^R(\d+)$/.exec(String(materialId || ''));
+  if (match) return Number(match[1]);
+  return fallbackIndex + 1;
 }
 
 /**
- * 古いR番号は一切書き換えず、M-UUID内部IDのinputIdを独立してhydrate。
- * 同時オフライン新規登録で入力番号/建材Noが重複した場合は、materialIdの
- * 決定的順序で衝突を解消する（参照IDは不変）。
+ * Firestore/ローカルSnapshotのmaterial配列を現行Record形式へ正規化する。欠損項目のdefault補完も行う。
  */
 function hydrateMaterialRecords(rawRecords = []) {
-  const hydrated = rawRecords
+  return rawRecords
     .slice()
     .sort((a, b) => String(a.materialId || a.id || '').localeCompare(String(b.materialId || b.id || '')))
     .map((raw, index) => {
       const materialId = String(raw.materialId || raw.id || '');
-      const inputId = inputIdFromMaterialId(materialId, index, raw);
+      const inputId = inputIdFromMaterialId(materialId, index);
       const persistedSortOrder = Number(raw.sortOrder);
       const localMaterialNo = Number(raw.materialNo);
       const materialNo = Number.isFinite(persistedSortOrder) && persistedSortOrder > 0
@@ -605,7 +598,6 @@ function hydrateMaterialRecords(rawRecords = []) {
         fieldEditedAt: raw.fieldEditedAt || {}
       });
     });
-  return reconcileMaterialNumbers(hydrated).records;
 }
 
 /**

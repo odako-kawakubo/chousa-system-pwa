@@ -19,8 +19,6 @@ import {
 import { listUnsent, putUnsent } from '../sync/unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from '../sync/record-field-merge.js';
 import { markRemoteHistoryMutation } from '../finish-table/finish-table-history.js';
-import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { legacyMaterialInputId } from '../records/material-identity.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
 import { refreshMaterialUsageDerivedFields } from '../finish-table/material-usage-derived.js';
 import * as materialRecordStore from '../store/material-record-store.js';
@@ -94,7 +92,6 @@ export function applyProjectRecordChanges(project, changes = []) {
   const viewImpact = createEmptyProjectViewImpact();
 
   const materialChanges = safeChanges.filter((item) => item.recordType === 'material');
-  const identityCorrections = [];
   if (materialChanges.length) {
     let rawMaterials = materialRecordStore.exportSnapshot();
     let materialChanged = false;
@@ -166,44 +163,10 @@ export function applyProjectRecordChanges(project, changes = []) {
     });
 
     if (materialChanged) {
-      const originals = new Map(rawMaterials.map(record => [String(record.materialId),record]));
-      const normalized = hydrateIncomingMaterialRecord(null, rawMaterials);
-      const accepted = normalized.map(record => {
-        const original=originals.get(String(record.materialId));
-        if(!original) return record;
-        const originalInput=legacyMaterialInputId(record.materialId)
-          || Number(original.inputId || 0);
-        const originalNo=Number(original.materialNo || original.sortOrder || 0);
-        const adjustedFields=[];
-        if(Number(record.inputId)!==originalInput)adjustedFields.push('inputId');
-        if(Number(record.materialNo)!==originalNo)adjustedFields.push('materialNo');
-        if(String(record.name||'')!==String(original.name||''))adjustedFields.push('name');
-        if(!adjustedFields.length)return record;
-        const updated={
-          ...record,
-          fieldEditedAt:touchFieldEditedAt(record.fieldEditedAt,adjustedFields),
-          updatedAt:new Date().toISOString()
-        };
-        identityCorrections.push(updated);
-        return updated;
-      });
-      materialRecordStore.replaceAll(accepted,{notify:false});
-
-      // 仕上表はmaterialIdが永続参照。inputIdは表示専用なので、
-      // IDを変えずに現在のmaterialIdから再計算する（Firestoreへ書き戻さない）。
-      const newInputs = new Map(identityCorrections.map(
-        material=>[String(material.materialId),String(material.inputId)]
-      ));
-      if(newInputs.size){
-        finishRecordStore.batch(()=>{
-          finishRecordStore.getAll().forEach(record=>{
-            const inputId=newInputs.get(String(record.materialId||''));
-            if(inputId && String(record.inputId||'')!==inputId){
-              finishRecordStore.set({...record,inputId});
-            }
-          });
-        });
-      }
+      materialRecordStore.replaceAll(
+        hydrateIncomingMaterialRecord(null, rawMaterials),
+        { notify: false }
+      );
     }
   }
 
@@ -453,14 +416,6 @@ export function applyProjectRecordChanges(project, changes = []) {
     photoRecords: photoRecordStore.exportSnapshot(),
     source: 'listener-apply'
   });
-
-  // 受信した全Recordを端末へ保存できたときだけ、重複番号の確定値を送信する。
-  // 正本の内部materialIdは一切変更せず、各IDを独立したdocとして更新する。
-  if(saved.persisted){
-    identityCorrections.forEach(record=>{
-      void persistMaterialForProject(project,record,'material-identity-reconcile');
-    });
-  }
 
   refreshProjectViewsForChanges(viewImpact);
 
