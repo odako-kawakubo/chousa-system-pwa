@@ -8,6 +8,21 @@ while IFS= read -r -d '' file; do
   node --check "$file"
 done < <(find src/js src/config -type f -name '*.js' -print0)
 node --check src/service-worker.js
+
+# Verify PWA installation labels without altering application UI text
+node <<'NODE'
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const manifest = JSON.parse(fs.readFileSync('src/manifest.json', 'utf8'));
+assert.equal(manifest.name, 'SHIRABE');
+assert.equal(manifest.short_name, 'SHIRABE');
+for (const path of ['src/index.html', 'src/app.html']) {
+  const html = fs.readFileSync(path, 'utf8');
+  assert.match(html, /<meta\s+name="apple-mobile-web-app-title"\s+content="SHIRABE"\s*\/?\s*>/);
+  assert.match(html, /<link\s+rel="manifest"\s+href="\.\/manifest\.json"\s*\/?\s*>/);
+}
+console.log('PWA install name: SHIRABE (manifest and iOS metadata) PASS');
+NODE
 node --check tests/multi-building-11A.mjs
 node --check tests/multi-building-11G.mjs
 node --check tests/multi-building-11G-service.mjs
