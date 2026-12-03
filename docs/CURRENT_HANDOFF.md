@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（G4 v0.2.0.11 Q-18 CI合格／Q-19 CSS無変更）
+最終確認：2026-12-03　更新者：ChatGPT（G4 v0.2.0.11 レビュー公開成功／Q-19 CSS後日対応）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.11 / `74afd1832c5fa2cef91f37270e18295a7b0c29f2`（G4 Q-18修正・Node 22/24 CI成功。今回のHANDOFF更新は別コミット） |
-| レビュー（review/current） | v0.2.0.10 / `0c89de9fec1f5db02745711213647493dba2b008`（2026-12-03 Firebase配信成功・実機未確認） |
-| main・developの関係 | developはG4 v0.2.0.11コード更新でレビュー版v0.2.0.10から先行。review/currentとmainは不変 |
+| 開発（develop） | v0.2.0.11 / `8c16e1da80427eba557c1e616ff349ac084f73fc`（G4 Q-18と直前HANDOFF・Node 22/24 CI成功。今回のHANDOFF更新は別コミット） |
+| レビュー（review/current） | v0.2.0.11 / `8c16e1da80427eba557c1e616ff349ac084f73fc`（2026-12-03 Firebase配信成功・実機未確認） |
+| main・developの関係 | G4レビュー公開時点でdevelopとreview/currentが同一`8c16e1da`。本HANDOFF更新後はdevelopの文書コミット分だけ先行。mainはv0.2.0で変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47036817647](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036817647) Node 22・24とも成功（G4 v0.2.0.11修正コミット`74afd183`） |
-| review | [run 47035031481](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47035031481) v0.2.0.10 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
+| develop CI | [run 47036894937](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036894937) Node 22・24とも成功（公開対象`8c16e1da`） |
+| review | [run 47039046964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47039046964) v0.2.0.11 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | G1〜G3はレビュー公開済み。G4（Q-18）はdevelop実装・CI合格。Q-19はCSS慎重指示に従い無変更。レビュー公開は別承認待ち。G5未着手 |
+| 次の開発 | G1〜G4（G4はQ-18のみ）はレビュー公開済み。Q-19のCSSはユーザーの希望で後日改めて対応。G5は未着手・実装承認なし |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -184,7 +184,7 @@
 
 ### G4 Store・CSSの重複整理（Q-18／Q-19、解析・設計段階）
 
-- **承認範囲**：2026-12-03、G4全体の実装範囲を提示した後、ユーザーが「CSSは慎重にね」と条件を付けて作業継続に応答。Store側Q-18を進め、CSS側Q-19は安全な同一宣言を確証できないため無変更とする。レビュー/本番公開の承認はない。
+- **承認範囲**：2026-12-03、G4全体の実装範囲を提示した後、ユーザーが「CSSは慎重にね」と条件を付けて作業継続に応答。Store側Q-18を進め、CSS側Q-19は安全な同一宣言を確証できないため無変更。ユーザー「CSSあとで改めてやろう」でQ-19を後日対応に分離。別途「公開していいよ」によりG4 v0.2.0.11のレビュー公開を承認。本番公開は未承認。
 - **Q-18 調査結果**：`src/js/store/finish-record-store.js`（62行）、`material-record-store.js`（148行）、`photo-record-store.js`（236行）は、独立したMap、購読listener配列、batchDepth、pendingNotify、notify/subscribe/batch、getAll/get、exportSnapshot/replaceAll/clearAllなど同種の骨格を各自実装。一方、materialはfindByInputId/findByName、finishは空欄Record維持、photoはcreatePhotoRecord・代表写真の0/1件正規化・論理削除・グループ再選定・planSetとsetRepresentativeを持つため、すべてのCRUDを共通化するのは適切でない。
 - **Q-18 変更案**：副作用を持たない通知管理の薄い共通ヘルパーを新設し、3 Storeが同一のsubscribe/unsubscribe・ネストbatch・通知保留・notify:falseを共有する。各StoreのMap・Record ID・snapshotの正規化・独自検索・photo代表写真ルールはそのまま保持。通知の実行順序と回数を厳密に守る。Map・CRUDまでの汎用Store化はテスト実績と保守負担を見て必要なら別判断し、原則今回見送る。
 - **Q-19 調査結果**：アプリ起動HTMLは`common.css`, `layout.css`, `finish-table.css`, `record-view.css`, `material-list.css`, `material-operations.css`, `photos.css`, `camera.css`, `settings.css`, `pwa-offline.css`, `guide.css`を順番に読込。出力タブの`output.css`はJSが遅延で追加。CSSでは重複selectorが複数あるが、`layout.css`の`.tabs`（通常と<=850px）、`material-list.css`の`.material-list-table`（通常と<=850px）、`photos.css`の`.photo-target-layout`（通常・<=850px・横スマホ）、`settings.css`の`.settings-subtabs`（通常・<=640px）、`output.css`の`.output-pdf-host`（通常・<=700px）は意図的なレスポンシブ上書き。さらに`layout.css`の`.photo-preview-body`を`photos.css`がPhotoViewer用途で上書きする例や、特殊なtheme/data-building属性、:is(...)の複合selectorがあり、単純な同名抽出で重複判定すると誤る。
@@ -196,8 +196,9 @@
 - **テスト追加**：`tests/g4-record-store-notifier-v02011.mjs`に購読順・解除・ネストbatch・例外後通知、3 Storeの独立通知、finish空欄とsilent置換、material検索・R番号、写真代表0/1・planSet・論理削除・復元を追加。`tests/run-regression.sh`に構文検査・実行を追加。新helperを`src/service-worker.js`のAPP_SHELLへ登録し、`src/config/app-config.js`/`src/version.json`/SWをv0.2.0.11に統一。`tests/material-r-number-v0206.mjs`はバージョン期待値のみ更新。
 - **途中点検と修正**：初回のStore共通化で写真Storeの通知以外の補助関数`clone`・`getGroupRecords`・`normalizeRepresentativeForGroup`・`normalizeAllRepresentatives`を誤って除去していたことをコード点検で発見。旧レビュー版から４関数を機能変更せず復元し、コミット`74afd1832c5fa2cef91f37270e18295a7b0c29f2`に反映。初回Actions [47036228600](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036228600)は後続pushによりcancelled。引き継ぎ更新後のrun [47036367816](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036367816)も後続修正pushにより置換された。
 - **自動テスト合格（2026-12-03）**：最終コード修正コミット`74afd1832c5fa2cef91f37270e18295a7b0c29f2`でActions [47036817647](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47036817647)がNode.js 22・24ともsuccess。G4専用testで通知順・batch・エラー処理・3 Storeと代表写真の動作を検証。既存の全体回帰もPASS。HANDOFF追記は後続コミット。本番main v0.2.0、review/current v0.2.0.10は変更なし。
-- **未実施**：実端末でのCSS表示比較・Q-19実装、Firestore・OneDrive実通信、レビュー/本番公開・タグ作成。
-- **次**：レビュー公開前に合格済み対象コミットとQ-18/Q-19の変更内容をユーザーへ提示し、別途レビュー公開承認を得る。CSSは変更せず、Q-19の安全な重複確認を残課題として維持。G5は別途解析/承認。
+- **レビュー公開完了（2026-12-03）**：`review/current`を`0c89de9fec1f5db02745711213647493dba2b008`から承認済み`8c16e1da80427eba557c1e616ff349ac084f73fc`へexpected SHA指定・forceなしfast-forward。更新直後のdevelopと同一コミットを確認。Actions [47039046964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47039046964) でNode.js 22/24両方success、deploy-review success。ログで`Deploy complete!`、Firebase Hosting version `74adf1a99f9a063e`、固定URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app`、期限2027-01-02 04:58:15 UTC、commit status`firebase-review=success`を確認。CSSの差分はゼロ。mainは変更なし。
+- **未実施**：実端末での表示・操作確認、Q-19 CSS実装（後日別工程）、Firestore・OneDrive実通信、本番公開・タグ作成。レビューHosting配信成功は実機動作の確認を意味しない。
+- **次**：外部非接続サンプルでG4のStore/写真代表選択等を実機確認。Q-19のCSSは後日改めて対応。G5は次の検討グループだが解析・仕様確認・実装承認は別途必要。
 
 
 ### v0.2.0.7 Q-01 建材リスト通常編集の保存失敗対策（本スレッド担当）
@@ -229,7 +230,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 ## 4. 次の作業
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
-2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G3はレビュー公開済み。G4（Q-18）はv0.2.0.11でdevelop実装・CI合格、Q-19はCSS慎重指示により変更なし。レビュー公開は別途承認待ち。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
+2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G4（G4はQ-18のみ）はレビュー公開済み。Q-19はCSS慎重指示により後日別工程。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
 3. Q-22はR001方式と担当分担運用を維持。強制同期待ち・番号帯予約・別の内部ID導入はしない。実Firestore/OneDrive通信・実機共同編集は安全に分離した環境が整うまで未実施。正式版v0.2.0は変更なし。
 
 ## 5. 別途検討事項（未承認）
