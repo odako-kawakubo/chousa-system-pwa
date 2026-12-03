@@ -4,12 +4,11 @@
  */
 import { normalizeMaterialName, normalizeSampleParts, splitBaseNameAndSuffix } from '../records/material-record.js';
 import * as materialRecordStore from '../store/material-record-store.js';
-import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 import { applySingleRecordSamplingAutofill } from './material-sampling-autofill.js';
 import { getMaterialUsageRoomOptions } from '../finish-table/material-usage-derived.js';
 import {
   setAndPersistMaterialRecord,
-  commitMaterialRecordBatch,
+  commitPreparedMaterialRecordBatch,
   appendMaterialSystemMemo,
   todayMaterialIsoDate
 } from './material-list-persistence.js';
@@ -187,16 +186,7 @@ export function applyMaterialSamplingAutofill() {
 
   if (!updates.length) return 0;
 
-  const records = updates.map(({ previous, next }) => {
-    const fields = Object.keys(next).filter(field =>
-      JSON.stringify(previous[field]) !== JSON.stringify(next[field])
-    );
-    return {
-      ...next,
-      fieldEditedAt: touchFieldEditedAt(previous.fieldEditedAt, fields)
-    };
-  });
-  commitMaterialRecordBatch(records, 'sampling-autofill');
+  commitPreparedMaterialRecordBatch(updates, 'sampling-autofill');
 
   return updates.length;
 }
