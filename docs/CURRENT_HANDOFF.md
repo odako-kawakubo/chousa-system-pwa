@@ -4,7 +4,7 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（Q-22 R採番・担当分担の運用方針確定と試作置換）
+最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.6レビュー公開成功・Q-22 R001方式確認）
 
 ## 1. バージョン・ブランチ・共通状況
 
@@ -12,13 +12,13 @@
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
 | 開発（develop） | v0.2.0.6 / `0050c5fcb87d88f8808a3f23afa57bb0756a6635`（Q-22 R方式へ置換・CI合格。HANDOFF追記は別コミット） |
-| レビュー（review/current） | v0.2.0.5 / `012b2315c434318f77ceb6224b703ab8381cec5b`（Firebase配信成功・実機未確認） |
-| main・developの関係 | developはreview/currentより8コミット先行（HANDOFF記録前）、review/currentは変更なし。mainは変更なし |
+| レビュー（review/current） | v0.2.0.6 / `46fd8cba2d8ebebbbffe40deea3b4b2f92f75ba3`（Firebase配信成功・実機未確認） |
+| main・developの関係 | 公開時点でdevelopとreview/currentは`46fd8cba`で一致。今回のHANDOFF更新後はdevelopのみ記録コミット分先行。mainは変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
 | develop CI | [run 47016725259](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47016725259) Node 22・24とも成功（Q-22 R方式へ修正後） |
-| review | [run 47009295004](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47009295004) v0.2.0.5 Node 22/24・Firebase配信成功（firebase-review status成功） |
+| review | [run 47019036832](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47019036832) v0.2.0.6 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | Q-22の建材登録は1案件につき担当者1名で一元化。R001形式維持・番号帯予約なし・UUIDなしでdevelop修正と自動テスト完了。レビュー・本番公開は別承認 |
+| 次の開発 | Q-22 R001方式・担当分担運用をレビュー版v0.2.0.6として公開済み。外部非接続サンプルの実機動作確認を行い、実Firestore/OneDrive試験はデータ分離まで禁止。正式版は別途承認 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -135,7 +135,8 @@
 - **実用上の制約を明記**：同じ案件で仕上表担当が**同時に複数端末から別々に**新規建材を登録すると、双方が同じR番号を発行し得る。これは運用で禁止する前提であり、コードがこの危険を自動的に防ぐわけではない。担当者交代時には前任端末の未送信を同期/引継ぎ確認してから次担当が新規登録する。写真・図面などの別担当が同一案件を操作すること自体は禁止しない。
 - **検証**：`tests/material-r-number-v0206.mjs`を新設、`tests/run-regression.sh`へ登録。IDのR連番・欠番時の最大+1、削除済み番号の非再利用、実`registerMaterialForCell`を使った単一担当者のR016/R017登録、既存建材再参照では追加採番しないこと、写真RecordはR IDを使い採番しないこと、端末Snapshotからの次番号、material serializerのR保持、関連Recordローカル一括キューが失敗した際のStore復元、`reregisterDeletedMaterial`もR採番であること、UUID関連参照が残っていないことを検証。CI [47016725259](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47016725259) Node 22・24とも成功。初期UUID版の過去のCI成功は**採用済み仕様の証明ではない**。
 - **変更ファイル**：上述の6モジュール、Service Worker、`src/config/app-config.js`、`tests/run-regression.sh`、`tests/material-r-number-v0206.mjs`、不要な試作2ファイルの削除。独自Firestore schema変更・OneDrive変更・番号帯予約・アカウント単位の担当ロック・UI役割制限は追加しない。
-- **未確認**：実現場の写真担当と仕上表担当の端末間同期、PC/iPad・圏外復帰・担当交代時の引継ぎ、実Firestore/OneDrive通信と帳票の実機動作。既存本番案件を実通信テストには使わない。端末キャッシュやIndexedDBを消去しない。review/currentはv0.2.0.5 `012b2315c434318f77ceb6224b703ab8381cec5b`、mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。公開承認は別。
+- **未確認**：実現場の写真担当と仕上表担当の端末間同期、PC/iPad・圏外復帰・担当交代時の引継ぎ、実Firestore/OneDrive通信と帳票の実機動作。既存本番案件を実通信テストには使わない。端末キャッシュやIndexedDBを消去しない。review/currentはv0.2.0.6 `46fd8cba2d8ebebbbffe40deea3b4b2f92f75ba3`へユーザーの「そしたら公開しよう」をレビュー公開承認として非強制fast-forward済み。mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。正式版確定・公開は別承認。
+- **レビュー公開結果（2026-12-03）**：レビュー用`review/current`を`012b2315c434318f77ceb6224b703ab8381cec5b`から`46fd8cba2d8ebebbbffe40deea3b4b2f92f75ba3`へ**force=false・expected SHA照合・Fast-forward**で更新。公開 [run 47019036832](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47019036832) のNode 22/24両方success、deploy-review success、Firebase CLI `Deploy complete!`・commit status `firebase-review=success` を確認。公開先：https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html （Firebase提示のチャンネル期限 2027-01-02 02:22:21 UTC）。GitHub/CLI経由の配信確認であり、ユーザー端末上での最新バージョン表示・SWキャッシュ更新・実画面動作は未確認。本番main/Firestore/OneDriveのレコードは変更なし。今回のレビュー更新は静的配信のみ（レビューと本番はFirebase/Firestore共通なので、実案件でレビューを使った試験書込みは禁止）。
 
 ## 3. main側修正の取り込み
 
@@ -143,9 +144,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. Q-22運用方針：同一案件の建材ID採番は仕上表入力担当が1端末から実施し、写真・図面担当は建材を新規登録しない。担当交代前に前任端末の未送信を確認して同期を完了する。システム上の強制ロックや予約機能を新設しない。
-2. v0.2.0.6のR方式へ訂正済みdevelopコミット`0050c5fc`のテスト結果を確認。レビュー公開は別承認。レビューでも本番Firestore/OneDriveとデータが共通なので、環境分離なしに実案件の新規登録テストをしない。
-3. テスト用Firestore/OneDriveの完全分離が可能なら、現場分担（1名が登録、他の端末が写真/図面）、同期、圏外、再起動、担当交代を実機確認。現時点で実通信の検証は未実施。正式版確定・main公開も個別承認。
+1. ユーザー側でレビュー版v0.2.0.6の画面・表示バージョン・Service Worker更新を外部非接続のサンプルで確認する。建材ID R001形式、新規登録・既存建材参照、写真の関連、履歴と保存エラーの表示、端末圏外起動を確認する。実Firestore/OneDrive書込みや本番案件をテストに使用しない。
+2. 建材登録は仕上表担当1名（1端末）が担当し、写真・図面担当と役割を分ける。担当交代時は前任端末の未送信を確認して引き継ぐ。通信状況に依存する部分は運用でフォローし、強制的な同期完了待ちや新規採番ロックは実装しない。
+3. 正式版v0.2.0は変更なし。レビュー版の実機動作・運用確認後、正式版確定とmain公開は別途ユーザー承認を得る。テスト用Firestore/OneDriveの分離が確認できない限り本番案件で実通信テストをしない。
 
 ## 5. 別途検討事項（未承認）
 
