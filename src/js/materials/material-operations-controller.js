@@ -30,6 +30,7 @@ const deleteTargetIds = new Set();
 let reregisterSourceId = '';
 let reregisterPosition = '';
 let operationInFlight = false;
+let materialTabRefreshBound = false;
 
 const operationUiState = {
   openAccordion: '',
@@ -41,6 +42,12 @@ export function initializeMaterialOperations() {
   if (!rootElement) return;
 
   bindOperationEvents();
+  if (!materialTabRefreshBound) {
+    materialTabRefreshBound = true;
+    window.addEventListener('chousa:tab-change', (event) => {
+      if (event.detail?.currentTab === 'materials') refreshMaterialOperations();
+    });
+  }
 
   document.querySelectorAll('[data-drawer-open]').forEach((button) => {
     button.addEventListener('click', () => {
