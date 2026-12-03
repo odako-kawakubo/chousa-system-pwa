@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（Q-01 v0.2.0.7 建材通常編集の端末保存失敗保護・CI合格）
+最終確認：2026-12-03　更新者：ChatGPT（Q-01 v0.2.0.7レビュー公開完了／Q項目グループ整理案）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.7 / `4a563d0e221e9167ad6fde077322f66a7a09e4b5`（Q-01修正・CI合格。HANDOFF記録は次コミット） |
-| レビュー（review/current） | v0.2.0.6 / `46fd8cba2d8ebebbbffe40deea3b4b2f92f75ba3`（Firebase配信成功・実機未確認） |
-| main・developの関係 | developのみv0.2.0.7。review/currentはv0.2.0.6、mainはv0.2.0のまま変更なし |
+| 開発（develop） | v0.2.0.7 / `538f3f1076a1ff5ef533e6b29736d3101f3979e9`（Q-01修正・CI合格、HANDOFF更新は別コミット） |
+| レビュー（review/current） | v0.2.0.7 / `538f3f1076a1ff5ef533e6b29736d3101f3979e9`（Firebase配信成功・実機未確認） |
+| main・developの関係 | 公開時にdevelopとreview/currentは`538f3f10`で一致。今回の記録更新後はdevelopのみ文書コミット分先行。mainは変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47021013524](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47021013524) Node 22・24とも成功（Q-01 v0.2.0.7） |
-| review | [run 47019036832](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47019036832) v0.2.0.6 Node 22/24・Firebase配信成功（firebase-review status成功） |
+| develop CI | [run 47021174214](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47021174214) Node 22・24とも成功（v0.2.0.7・記録更新済みコミット） |
+| review | [run 47021629374](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47021629374) v0.2.0.7 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | Q-01の建材通常編集の保存失敗保護はdevelop v0.2.0.7で実装・CI合格。レビュー公開は別承認。次のQ項目はQ-02の複数建材一括保存の解析・方針確認 |
+| 次の開発 | Q-01はレビュー版v0.2.0.7公開済み。Q項目は処理系統別にまとめて進める方針。次候補はQ-02/Q-06/Q-08の保存整合性グループ（未実装・要変更点提示と承認） |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -145,7 +145,20 @@
 - **実装対象**：`src/js/materials/material-list-persistence.js`, `src/js/materials/material-list-controller.js`, `tests/material-save-v0207.mjs`, `tests/run-regression.sh`, `tests/material-r-number-v0206.mjs`（版番号の期待値のみ更新）、版番号3ファイル。バージョンv0.2.0.7。develop上のみ。保存されるFirestore schema、Record IDは不変。
 - **検証目標**：未送信キュー書込/読取失敗時にStore/キュー/通知が変わらない、圏外成功と再起動復元、通常編集アクション複数種、サンプル隔離、画面警告・再描画、R001互換、共通CI Node 22/24。実Firestore/OneDrive通信、実端末試験、レビュー/本番公開は実施しない。
 - **完了（開発・自動テスト）**：develop `4a563d0e221e9167ad6fde077322f66a7a09e4b5`、[CI run 47021013524](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47021013524) Node 22/24とも成功。新規テスト `material-save-v0207.mjs` は、実 `queueRelatedRecordsForProject` + `unsent-queue.js` + `material-record-store.js` をモック端末保存領域で結合し、圏外キュー保存、容量不足/キュー読取失敗時のStore不変・通知なし、未送信内容の保持、R番号と未送信データの再起動復元、サンプル非送信、実edit-actionsの名称/備考/分析結果/採取部位/選択controlエラー、UI警告・正本行再描画を検証。既存 Q-22 の版番号期待値だけv0.2.0.7に更新し、全体回帰テストも合格。
-- **保留/未実施**：Q-02の `normalizeActiveMaterialNumbers` は依然として変更Recordを個別保存、`applyMaterialSamplingAutofill` も複数Record一括確定ではない。Q-01の単一編集経路とは別途検討。同期・再起動はモックのみで、実FireStore/OneDrive通信・実機・耐久ストレージ故障は未検証。review/currentはv0.2.0.6、mainはv0.2.0のまま未更新。レビュー公開・正式版公開は別承認。
+- **保留/未実施**：Q-02の `normalizeActiveMaterialNumbers` は依然として変更Recordを個別保存、`applyMaterialSamplingAutofill` も複数Record一括確定ではない。Q-01の単一編集経路とは別途検討。同期・再起動はモックのみで、実FireStore/OneDrive通信・実機・耐久ストレージ故障は未検証。review/currentはv0.2.0.7へユーザーの同意後にレビュー公開済み。mainはv0.2.0のまま未更新。正式版公開は別承認。
+
+- **v0.2.0.7 レビュー公開（2026-12-03）**：ユーザー「うんそれでいいんだけど」を直前の「v0.2.0.7レビュー版へ公開してからQ-02へ進めますか？」への承認として適用。`review/current`を`46fd8cba2d8ebebbbffe40deea3b4b2f92f75ba3`から`538f3f1076a1ff5ef533e6b29736d3101f3979e9`へ旧SHA確認付き、forceなしFast-forwardで移動。公開 [run 47021629374](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47021629374) のNode 22/24・deploy-review全部success、GitHub status `firebase-review=success`、Firebase CLI `Deploy complete!`。公開URL https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html （チャンネル期限 2027-01-02 02:41:29 UTC）。実端末のSW更新・実機操作・Firestore/OneDrive実通信は未確認。本番mainは変更していない。
+
+### Q-01〜Q-23 開発グループ化案（2026-12-03、設計整理のみ・実装未承認）
+
+- **目的**：ユーザー「ある程度まとめられないかな？同じ系統を」に従い、1件ごとのレビュー公開ではなく、共通処理・影響範囲に従って関連Qをまとめ、**グループ単位で実装・CI・レビュー公開**する計画案を提示。前回監査正本は2026-12-02の`shirabe_v0.2.0.1_code_audit(1).md`（監査時点develop `d9be446`）。各グループ着手時に現行developとの差分、実際に残る不具合、既対応箇所を再確認する。まとめること自体は新たな実装承認・公開承認ではない。
+- **G1 保存・整合性／優先**：Q-02（建材No.正規化・採取自動入力の複数Record一括確定）、Q-06（分析取込結果の全件確定と失敗表示）、Q-08（仕上表セルと建材派生値の関連保存）。Q-01/Q-07/Q-21は対応済みとして回帰対象。異なるモジュールでも失敗時の確定境界を共通に確認する。内部コミット・テストは経路別に分け、最後にグループ単位でまとめる。**このG1の新規コード修正はまだ承認されていない**。
+- **G2 仕上表の処理効率**：Q-10（二重派生計算）、Q-23（疎保存・復元の重複走査）。Q-09/Q-12は対応済みとして大量Record・Undo/Redo・復元の回帰テストに含む。
+- **G3 表示・PDF性能**：Q-04（案件開始時のビュー更新）、Q-13（非表示帳票の再構築）、Q-20（PDFプレビュー非表示・連続生成）。計測を行い、不要な仕事だけ削減。データ・出力内容は変えない。
+- **G4 重複整理・CSS**：Q-18（3 Storeの共通処理抽出候補）、Q-19（CSS重複・上書き）。既存表示と通知の動作を保持し、不要な共通化をしない。
+- **G5 調査モード別仕様**：Q-05/Q-14/Q-15/Q-16/Q-17。簡易調査・工作物調査の具体仕様が決まってから設計・承認。まだ実装しない。
+- **維持・完了枠**：Q-03は監査上「維持」で、汎用トランザクションへの全面置換はしない。Q-11は実装済み。Q-22はR001不変・単一担当採番・端末間の担当交代は運用フォローで確定。レビュー段階まで済んだ項目を、グループ化を理由に再改修しない。
+- **グループごとの進め方**：解析→5項目の変更点と全対象Qを一括提示→グループ実装承認→developで段階的コミット→全回帰＋専用テスト→グループごとに個別レビュー公開承認→review/currentへfast-forward。正式版mainの公開は別承認。未送信保存と実通信の試験では本番案件・OneDrive保存先を使わない。
 
 ## 3. main側修正の取り込み
 
@@ -153,9 +166,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. Q-01 v0.2.0.7 はdevelopで実装・自動テスト合格。対象SHAは`4a563d0e221e9167ad6fde077322f66a7a09e4b5`。レビューへの公開はユーザーの別承認が必要。正式版v0.2.0は変更なし。FirestoreとOneDriveが本番と共通なので、レビューから実案件の書込試験は禁止。
-2. 次の監査項目Q-02について、建材No.一括正規化・採取自動補完の複数Record変更時の保存順、保存失敗とロールバック、Q-01のqueue先行保存との相互作用を解析し、5項目（現状・変更点・影響・対象外・検証）を提示して個別承認後に実装する。
-3. Q-22では建材IDはR001方式を継続し、仕上表担当が1端末で新規登録、写真・図面担当が役割分担。担当交代の通信未同期は運用でフォロー。強制同期待ち・予約採番・追加内部IDは導入しない。実機検証・Firestore/OneDrive実通信は安全に環境分離後。外部非接続サンプル以外のテスト書込みはしない。
+1. v0.2.0.7レビュー版公開済み。ユーザー側で外部非接続サンプルにてUI・建材入力・保存失敗表示・オフライン起動を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
+2. Q-01〜Q-23は上記G1〜G5の系統別にまとめる。次候補のG1（Q-02、Q-06、Q-08）を最新developコードで分析して5項目の実装範囲・相互影響・テスト条件を提示。**G1のコード修正とレビュー公開は、範囲を提示した後に別承認が必要**。Q-01/Q-07/Q-21は回帰確認に限り再改修しない。
+3. Q-22はR001方式と担当分担運用を維持。強制同期待ち・番号帯予約・別の内部ID導入はしない。実Firestore/OneDrive通信・実機共同編集は安全に分離した環境が整うまで未実施。正式版v0.2.0は変更なし。
 
 ## 5. 別途検討事項（未承認）
 
