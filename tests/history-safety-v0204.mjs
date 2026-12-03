@@ -43,6 +43,12 @@ const persistence=compile('src/js/finish-table/finish-table-history-persistence.
   getCurrentProject:()=>project,
   touchFieldEditedAt,
   isLocalHistoryStamp:history.isLocalHistoryStamp,
+  hasKnownFinishRecord:()=>true,
+  getRequiredStructureRecordIds:()=>new Set(),
+  defaultPartForRecord:record=>record.part,
+  defaultRoomFieldsForRecord:record=>({
+    roomNo:record.roomNo,roomName:record.roomName,roomNote:record.roomNote
+  }),
   queueRelatedRecordsForProject:(p,entries,source)=>{
    if(queueFailure)throw Error('storage-full');
    queued.push({project:p.projectId,source,entries});

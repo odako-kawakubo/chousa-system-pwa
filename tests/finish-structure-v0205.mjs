@@ -185,3 +185,76 @@ assert.doesNotMatch(actionsSource,/persistAddedStructureMarker|persistFinishForP
 assert.match(persistenceSource,/queueRelatedRecordsForProject\(project, entries, source\)/);
 assert.match(actionsSource,/commitAddedFinishStructure\(records,/);
 console.log('Q-09 all structural actions use durable shared commit contract PASS');
+
+
+// 97部屋の一括追加をUndo/Redoしても、空欄全件で450件キュー上限を超えない。
+{
+  project={projectId:'Q09-BULK',environment:'test',isSample:false};
+  buildingId='';
+  const bulkStore=recordStore(createDefaultFinishRecords());
+  const bulkQueue=[];
+  const queueBulk=(p,entries,source)=>{
+    if(entries.length>450)throw Error('bulk-limit-exceeded');
+    bulkQueue.push({projectId:p.projectId,entries,source});
+    return {queuedCount:entries.length};
+  };
+  const bulkPersist=compile('src/js/finish-table/finish-table-persistence.js',
+    ['commitAddedFinishStructure'],{
+      computeCellPosition,finishRecordStore:bulkStore,INITIAL_ROW_COUNT,
+      getCurrentProject:()=>project,deleteFinishForProject:()=>{},
+      persistFinishForProject:()=>{},hasKnownFinishRecord:()=>false,
+      queueRelatedRecordsForProject:queueBulk,
+      shouldKeepSparseFinishRecord:()=>false,
+      getRequiredStructureRecordIds,defaultRoomFieldsForRecord
+    });
+  const bulkActions=compile('src/js/finish-table/finish-table-structure-actions.js',
+    ['addStairs'],{
+      computeCellPosition,buildFloorRoomPosition,roomIndexFromRoomPosition,rowFromPosition,
+      createFinishRecord,finishRecordStore:bulkStore,roomIdFor,
+      INITIAL_ROW_COUNT,INTERNAL_PARTS,EXTERNAL_PARTS,
+      getState:()=>({activeBuildingId:''}),
+      commitAddedFinishStructure:bulkPersist.commitAddedFinishStructure
+    });
+  const before=bulkStore.exportSnapshot();
+  bulkActions.addStairs(97);
+  const after=bulkStore.exportSnapshot();
+  assert.equal(after.length-before.length,97*12);
+  assert.deepEqual(bulkQueue[0].entries.map(e=>e.recordId),['S-099-602']);
+  const materialStore={exportSnapshot:()=>[],set:()=>{},remove:()=>{}};
+  const photoStore={exportSnapshot:()=>[]};
+  const historyPersist=compile('src/js/finish-table/finish-table-history-persistence.js',
+    ['persistUndoRedoSnapshotDiff'],{
+      finishRecordStore:bulkStore,materialRecordStore:materialStore,photoRecordStore:photoStore,
+      getCurrentProject:()=>project,
+      touchFieldEditedAt:()=>({}),queueRelatedRecordsForProject:queueBulk,
+      hasKnownFinishRecord:()=>false,
+      getRequiredStructureRecordIds,defaultPartForRecord:record=> {
+        const part=Math.floor(Number(record.position)/100);
+        return part>=5?'':(record.areaCode==='E'?EXTERNAL_PARTS:INTERNAL_PARTS)[part-1]||'';
+      },
+      defaultRoomFieldsForRecord,
+      sparseFinishEntry:(_p,record,all)=>{
+        if(getRequiredStructureRecordIds(all).has(record.finishId)){
+          return {recordType:'finish',recordId:record.finishId,operation:'set',record};
+        }
+        return null;
+      },
+      runRecordTransaction:mutate=>mutate(),isLocalHistoryStamp:()=>true
+    });
+  const entry={
+    projectId:project.projectId,
+    before:{finish:before,material:[]},after:{finish:after,material:[]},
+    undoExpected:{finish:after,material:[]},
+    redoExpected:{finish:before,material:[]}
+  };
+  const undone=historyPersist.persistUndoRedoSnapshotDiff(entry,'undo','q09-bulk-undo');
+  assert.equal(undone.finishCount,1);
+  assert.deepEqual(bulkQueue.at(-1).entries.map(e=>[e.recordId,e.operation]),[['S-099-602','delete']]);
+  assert.equal(bulkStore.getAll().length,before.length);
+  entry.redoExpected=undone.snapshot;
+  const redone=historyPersist.persistUndoRedoSnapshotDiff(entry,'redo','q09-bulk-redo');
+  assert.equal(redone.finishCount,1);
+  assert.deepEqual(bulkQueue.at(-1).entries.map(e=>[e.recordId,e.operation]),[['S-099-602','set']]);
+  assert.equal(bulkStore.getAll().length,after.length);
+  console.log('Q-09 bulk 97-room addition and sparse Undo/Redo within queue limit PASS');
+}

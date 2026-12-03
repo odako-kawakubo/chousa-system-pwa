@@ -8,7 +8,8 @@ import * as materialRecordStore from '../store/material-record-store.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
+import { queueRelatedRecordsForProject, hasKnownFinishRecord } from '../sync/project-record-persistence.js';
+import { getRequiredStructureRecordIds, defaultPartForRecord, defaultRoomFieldsForRecord } from '../sync/finish-sparse-structure.js';
 import { sparseFinishEntry } from './finish-table-persistence.js';
 import { runRecordTransaction } from './finish-table-record-transaction.js';
 import { isLocalHistoryStamp } from './finish-table-history.js';
@@ -179,10 +180,32 @@ export function persistUndoRedoSnapshotDiff(entry, direction, source = 'finish-h
   const finishEntries=[];
   const materialEntries=[];
   if(!project.isSample) {
+    // 追加した階/部屋/行の空欄セルは初めからFirestoreに存在しない。
+    // Undo時に全件deleteすると450件上限を超えるため、保存対象だけを取消す。
+    const requiredBefore = getRequiredStructureRecordIds(planned.beforeFinish);
+    const requiredAfter = getRequiredStructureRecordIds(planned.afterFinish);
+    const carrierPosition = 602;
+    function neededForSparseStorage(record, required) {
+      if (!record) return false;
+      if (required.has(record.finishId)) return true;
+      if (record.materialId || record.materialName || record.systemMemo) return true;
+      if (String(record.part || '') !== String(defaultPartForRecord(record) || '')) return true;
+      if (Number(record.position) !== carrierPosition) return false;
+      const defaults = defaultRoomFieldsForRecord(record);
+      return ['roomNo','roomName','roomNote'].some(
+        field => String(record[field] ?? '') !== String(defaults[field] ?? '')
+      );
+    }
     for(const update of planned.finishUpdates) {
       if(!update.next) {
-        finishEntries.push({recordType:'finish',recordId:update.id,operation:'delete',record:update.previous});
-      }else {
+        if (neededForSparseStorage(update.previous, requiredBefore)
+          || hasKnownFinishRecord(project.projectId, update.id)) {
+          finishEntries.push({recordType:'finish',recordId:update.id,operation:'delete',record:update.previous});
+        }
+      } else {
+        // 追加した初期空欄セルのRedoは、永続化マーカーだけを送る。
+        // 既存セルの編集は従来の疎保存判定でset/deleteを決める。
+        if (!update.previous && !neededForSparseStorage(update.next, requiredAfter)) continue;
         const entryToQueue=sparseFinishEntry(project,update.next,planned.afterFinish,
           update.previous,planned.beforeFinish);
         if(entryToQueue) finishEntries.push(entryToQueue);
