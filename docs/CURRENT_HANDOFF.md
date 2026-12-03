@@ -4,7 +4,7 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（次期正式版v0.2.1の初回レビュー候補をv0.2.1.0に変更・CI確認）
+最終確認：2026-12-03　更新者：ChatGPT（v0.2.1.0レビュー公開成功・実機検証待ち）
 
 ## 1. バージョン・ブランチ・共通状況
 
@@ -12,17 +12,17 @@
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
 | 開発（develop） | **v0.2.1.0（レビュー候補）** / コード更新最終 `2d1c4974e36b9dd4fcc9cfcb76cbff8cfba84e7b`（命名ルールとHANDOFF更新は後続。CI結果を別記） |
-| レビュー（review/current） | v0.2.0.12 / `108fc1a8007ab366244206d58d0afbe40173f216`（2026-12-03 Firebase配信成功・Chrome操作復旧をユーザー報告。iOS等は未確認） |
-| main・developの関係 | mainはv0.2.0で変更なし。review/currentはv0.2.0.12のまま。developだけv0.2.1候補へ進んだ（HANDOFF文書追記を含む） |
+| レビュー（review/current） | **v0.2.1.0** / `3183f1d4a1221c998dbb660e83d4a983991e064a`（2026-12-03 Node 22/24・Firebase review配信成功。実機は未確認） |
+| main・developの関係 | review/currentを承認済みv0.2.1.0対象SHAへ非強制fast-forward済み。developはこの後のHANDOFF文書コミットで先行する。mainはv0.2.0で変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47048829179](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47048829179) v0.2.1候補 `83731302` Node 22・24とも成功 |
-| review | [run 47043574958](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47043574958) v0.2.0.12 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
+| develop CI | [run 47049584523](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47049584523) v0.2.1.0候補 `3183f1d4` Node 22・24とも成功 |
+| review | [run 47049988035](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47049988035) v0.2.1.0 Node 22/24・Firebase配信成功（firebase-review status成功、固定URLは従来と同じ） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | **v0.2.1.0を次期v0.2.1の初回レビュー候補とする。developでの版整合・全CIを確認後、レビュー公開の個別承認を得る。Q-19/G5は対象外、review/current v0.2.0.12・main v0.2.0は未変更。** |
+| 次の開発 | **v0.2.1.0レビュー公開成功。次は外部非接続サンプルを使うChrome/iPhone/iPad実機操作・PWA更新確認。正式版v0.2.1への改番・確定とmain反映は別承認。Q-19/G5は対象外。mainはv0.2.0のまま。** |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【正式版準備】v0.2.1（2026-12-03／レビュー候補v0.2.1.0への改番・本番未公開）
+### 【正式版準備】v0.2.1（2026-12-03／v0.2.1.0レビュー公開済み・本番未公開）
 
 - **ユーザー方針**：ユーザー「CSSは今は不要」「正式版0.2.1にむけてすすめよう」。次期正式版番号はユーザー指定の**v0.2.1**。DEVELOPMENT_RULESのv0.2.1「本番の緊急修正版」は例示であり、今回の通常の次期正式版として使う旨を確定時に記録する（既存開発ルールの無断改定はしない）。
 - **対象**：本番v0.2.0（main SHA `7ad51610469c92c0373a62347f5e5f08bdc52626`）からレビュー済みv0.2.0.12（review/current SHA `108fc1a8007ab366244206d58d0afbe40173f216`）までの承認済み改善。G1保存整合性、G2仕上表性能、G3表示/PDF、G4 Q-18 Store通知、Q-01/Q-09/Q-11/Q-12/Q-22等の各修正とv0.2.0.12ホーム起動例外修正。リリースに無関係な新機能は加えない。
@@ -33,8 +33,9 @@
 - **v0.2.1候補 CI合格**：GitHub Actions [run 47048829179](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47048829179)でNode.js 22と24の共通回帰がともにsuccess。R001採番・未送信キュー保護・起動サンプル・画像/仕上表/帳票・Workflow contractなど既存検証が通過。GitHub上で新しい3つの版表示・キャッシュ名・固定版番号期待値が0.2.1で一致することを再取得確認。実Firestore/OneDriveや実端末の網羅確認は未実施。
 - **段階と停止条件**：①develop正式版候補作成と共通CIは完了。②固定候補SHA `83731302dd0d81ef531863b333b7cf4e5f529898`を提示し、**レビュー公開の個別承認待ち**。③承認後にreview/currentを指定SHAへforceなしfast-forwardしレビュー実機確認、④正式版確定の承認、⑤mainの更新＝本番デプロイについて**別途個別承認**。現行mainへのpushは本番自動デプロイを起動する。今回`src/`・`tests/`は承認範囲の4ファイルだけ更新済み。`review/current`・`main`は変更していない。後続のHANDOFF追記はdevelopの文書コミットのみ。
 - **レビュー版命名ルール承認・改番（2026-12-03）**：ユーザー「レビュー版は0.2.1.0とかにできる？」「うんごめんそれで進めてくれる」により、レビュー候補を`v0.2.1.0`、レビュー中に修正する場合は`v0.2.1.1`以降、確定後の正式版を`v0.2.1`とするルールに合意。`docs/DEVELOPMENT_RULES.md`の4.2を更新。`src/config/app-config.js`・`src/version.json`・`src/service-worker.js`（コメント・APP_CACHE）・`tests/material-r-number-v0206.mjs`（JSONの厳密な版一致を検査）を`0.2.1`から`0.2.1.0`へ更新。コード変更最終コミットは`2d1c4974e36b9dd4fcc9cfcb76cbff8cfba84e7b`。Record・写真・UI・CSS・保存・同期等の業務機能への今回の変更なし。旧`83731302`はv0.2.1の**過去の候補**でありレビュー公開対象ではない。今回の実装承認はdevelop変更とCIまでで、**review/currentへの公開もmainへの本番公開も承認されていない**。
+- **v0.2.1.0 レビュー公開完了（2026-12-03）**：ユーザー「うんすすめていこう」で直前の『レビュー版をv0.2.1.0へ更新していい？』を明示承認。公開前に`develop` headが`3183f1d4a1221c998dbb660e83d4a983991e064a`、review/current旧headが`108fc1a8007ab366244206d58d0afbe40173f216`、差分がahead16/behind0であること、[develop CI run 47049584523](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47049584523)がNode 22・24成功、version・appConfig・Service Worker APP_CACHEが全て0.2.1.0と一致を確認。`review/current`をexpected旧SHA・force:falseで承認済み`3183f1d4`へfast-forward成功。 [レビューActions run 47049988035](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47049988035)はNode 22/24・deploy-reviewがすべてsuccess。Firebase CLIログで`Deploy complete!`、215ファイル、Hosting version `0a46f107ffb17ca7`、固定URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html`、期限2027-01-02 06:26:46 UTC、GitHub commit status `firebase-review=success`と一致を確認。公開先reviewの`src/version.json`も0.2.1.0をGitHubで確認。`main`はv0.2.0のまま未変更。**配信成功は実機起動・機能確認ではない**。Firestore/OneDriveは本番共用のため、レビュー上での実案件への試験書込み禁止。
 - **最終確認項目**：ホーム全ボタン・サンプル起動、仕上表/建材/写真/帳票とR001、写真代表・看板、保存失敗・Undo/Redo、既存案件読込と圏外再起動の互換性、iPhone/iPad/PCの主要画面、更新後のSW切替・未送信キュー保護。自動テストと外部非接続サンプルで確認できる部分を先行し、Firestore/OneDriveは本番とレビューが共通のため実案件に試験書込みをしない。実通信・複数端末の未検証範囲は公開判断時に明記する。タグ作成手段・正式版タグの現状は別途確認し、未作成を作成済みとしない。
-- **現在地**：developは`v0.2.1.0`レビュー候補。review/currentは`v0.2.0.12`、mainは`v0.2.0`のまま。正式版`v0.2.1`への再改番と本番公開は、レビュー実機確認後の**別承認工程**。今回のActions CI結果を確認してレビュー候補SHAを固定する。レビュー公開・スマホ/iPad実機確認・正式版確定・本番公開・タグ作成は未実施。
+- **現在地**：v0.2.1.0はreview/currentでFirebaseレビュー配信成功。developはHANDOFF文書更新以外は同一コード。main v0.2.0未変更。Chrome/iPhone/iPad実機の画面確認、SW更新、実通信・複数端末検証、正式版確定、v0.2.1への改番、本番公開とタグ作成は未実施。
 
 ### 【優先障害】v0.2.0.11更新後の操作不能 → v0.2.0.12でChrome復旧確認（2026-12-03）
 
@@ -271,7 +272,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-**ユーザーの命名指定に従い、次期正式版v0.2.1の初回レビュー候補は`v0.2.1.0`に改番済み（developのみ）。Node 22/24 CIと版一致を確認後、固定候補SHAを提示してレビュー公開の個別承認待ち。正式版v0.2.1への改番・確定と本番公開は別承認。Q-19 CSSは現状維持、G5新機能は今回除外。**
+**v0.2.1.0のレビュー配信（Node 22/24回帰・Firebase Hosting）が成功。次はユーザーのChrome/iPhone/iPad実機操作とオフライン更新確認。未検証の実Firestore/OneDrive書込・共同編集は安全に分離できる環境まで保留。正式版v0.2.1への改番・確定およびmain本番公開は別承認。Q-19 CSSは現状維持、G5新機能は対象外。**
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
 2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G4（G4はQ-18のみ）はレビュー公開済み。Q-19はCSS慎重指示により後日別工程。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
