@@ -388,6 +388,10 @@ export function initializeSettingsTab(){
       }
     });
     window.addEventListener('resize',renderBoardPreview);
+    // 非表示中に省略した案件初期描画を、設定タブを開いた時に最新化する。
+    window.addEventListener('chousa:tab-change', (event) => {
+      if (event.detail?.currentTab === 'settings') refreshSettingsTab();
+    });
   }
   if(unsubscribe)unsubscribe(); unsubscribe=surveyCandidateStore.subscribe(render);
   if(unsubscribeSync)unsubscribeSync(); unsubscribeSync=subscribeSyncStatus(refreshSyncStatusFields);
