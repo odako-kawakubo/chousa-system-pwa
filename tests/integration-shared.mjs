@@ -621,7 +621,8 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 // Room number/name changes must queue the carrier and all derived material changes together.
 {
   const source=read('../src/js/finish-table/finish-table-room-actions.js');
-  assert.ok(source.includes("refreshMaterialUsageDerivedFields('room-common-edit', { persist: false })"));
+  assert.ok(source.includes("const materialIds = new Set(records.map(record => record.materialId).filter(Boolean))"));
+  assert.ok(source.includes("refreshMaterialUsageDerivedFields('room-common-edit', { persist: false, materialIds })"));
   assert.ok(source.includes('sparseFinishEntry(project, carrier'));
   assert.ok(source.includes('materialRecordStore.exportSnapshot()'));
   assert.ok(source.includes("queueRelatedRecordsForProject("));
