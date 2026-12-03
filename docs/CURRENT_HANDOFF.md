@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（G1 v0.2.0.8 レビュー公開成功／G2コード解析）
+最終確認：2026-12-03　更新者：ChatGPT（G2 v0.2.0.9 実装・Node 22/24 CI成功／レビュー未公開）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.8 / `aba745ac7753841acde58ae7d65706618bfef0aa`（G1実装と前回HANDOFF更新・Node 22/24 CI合格、今回の記録更新は別コミット） |
+| 開発（develop） | v0.2.0.9 / `aada8e8de864c065cfbd2963bb74f0a615865642`（G2実装・Node 22/24 CI合格。今回の記録更新は別コミット） |
 | レビュー（review/current） | v0.2.0.8 / `aba745ac7753841acde58ae7d65706618bfef0aa`（2026-12-03 Firebase配信成功・実機未確認） |
-| main・developの関係 | G1レビュー公開時にはdevelopとreview/currentは同一 `aba745ac`。今回の記録更新後はdevelopのみ文書分先行。mainはv0.2.0のまま変更なし |
+| main・developの関係 | G2実装のdevelopはレビュー版v0.2.0.8より先行。mainはv0.2.0で変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47023669414](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023669414) Node 22・24とも成功（レビュー対象 `aba745ac`） |
+| develop CI | [run 47024722213](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47024722213) Node 22・24とも成功（G2 v0.2.0.9 実装コミット。今回の記録更新は別） |
 | review | [run 47023895193](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023895193) v0.2.0.8 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | G1（Q-02/Q-06/Q-08）v0.2.0.8レビュー公開済み。G2（Q-10/Q-23）は現行コード解析・修正範囲提示まで。実装未承認 |
+| 次の開発 | G1 v0.2.0.8レビュー公開済み。G2（Q-10/Q-23）v0.2.0.9はdevelop上で実装・CI合格、レビュー公開は未承認。G3は未着手 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -153,13 +153,18 @@
 - **未実施**：実Firestore通信、圏外強制終了・実機再起動、複数端末編集、OneDrive連携・保存容量不足の実機、公開サイトの端末操作検証。本番公開・タグ作成なし。
 - **次**：レビュー版v0.2.0.8を外部非接続サンプルで実機検証する。G2（Q-10/Q-23）は現行コードを解析し、変更点5項目を提示して実装承認を得る。
 
-### G2 仕上表処理効率（Q-10／Q-23、コード解析のみ）
+### G2 仕上表処理効率（Q-10／Q-23、v0.2.0.9開発・自動テスト完了）
 
-- **承認範囲**：2026-12-03、ユーザー「おけすすめていいよ」によりG1レビュー公開と次のG2への移行を承認。G2は修正点の解析・提示段階であり、コード実装・開発版番号更新・レビュー公開は未承認。
-- **現行コードからの事実**：Q-10の「その他」部位確定で`commitCellActualPart`が`writeCellPatch`後に重ねて派生計算を起動する経路は、G1（v0.2.0.8）で解消済み。現行は候補finishから`deriveMaterialUsageChanges`を作るが、通常セル編集ごとに全finish/materialを走査するため、残る計算量・通知回数を計測して最小限の改善を行う候補。過去に対応済みの箇所を再修正しない。
-- **Q-23の根拠**：`finish-sparse-structure.js`の`sparseFinishRecordsFromFull`は各セルから`shouldKeepSparseFinishRecord(record, records)`を呼び、同関数は毎回`getRequiredStructureRecordIds(allRecords)`と同室検索を実行。`getRequiredStructureRecordIds`内も部屋ごとにactive全件をfilterするため大規模仕上表で反復走査が多い。`restoreFinishRecordsFromSparse`でも部屋のcarrier反映時に全mapを繰り返し走査する。
-- **提案方針**：対象操作ごとに必要なRecord群・構造ID集合・部屋別参照を一度構築し再利用する。finish疎保存の判定・602 carrier・603追加行・A棟互換・複数棟・未送信キュー・ID・保存データは変えない。大規模データで出力完全一致と処理量削減の両方を検証する。見た目・UI・帳票は対象外。
-- **次**：G2の変更点5項目（現状、変更、対象と影響、対象外、検証）を提示し別承認後に実装。G1レビューは本番共通Firebaseのため実案件で試験しない。
+- **承認**：2026-12-03、G2の現状・変更点・対象と影響・対象外・検証条件を提示後、ユーザー「うん進めていこう」で実装・テストを承認。レビュー公開・本番公開・実Firestore/OneDrive通信は対象外。
+- **開始時**：developはv0.2.0.8（G1公開後のHANDOFF更新分だけレビュー版から先行）、review/currentはv0.2.0.8、mainはv0.2.0。運用文書と現行のQ-10/Q-23経路を照合。GitHubコネクタでdevelopへ修正・CI確認。main/review/currentは変更しない。
+- **Q-10**：`src/js/finish-table/material-usage-derived.js` の`deriveMaterialUsageChanges`に任意の`materialIds`絞り込みを追加。全件再計算は従来互換の既定動作として残す。通常セル編集は`src/js/finish-table/finish-table-cell-actions.js`で変更前後の両materialIdを指定し、部屋No.・部屋名の変更は安全のため全件を指定する。`src/js/finish-table/finish-table-room-actions.js`の部屋共通変更では、その部屋に関連する建材IDだけを計算対象にする。G1で解消済みの「その他」部位の二重呼び出しは再改修しない。保存・通知・UI契約は維持。
+- **Q-23**：`src/js/sync/finish-sparse-structure.js`でactiveな部屋、棟/階・エリア別最大番号、必須構造ID、部屋602 carrierをSnapshot単位で索引化。`sparseFinishRecordsFromFull`は索引を1回だけ作成してRecord判定へ再利用。`restoreFinishRecordsFromSparse`は部屋ごとに全Recordを繰り返し走査せず、602 carrierの部屋別索引から一度のmap走査で部屋共通値を展開。`src/js/finish-table/finish-table-persistence.js`の構造変更一括差分では変更前/後の索引をそれぞれ1回作成して共有する。単体の公開APIは互換。
+- **互換性**：finish疎保存Recordのset/delete判定、602正本・603追加行、複数棟/A棟旧ID、Undo/Redo・未送信キュー・Record構造・Firestore・OneDrive・R001採番・UI出力は不変。旧コードの重複走査のみ削除。外部の実データへ読み書きしていない。
+- **テスト**：`tests/g2-finish-performance-v0209.mjs`を追加し、実データ型912件の仕上表（うち疎Record32件）について従来型の1件ずつの判定と新しい索引方式の疎出力完全一致を検証。Node 22 CIログの参考測定では逐次判定117.95ms、索引方式0.42ms。実データや端末によって変わる参考値であり速度保証ではない。602 carrierの2棟別復元、603追加行と602優先、全件派生結果と2建材限定の結果一致（使用箇所表示計算20/1000回）、変更前後materialId対象指定、部屋名変更時の安全な全件対象を検証。既存`tests/finish-structure-v0205.mjs`は新索引依存を渡すよう更新。`tests/run-regression.sh`にテストを登録。`tests/material-r-number-v0206.mjs`は版番号期待値のみ更新。
+- **テスト経過**：最初のCI [47024647971](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47024647971) は`tests/integration-shared.mjs`の旧呼出文字列チェックが不合格。保存契約・関連Record一括キュー・ロールバック等はその停止位置までPASS。旧チェックを、関連するmaterialIdのみを渡すこと・関連Record一括キュー・失敗時ロールバックを確認する新仕様のチェックへ更新し、必要検証を削除していない。修正後 [47024722213](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47024722213) でNode.js 22・24とも全体回帰success。
+- **開発版**：v0.2.0.9。`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`の版表示・キャッシュ名を一致。最終実装コミット`aada8e8de864c065cfbd2963bb74f0a615865642`（HANDOFF更新は別コミット）。
+- **未実施**：Firebase・OneDrive実通信、実端末大規模仕上表・再起動・圏外復旧・複数端末での性能/整合性、レビュー公開・本番公開。既存v0.2.0.8レビューURLは変更していない。本番案件による試験は禁止。
+- **次**：v0.2.0.9のレビュー公開は合格済みコミットとテスト結果を提示して別途承認を得る。その後、外部非接続サンプルの実機確認。G3は別途解析・変更点提示・承認。
 
 ### v0.2.0.7 Q-01 建材リスト通常編集の保存失敗対策（本スレッド担当）
 
@@ -190,7 +195,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 ## 4. 次の作業
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
-2. Q-01〜Q-23はG1〜G5の系統別に進める。G1はレビュー公開済み。G2（Q-10/Q-23）は解析済み・実装未承認。G3〜G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
+2. Q-01〜Q-23はG1〜G5の系統別に進める。G1はレビュー公開済み。G2（Q-10/Q-23）はv0.2.0.9でdevelop実装・CI合格、レビュー公開の別承認待ち。G3〜G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
 3. Q-22はR001方式と担当分担運用を維持。強制同期待ち・番号帯予約・別の内部ID導入はしない。実Firestore/OneDrive通信・実機共同編集は安全に分離した環境が整うまで未実施。正式版v0.2.0は変更なし。
 
 ## 5. 別途検討事項（未承認）
