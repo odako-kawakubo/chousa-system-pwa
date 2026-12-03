@@ -5,6 +5,7 @@
  */
 import * as finishRecordStore from '../store/finish-record-store.js';
 import * as materialRecordStore from '../store/material-record-store.js';
+import * as photoRecordStore from '../store/photo-record-store.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
@@ -139,6 +140,22 @@ export function planHistoryStep(entry, direction, currentSnapshot) {
       }
     }
   }
+  // 仕上表外の写真Recordも参照整合性の一部。採取写真や目視写真の紐付けを
+  // 置き去りにする可能性がある構造Undoは、誤削除せず中止する。
+  const roomKeyFor = r => [String(r.buildingId||'').replace(/^A$/,''),
+    String(r.areaCode||''),String(r.roomPosition||'')].join('|');
+  const survivingRoomKeys=new Set([...finalMaps.finish.values()]
+    .filter(record=>record.status!=='deleted').map(roomKeyFor));
+  const removedRoomKeys=new Set(updates.finish
+    .filter(change=>change.previous && !change.next)
+    .map(change=>roomKeyFor(change.previous))
+    .filter(key=>!survivingRoomKeys.has(key)));
+  for(const photo of currentSnapshot.photo||[]) {
+    if(photo.deleted) continue;
+    if(newlyTombstoned.has(String(photo.materialId||''))) throw conflict('material',String(photo.materialId),'materialId');
+    const roomKey=roomKeyFor(photo);
+    if(removedRoomKeys.has(roomKey)) throw conflict('finish',String(photo.photoId||''),'roomPosition');
+  }
   return {
     finishUpdates:updates.finish,
     materialUpdates:updates.material,
@@ -155,7 +172,8 @@ export function persistUndoRedoSnapshotDiff(entry, direction, source = 'finish-h
   }
   const current={
     finish:finishRecordStore.exportSnapshot(),
-    material:materialRecordStore.exportSnapshot()
+    material:materialRecordStore.exportSnapshot(),
+    photo:photoRecordStore.exportSnapshot()
   };
   const planned=planHistoryStep(entry,direction,current);
   const finishEntries=[];

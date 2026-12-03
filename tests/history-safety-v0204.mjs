@@ -33,11 +33,13 @@ let f=store([finish('A')],'finishId');
 let m=store([mat('M1')],'materialId');
 const queued=[];
 let queueFailure=false;
+let photoRecords=[];
 const history=compile('src/js/finish-table/finish-table-history.js',
  ['recordHistory','canUndo','canRedo','peekUndo','peekRedo','commitUndo','commitRedo','resetHistory','getRemoteHistoryEpoch','markRemoteHistoryMutation','isLocalHistoryStamp']);
 const persistence=compile('src/js/finish-table/finish-table-history-persistence.js',
  ['persistUndoRedoSnapshotDiff','planHistoryStep'],{
   finishRecordStore:f, materialRecordStore:m,
+  photoRecordStore:{exportSnapshot:()=>photoRecords.map(photo=>({...photo}))},
   getCurrentProject:()=>project,
   touchFieldEditedAt,
   isLocalHistoryStamp:history.isLocalHistoryStamp,
@@ -133,9 +135,13 @@ console.log('Q-12 multiple Undo/Redo cycles PASS');
 // Structural add: remove only local new ids, retain a separate remotely created room.
 history.resetHistory();
 before=snapshot();
-f.set(finish('LOCAL-ROOM','temporary')); 
+f.set(finish('LOCAL-ROOM','temporary','',{roomPosition:'990'})); 
 history.recordHistory(before,snapshot(),'P1');
-f.set(finish('REMOTE-ROOM','remote-added'));
+f.set(finish('REMOTE-ROOM','remote-added','',{roomPosition:'991'}));
+photoRecords=[{photoId:'REMOTE-PHOTO',photoType:'visual',areaCode:'I',roomPosition:'990',buildingId:''}];
+assert.throws(()=>apply('undo'),{code:'HISTORY_CONFLICT'}); // 写真を持つ部屋のUndoは不可
+assert.ok(f.get('LOCAL-ROOM'));
+photoRecords=[];
 apply('undo');
 assert.equal(f.get('LOCAL-ROOM'),undefined);
 assert.ok(f.get('REMOTE-ROOM'));
@@ -155,6 +161,9 @@ f.set({...f.get('B'),materialId:'NEW-MATERIAL'});
 assert.throws(()=>apply('undo'),{code:'HISTORY_CONFLICT'});
 assert.equal(m.get('NEW-MATERIAL').status,'active');
 f.set({...f.get('B'),materialId:''});
+photoRecords=[{photoId:'SAMPLING-PHOTO',photoType:'sampling',materialId:'NEW-MATERIAL'}];
+assert.throws(()=>apply('undo'),{code:'HISTORY_CONFLICT'});
+photoRecords=[];
 apply('undo');
 assert.equal(m.get('NEW-MATERIAL').status,'deleted');
 assert.equal(queued.at(-1).entries.at(-1).operation,'set');
@@ -162,6 +171,18 @@ assert.equal(queued.at(-1).entries.at(-1).record.status,'deleted');
 apply('redo');
 assert.equal(m.get('NEW-MATERIAL').status,'active');
 console.log('Q-12 new-material dependency guard and tombstone sync PASS');
+
+// 入力行追加のUndoは、同じ部屋に写真があっても部屋自体を消さない限り許可する。
+history.resetHistory();
+before=snapshot();
+f.set(finish('ROW-ADD','before','',{roomPosition:'101',position:602}));
+history.recordHistory(before,snapshot(),'P1');
+photoRecords=[{photoId:'EXISTING-ROOM-PHOTO',photoType:'visual',areaCode:'I',roomPosition:'101'}];
+apply('undo');
+assert.equal(f.get('ROW-ADD'),undefined);
+assert.ok(f.get('A'));
+photoRecords=[];
+console.log('Q-12 photograph links block room/material deletion but not row Undo PASS');
 
 // Project switch guard, even if callers forget to reset in a racing callback.
 const latest=history.peekUndo();
