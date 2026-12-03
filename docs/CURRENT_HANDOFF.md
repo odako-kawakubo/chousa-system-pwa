@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.6レビュー公開成功・Q-22 R001方式確認）
+最終確認：2026-12-03　更新者：ChatGPT（Q-01 v0.2.0.7 建材通常編集の端末保存失敗保護・CI合格）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.6 / `0050c5fcb87d88f8808a3f23afa57bb0756a6635`（Q-22 R方式へ置換・CI合格。HANDOFF追記は別コミット） |
+| 開発（develop） | v0.2.0.7 / `4a563d0e221e9167ad6fde077322f66a7a09e4b5`（Q-01修正・CI合格。HANDOFF記録は次コミット） |
 | レビュー（review/current） | v0.2.0.6 / `46fd8cba2d8ebebbbffe40deea3b4b2f92f75ba3`（Firebase配信成功・実機未確認） |
-| main・developの関係 | 公開時点でdevelopとreview/currentは`46fd8cba`で一致。今回のHANDOFF更新後はdevelopのみ記録コミット分先行。mainは変更なし |
+| main・developの関係 | developのみv0.2.0.7。review/currentはv0.2.0.6、mainはv0.2.0のまま変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47016725259](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47016725259) Node 22・24とも成功（Q-22 R方式へ修正後） |
+| develop CI | [run 47021013524](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47021013524) Node 22・24とも成功（Q-01 v0.2.0.7） |
 | review | [run 47019036832](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47019036832) v0.2.0.6 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | Q-22 R001方式・担当分担運用をレビュー版v0.2.0.6として公開済み。外部非接続サンプルの実機動作確認を行い、実Firestore/OneDrive試験はデータ分離まで禁止。正式版は別途承認 |
+| 次の開発 | Q-01の建材通常編集の保存失敗保護はdevelop v0.2.0.7で実装・CI合格。レビュー公開は別承認。次のQ項目はQ-02の複数建材一括保存の解析・方針確認 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -144,7 +144,8 @@
 - **変更方針**：`setAndPersistMaterialRecord`で先に`queueRelatedRecordsForProject`の耐久`putUnsentBatch`へ対象material1件を確定し、成功後にだけStoreへ反映。登録失敗は例外を上位へ通知して従来値を維持。sampleは外部キュー送信しない。建材リストUIの通常編集5経路はエラーをcatchし、通知・該当行再描画・RecordView更新。オフライン時は耐久キューの成功をもってローカル変更を有効にする。関連操作の一括保存経路は流用するが、Q-02の複数建材まとめ処理はこの修正対象外。
 - **実装対象**：`src/js/materials/material-list-persistence.js`, `src/js/materials/material-list-controller.js`, `tests/material-save-v0207.mjs`, `tests/run-regression.sh`, `tests/material-r-number-v0206.mjs`（版番号の期待値のみ更新）、版番号3ファイル。バージョンv0.2.0.7。develop上のみ。保存されるFirestore schema、Record IDは不変。
 - **検証目標**：未送信キュー書込/読取失敗時にStore/キュー/通知が変わらない、圏外成功と再起動復元、通常編集アクション複数種、サンプル隔離、画面警告・再描画、R001互換、共通CI Node 22/24。実Firestore/OneDrive通信、実端末試験、レビュー/本番公開は実施しない。
-- **状態**：実装コード・テスト準備済み。CI結果を確認し、次の更新でコミット/検証結果/未完了事項を明記する。
+- **完了（開発・自動テスト）**：develop `4a563d0e221e9167ad6fde077322f66a7a09e4b5`、[CI run 47021013524](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47021013524) Node 22/24とも成功。新規テスト `material-save-v0207.mjs` は、実 `queueRelatedRecordsForProject` + `unsent-queue.js` + `material-record-store.js` をモック端末保存領域で結合し、圏外キュー保存、容量不足/キュー読取失敗時のStore不変・通知なし、未送信内容の保持、R番号と未送信データの再起動復元、サンプル非送信、実edit-actionsの名称/備考/分析結果/採取部位/選択controlエラー、UI警告・正本行再描画を検証。既存 Q-22 の版番号期待値だけv0.2.0.7に更新し、全体回帰テストも合格。
+- **保留/未実施**：Q-02の `normalizeActiveMaterialNumbers` は依然として変更Recordを個別保存、`applyMaterialSamplingAutofill` も複数Record一括確定ではない。Q-01の単一編集経路とは別途検討。同期・再起動はモックのみで、実FireStore/OneDrive通信・実機・耐久ストレージ故障は未検証。review/currentはv0.2.0.6、mainはv0.2.0のまま未更新。レビュー公開・正式版公開は別承認。
 
 ## 3. main側修正の取り込み
 
@@ -152,9 +153,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. ユーザー側でレビュー版v0.2.0.6の画面・表示バージョン・Service Worker更新を外部非接続のサンプルで確認する。建材ID R001形式、新規登録・既存建材参照、写真の関連、履歴と保存エラーの表示、端末圏外起動を確認する。実Firestore/OneDrive書込みや本番案件をテストに使用しない。
-2. 建材登録は仕上表担当1名（1端末）が担当し、写真・図面担当と役割を分ける。担当交代時は前任端末の未送信を確認して引き継ぐ。通信状況に依存する部分は運用でフォローし、強制的な同期完了待ちや新規採番ロックは実装しない。
-3. 正式版v0.2.0は変更なし。レビュー版の実機動作・運用確認後、正式版確定とmain公開は別途ユーザー承認を得る。テスト用Firestore/OneDriveの分離が確認できない限り本番案件で実通信テストをしない。
+1. Q-01 v0.2.0.7 はdevelopで実装・自動テスト合格。対象SHAは`4a563d0e221e9167ad6fde077322f66a7a09e4b5`。レビューへの公開はユーザーの別承認が必要。正式版v0.2.0は変更なし。FirestoreとOneDriveが本番と共通なので、レビューから実案件の書込試験は禁止。
+2. 次の監査項目Q-02について、建材No.一括正規化・採取自動補完の複数Record変更時の保存順、保存失敗とロールバック、Q-01のqueue先行保存との相互作用を解析し、5項目（現状・変更点・影響・対象外・検証）を提示して個別承認後に実装する。
+3. Q-22では建材IDはR001方式を継続し、仕上表担当が1端末で新規登録、写真・図面担当が役割分担。担当交代の通信未同期は運用でフォロー。強制同期待ち・予約採番・追加内部IDは導入しない。実機検証・Firestore/OneDrive実通信は安全に環境分離後。外部非接続サンプル以外のテスト書込みはしない。
 
 ## 5. 別途検討事項（未承認）
 
