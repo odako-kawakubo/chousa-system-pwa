@@ -68,6 +68,12 @@ export function consumeExplicitCommit(input) {
   return true;
 }
 
+function notifyCommitFailure(error) {
+  console.error('仕上表の編集を端末へ保存できませんでした', error);
+  window.alert('変更を端末へ保存できませんでした。変更前の内容を保持しています。空き容量をご確認ください。');
+  onRefresh();
+}
+
 /**
  * 候補選択／登録／Enterなど、明示操作でセル編集を確定する共通経路。
  * Store確定・履歴追加・再描画は1操作につき1回だけ行う。
@@ -81,7 +87,15 @@ export function completeCellEdit(input, mutate) {
   restoreDynamicRegisterButton(input);
   setFocusedInputKey(null);
 
-  runRecordTransaction(mutate);
+  try {
+    runRecordTransaction(mutate);
+  } catch (error) {
+    explicitlyCommittedInputKey = null;
+    pendingEditSnapshot = null;
+    pendingEditBeforeValue = null;
+    notifyCommitFailure(error);
+    return;
+  }
   if (before && pendingEditRemoteEpoch === getRemoteHistoryEpoch()) {
     recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
   }
@@ -107,6 +121,9 @@ export function commitBlurredEdit(input, mutate) {
     if (before && capturedEpoch === getRemoteHistoryEpoch()) {
       recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
     }
+  } catch (error) {
+    notifyCommitFailure(error);
+    return null;
   } finally {
     pendingEditSnapshot = null;
     pendingEditBeforeValue = null;
