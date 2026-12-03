@@ -123,8 +123,54 @@ const deps = Object.fromEntries(names.map(name => [name, () => {
   steps.push(name);
   if (name === 'initializeSampleProjectSnapshot') snapshot();
 }]));
+
+// Exercise the real button-binding function, not only the call to initializeHome.
+// This is the Chrome symptom: "version works, other homepage controls do nothing".
+const homeControllerSource = read('src/js/home/home-controller.js');
+const buttons = new Map();
+const uiActions = [];
+const buttonFor = id => {
+  if (!buttons.has(id)) {
+    const handlers = new Map();
+    buttons.set(id, {
+      handlers,
+      addEventListener: (name, callback) => handlers.set(name, callback),
+      click: () => handlers.get('click')?.({currentTarget:buttons.get(id)})
+    });
+  }
+  return buttons.get(id);
+};
+const homeEvents = compile(sliceBetween(homeControllerSource,
+  'function bindHomeEvents() {', '\nexport function initializeHome()'),
+  ['bindHomeEvents'], {
+    document: {getElementById: id => buttonFor(id)},
+    window: {addEventListener:()=>{},dispatchEvent:()=>{}},
+    currentAvailability:{firestore:false,oneDrive:false},
+    openModal:id => uiActions.push('modal:'+id),
+    createNewProject:()=>uiActions.push('create'),
+    openProjectPage:id => uiActions.push('open:'+id),
+    sampleProject:{projectId:'SAMPLE-001'},
+    TUTORIAL_PROJECT_ID:'TUTORIAL-001',
+    resetTutorialProjectSnapshot:()=>uiActions.push('reset-tutorial'),
+    requestTutorialAutoStart:()=>uiActions.push('start-tutorial'),
+    reconnectMicrosoftAuth:async()=>{},
+    refreshOneDriveConnection:async()=>{},
+    checkAvailability:async()=>{},
+    beginLoading:()=>'', endLoading:()=>{},renderIdentity:()=>{}
+  }).bindHomeEvents;
+deps.initializeHome = () => { steps.push('initializeHome'); homeEvents(); };
 compile(homeInitCode,['initHome'],deps).initHome();
 assert.deepEqual(steps, names, 'all home controls must be initialized after the sample');
+assert.equal(typeof buttonFor('homeNewProjectButton').handlers.get('click'),'function');
+assert.equal(typeof buttonFor('homeOpenSampleButton').handlers.get('click'),'function');
+assert.equal(typeof buttonFor('homeOpenTutorialButton').handlers.get('click'),'function');
+buttonFor('homeNewProjectButton').click();
+buttonFor('homeOpenSampleButton').click();
+buttonFor('homeOpenTutorialButton').click();
+assert.deepEqual(uiActions,[
+  'modal:newProjectModal','open:SAMPLE-001',
+  'reset-tutorial','start-tutorial','open:TUTORIAL-001'
+]);
 assert.equal(snapshots,1);
 assert.equal(activeProject,null,'sample setup must not open a real project');
 assert.equal(remoteWrites,0,'sample initialization must not persist to an external queue');
