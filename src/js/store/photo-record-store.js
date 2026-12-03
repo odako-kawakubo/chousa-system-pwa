@@ -27,6 +27,41 @@ let records = new Map();
 const { notify, subscribe, batch } = createRecordStoreNotifier();
 export { subscribe, batch };
 
+function clone(record) {
+  return { ...record };
+}
+
+function getGroupRecords(groupKey, { includeDeleted = false } = {}, target = records) {
+  return Array.from(target.values()).filter((record) => {
+    if (!includeDeleted && !isActivePhotoRecord(record)) return false;
+    return getPhotoRepresentativeGroupKey(record) === groupKey;
+  });
+}
+
+/** 同一グループの代表写真を必ず0件または1件に正規化する。 */
+function normalizeRepresentativeForGroup(groupKey, target = records) {
+  const active = getGroupRecords(groupKey, {}, target);
+  if (!active.length) return;
+
+  const representatives = active.filter((record) => record.isRepresentative);
+  const representativeId = representatives[0]?.photoId || active[0].photoId;
+
+  active.forEach((record) => {
+    const nextRepresentative = record.photoId === representativeId;
+    if (record.isRepresentative === nextRepresentative) return;
+    target.set(record.photoId, { ...record, isRepresentative: nextRepresentative });
+  });
+}
+
+function normalizeAllRepresentatives() {
+  const groupKeys = new Set(
+    Array.from(records.values())
+      .filter(isActivePhotoRecord)
+      .map(getPhotoRepresentativeGroupKey)
+  );
+  groupKeys.forEach((groupKey) => normalizeRepresentativeForGroup(groupKey));
+}
+
 export function getAll() {
   return Array.from(records.values());
 }
