@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（G2 v0.2.0.9 実装・Node 22/24 CI成功／レビュー未公開）
+最終確認：2026-12-03　更新者：ChatGPT（G2 v0.2.0.9レビュー公開成功／G3コード解析）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.9 / `aada8e8de864c065cfbd2963bb74f0a615865642`（G2実装・Node 22/24 CI合格。今回の記録更新は別コミット） |
-| レビュー（review/current） | v0.2.0.8 / `aba745ac7753841acde58ae7d65706618bfef0aa`（2026-12-03 Firebase配信成功・実機未確認） |
-| main・developの関係 | G2実装のdevelopはレビュー版v0.2.0.8より先行。mainはv0.2.0で変更なし |
+| 開発（develop） | v0.2.0.9 / `19775e826a880d8654bf1feba82151300cfa4689`（G2実装・HANDOFF更新・Node 22/24 CI合格。今回の記録更新は別コミット） |
+| レビュー（review/current） | v0.2.0.9 / `19775e826a880d8654bf1feba82151300cfa4689`（2026-12-03 Firebase配信成功・実機未確認） |
+| main・developの関係 | G2レビュー公開時点でdevelopとreview/currentは同一 `19775e82`。今回の記録更新後はdevelopのみ文書コミットで先行。mainはv0.2.0で変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47024722213](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47024722213) Node 22・24とも成功（G2 v0.2.0.9 実装コミット。今回の記録更新は別） |
-| review | [run 47023895193](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47023895193) v0.2.0.8 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
+| develop CI | [run 47024831170](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47024831170) Node 22・24とも成功（G2レビュー公開対象 `19775e82`） |
+| review | [run 47025178859](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47025178859) v0.2.0.9 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | G1 v0.2.0.8レビュー公開済み。G2（Q-10/Q-23）v0.2.0.9はdevelop上で実装・CI合格、レビュー公開は未承認。G3は未着手 |
+| 次の開発 | G1・G2はレビュー公開済み。G3（Q-04/Q-13/Q-20）はコード解析済み、変更範囲提案・実装承認待ち。G4以降は未着手 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -155,7 +155,7 @@
 
 ### G2 仕上表処理効率（Q-10／Q-23、v0.2.0.9開発・自動テスト完了）
 
-- **承認**：2026-12-03、G2の現状・変更点・対象と影響・対象外・検証条件を提示後、ユーザー「うん進めていこう」で実装・テストを承認。レビュー公開・本番公開・実Firestore/OneDrive通信は対象外。
+- **承認**：2026-12-03、G2の現状・変更点・対象と影響・対象外・検証条件を提示後、ユーザー「うん進めていこう」で実装・テストを承認。別途指示「うんおけ続けていこう」でv0.2.0.9レビュー公開とG3コード解析を承認。本番公開・実Firestore/OneDrive通信は対象外。
 - **開始時**：developはv0.2.0.8（G1公開後のHANDOFF更新分だけレビュー版から先行）、review/currentはv0.2.0.8、mainはv0.2.0。運用文書と現行のQ-10/Q-23経路を照合。GitHubコネクタでdevelopへ修正・CI確認。main/review/currentは変更しない。
 - **Q-10**：`src/js/finish-table/material-usage-derived.js` の`deriveMaterialUsageChanges`に任意の`materialIds`絞り込みを追加。全件再計算は従来互換の既定動作として残す。通常セル編集は`src/js/finish-table/finish-table-cell-actions.js`で変更前後の両materialIdを指定し、部屋No.・部屋名の変更は安全のため全件を指定する。`src/js/finish-table/finish-table-room-actions.js`の部屋共通変更では、その部屋に関連する建材IDだけを計算対象にする。G1で解消済みの「その他」部位の二重呼び出しは再改修しない。保存・通知・UI契約は維持。
 - **Q-23**：`src/js/sync/finish-sparse-structure.js`でactiveな部屋、棟/階・エリア別最大番号、必須構造ID、部屋602 carrierをSnapshot単位で索引化。`sparseFinishRecordsFromFull`は索引を1回だけ作成してRecord判定へ再利用。`restoreFinishRecordsFromSparse`は部屋ごとに全Recordを繰り返し走査せず、602 carrierの部屋別索引から一度のmap走査で部屋共通値を展開。`src/js/finish-table/finish-table-persistence.js`の構造変更一括差分では変更前/後の索引をそれぞれ1回作成して共有する。単体の公開APIは互換。
@@ -163,8 +163,20 @@
 - **テスト**：`tests/g2-finish-performance-v0209.mjs`を追加し、実データ型912件の仕上表（うち疎Record32件）について従来型の1件ずつの判定と新しい索引方式の疎出力完全一致を検証。Node 22 CIログの参考測定では逐次判定117.95ms、索引方式0.42ms。実データや端末によって変わる参考値であり速度保証ではない。602 carrierの2棟別復元、603追加行と602優先、全件派生結果と2建材限定の結果一致（使用箇所表示計算20/1000回）、変更前後materialId対象指定、部屋名変更時の安全な全件対象を検証。既存`tests/finish-structure-v0205.mjs`は新索引依存を渡すよう更新。`tests/run-regression.sh`にテストを登録。`tests/material-r-number-v0206.mjs`は版番号期待値のみ更新。
 - **テスト経過**：最初のCI [47024647971](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47024647971) は`tests/integration-shared.mjs`の旧呼出文字列チェックが不合格。保存契約・関連Record一括キュー・ロールバック等はその停止位置までPASS。旧チェックを、関連するmaterialIdのみを渡すこと・関連Record一括キュー・失敗時ロールバックを確認する新仕様のチェックへ更新し、必要検証を削除していない。修正後 [47024722213](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47024722213) でNode.js 22・24とも全体回帰success。
 - **開発版**：v0.2.0.9。`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`の版表示・キャッシュ名を一致。最終実装コミット`aada8e8de864c065cfbd2963bb74f0a615865642`（HANDOFF更新は別コミット）。
-- **未実施**：Firebase・OneDrive実通信、実端末大規模仕上表・再起動・圏外復旧・複数端末での性能/整合性、レビュー公開・本番公開。既存v0.2.0.8レビューURLは変更していない。本番案件による試験は禁止。
-- **次**：v0.2.0.9のレビュー公開は合格済みコミットとテスト結果を提示して別途承認を得る。その後、外部非接続サンプルの実機確認。G3は別途解析・変更点提示・承認。
+- **レビュー公開完了（2026-12-03）**：`review/current` を `aba745ac7753841acde58ae7d65706618bfef0aa` から `19775e826a880d8654bf1feba82151300cfa4689` へ expected_sha指定・forceなしfast-forward。更新後のdevelopと同一コミットを確認。Actions [47025178859](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47025178859) でNode.js 22/24とdeploy-reviewすべてsuccess。ログ `Deploy complete!`、status `firebase-review=success`、固定URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app`、期限 `2027-01-02 03:08:19 UTC`、Hosting version `c085e6ec8784ac2e` を確認。
+- **未実施**：Firebase・OneDrive実通信、実端末大規模仕上表・再起動・圏外復旧・複数端末での性能/整合性、本番公開。レビュー環境はHosting公開成功のみで、実機表示・操作確認なし。本番案件による試験は禁止。
+- **次**：v0.2.0.9のレビュー版を外部非接続サンプルで実機確認。G3はQ-04/Q-13/Q-20のコード解析に基づく変更点を5項目で提示して実装承認を得る。
+
+### G3 表示・PDF性能（Q-04／Q-13／Q-20、コード解析・設計段階）
+
+- **承認範囲**：2026-12-03、ユーザー「うんおけ続けていこう」でG2レビュー公開とG3解析を承認。G3のコード修正・開発版番号更新・レビュー公開・本番公開は未承認。
+- **Q-04 現状**：`src/js/projects/project-session.js` の`refreshOpenProjectSessionViews`は案件を開くたび仕上表、建材リスト、建材操作、Record確認、写真、設定を全面更新。非表示のRecord確認や写真等も初期描画する。写真では既に`src/js/photos/photo-refresh-policy.js`がリアルタイム受信の非表示更新をスキップし、タブ表示時に最新Storeから再描画するため、初期画面でも同等の「必要時描画」を適用する余地がある。注意：`prepareMaterialListProjectData`と`refreshDerivedFinishInputIds`はRecord整合処理であり、表示遅延と混同して省略しない。
+- **Q-13 現状**：`src/js/output/output-controller.js` の`initializeOutputTab`は非表示でも`renderOutputTab()`を呼び、3 Storeのsubscribe・出力設定変更でも無条件に再描画。`renderOutputTab`はViewModel構築、DOM全置換、`beginOutputPdfPreviewRender`とPDF生成を開始する。更に出力タブ表示時に2フレーム後に同処理を実行するため、非表示中の無駄なPDF構築が残る。
+- **Q-20 現状**：`src/js/output/output-pdf-preview-controller.js` はserialで古い生成結果のDOM反映を防ぐが、PDF作成中そのものは即時中断できない。設定入力と撮影メモは250ms debounce、Store通知と画面再描画は即時で、短時間に重なると複数PDF生成を開始し得る。既存`OutputPdfPreview.destroy`はキャンバス描画タスクの取消を持つ一方、重いベクターPDF作成の早期キャンセル境界は別途検討が必要。
+- **提案変更**：（1）案件開始で必須のRecord整合処理と初回表示タブの更新は維持し、非表示タブは既存のタブ復帰イベントで新しいStoreから再構築。（2）非表示中の出力タブはdirty/必要時描画フラグのみ更新し、PDF/写真source準備を開始しない。出力タブ初表示で正しいhost寸法で一度生成。（3）連続するStore更新、設定編集、出力種別切替を適切に合流し、古い待機ジョブの抑制とserial検査を維持。中断不能な進行中PDF処理があることは認識し、結果の上書き防止を絶対に守る。
+- **変更しない**：PDF/印刷/Excelの出力形式・帳票内容・写真帳選択・設定draft保存の意味・ページ/ズーム・チュートリアル・Record/Firestore/OneDrive/未送信キュー/オフライン仕様・R001/業務運用。PDF出力ボタンはプレビュー非表示であっても実行時に最新ViewModelで独立生成する現行仕様を保持。
+- **検証案**：表示・非表示タブ切替の初回描画、案件切替後の再表示、写真/Record画面のStore反映、非表示中のPDF生成回数ゼロ、タブ開時の最新PDF、短時間連続通知で最終更新のみ確定、ページ/ズーム・設定draft・写真選択UI、PDF/Excel/印刷の内容互換、失敗時と遅い非同期作成のrace、既存多棟・オフライン回帰テスト。実端末・Firebase接続を使わずモック計測で確認し、実機はレビュー公開後の別段階とする。
+- **次**：設計案を5項目でユーザーに提示しG3実装承認を得る。実装前に既存UI状態保持と非同期競合をテストで固定し、関係するモジュールに限定して修正。無承認の版番号変更・review/current更新をしない。
 
 ### v0.2.0.7 Q-01 建材リスト通常編集の保存失敗対策（本スレッド担当）
 
@@ -195,7 +207,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 ## 4. 次の作業
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
-2. Q-01〜Q-23はG1〜G5の系統別に進める。G1はレビュー公開済み。G2（Q-10/Q-23）はv0.2.0.9でdevelop実装・CI合格、レビュー公開の別承認待ち。G3〜G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
+2. Q-01〜Q-23はG1〜G5の系統別に進める。G1・G2はレビュー公開済み。G3（Q-04/Q-13/Q-20）はコード解析・変更点整理まで、実装未承認。G4〜G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
 3. Q-22はR001方式と担当分担運用を維持。強制同期待ち・番号帯予約・別の内部ID導入はしない。実Firestore/OneDrive通信・実機共同編集は安全に分離した環境が整うまで未実施。正式版v0.2.0は変更なし。
 
 ## 5. 別途検討事項（未承認）
