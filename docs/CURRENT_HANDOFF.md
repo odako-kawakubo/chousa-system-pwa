@@ -4,34 +4,35 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.12起動修正・Node 22/24 CI成功／レビュー未公開）
+最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.12レビュー配信成功／実機復旧確認待ち）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.12 / `934ae16670cb68c02d61f5c7147278561831e0bc`（修正＋HANDOFF追記・Node 22/24 CI成功。今回の完了記録は後続コミット） |
-| レビュー（review/current） | v0.2.0.11 / `8c16e1da80427eba557c1e616ff349ac084f73fc`（2026-12-03 Firebase配信成功・実機未確認） |
-| main・developの関係 | developは起動不具合修正のv0.2.0.12でレビューv0.2.0.11より先行。review/current v0.2.0.11、main v0.2.0は変更なし |
+| 開発（develop） | v0.2.0.12 / `108fc1a8007ab366244206d58d0afbe40173f216`（起動修正・HANDOFF追記・Node 22/24 CI成功。今回の公開記録は後続コミット） |
+| レビュー（review/current） | v0.2.0.12 / `108fc1a8007ab366244206d58d0afbe40173f216`（2026-12-03 Firebase配信成功・実機復旧未確認） |
+| main・developの関係 | 公開直後のdevelop・review/currentは同一`108fc1a8`。本公開記録更新後はdevelopだけ文書コミットで先行。main v0.2.0は変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47042570781](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042570781) v0.2.0.12 Node 22・24とも成功（修正・HANDOFF追記込み）。本完了記録コミットも別途CIを確認 |
-| review | [run 47039046964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47039046964) v0.2.0.11 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
+| develop CI | [run 47042881615](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042881615) v0.2.0.12 Node 22・24とも成功（レビュー配信対象`108fc1a8`） |
+| review | [run 47043574958](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47043574958) v0.2.0.12 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | **v0.2.0.8起点のホーム起動例外はv0.2.0.12 developで修正・Node 22/24 CI合格。レビューv0.2.0.11は未修正で、公開は別承認待ち。G5/Q-19停止。** |
+| 次の開発 | **v0.2.0.8起点のホーム起動例外を修正したv0.2.0.12はレビュー公開成功。Chromeでのホーム全ボタン・サンプル操作の実機復旧はユーザー確認待ち。G5/Q-19停止。** |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【優先障害】v0.2.0.11更新後の操作不能 → v0.2.0.12ホーム起動修正（2026-12-03／develop CI合格）
+### 【優先障害】v0.2.0.11更新後の操作不能 → v0.2.0.12ホーム起動修正（2026-12-03／レビュー配信成功・実機確認待ち）
 
 - **実機症状・確定証拠**：ユーザー報告「アップデート後、仕上表やボタンを押せず、バージョン確認ボタンだけ反応する」。Chromeでreview v0.2.0.11を直接開いても再現。F12 Consoleの実エラー：`Uncaught Error: 案件がありません。`、stack `refreshMaterialUsageDerivedFields (material-usage-derived.js:63:38) → seedInitialFinishRecords (finish-table-sample-seed.js:264:3) → initializeSampleProjectSnapshot (sample-session.js:19:3) → initHome (home-init.js:24:3)`。バージョンボタンは`initHome`先頭で登録されるが、新規作成等のボタンは末尾`initializeHome`で登録されるため、途中の例外で全操作が停止する。エラーログと経路のコード照合で直接原因を特定。以前に起こった類似不具合のすべてが同一原因かは不明。
 - **導入時点の特定**：v0.2.0.6/7の`refreshMaterialUsageDerivedFields`は実案件なしでもサンプルの派生値をStoreへ計算可能だった。v0.2.0.8 G1で保存成功後のStore更新へ変更し、`shouldPersist`が真で現在案件なしなら`throw new Error('案件がありません。')`を追加。一方、`finish-table-sample-seed.js`側はv0.2.0.6〜11を通して`refreshMaterialUsageDerivedFields('seed-initial-finish')`を呼び続けていた。したがってv0.2.0.8以降の保存チェックとサンプル起動の組合せが直接原因。v0.2.0.11のStore notifier自体は当該例外の直接原因ではない。
-- **修正承認**：ユーザーに直接原因、対象ファイル、変更前後、非対象、テスト条件を提示し「うんすすめていいよ」でdevelopでのコード修正・自動テストを承認。review/current・main公開やデータ削除は未承認。
+- **修正・レビュー公開承認**：ユーザーに直接原因、対象ファイル、変更前後、非対象、テスト条件を提示し「うんすすめていいよ」でdevelopでのコード修正・自動テストを承認。合格コミットとレビュー公開の個別確認後、ユーザー「うんおねがい」でv0.2.0.12のレビュー公開を承認。本番公開やデータ削除は未承認。
 - **修正内容**：`src/js/finish-table/finish-table-sample-seed.js`のサンプル派生値呼出を`refreshMaterialUsageDerivedFields('seed-initial-finish', { persist: false })`に変更。**サンプルのpart・usageLocationは再計算し、現在案件がないときもエラーにせず、未送信キュー・Firestoreを変更せず、fieldEditedAtを更新しない。**`src/js/finish-table/material-usage-derived.js`の実案件保存ガードと通常の保存パスはそのまま維持。
 - **回帰テスト**：`tests/home-startup-sample-v02012.mjs`を追加。実際の`refreshMaterialUsageDerivedFields`・`seedInitialFinishRecords`・`initializeSampleProjectSnapshot`・`initHome`の関数コードをメモリ上の依存で実行。①実案件未選択の永続化を拒否、②サンプルの派生値だけ計算しQueue呼出0・timestamp無変更・Store清掃、③ホーム初期化を最後まで通し、`home-controller.js`の実`bindHomeEvents`で新規作成・サンプル・チュートリアルのクリックが動作することを検証。Firestore/OneDrive/LocalStorageへの実通信・実書込なし。`tests/run-regression.sh`に構文チェック・実行を追加、旧テストは削除/緩和なし。
-- **開発版・未変更範囲**：v0.2.0.12で`src/config/app-config.js`・`src/version.json`・`src/service-worker.js`の版を更新。実装コード最終`069a9400ad5e5f76f64adeac42297f2a549a1a9a`（HANDOFF追記は別）。実案件保存/同期、Record構造、R001採番、写真ルール、CSS、Service Workerの更新アルゴリズムは変更なし。レビューv0.2.0.11、本番v0.2.0は不変。
-- **テスト合格**：Actions [47042570781](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042570781)、対象コミット`934ae16670cb68c02d61f5c7147278561831e0bc`。Node 22・24ともsuccess、ログで①無案件時の実案件保存禁止、②全ホームボタン登録・クリック、③サンプル派生値算出・外部保存なし・編集時刻不変を確認。既存の全体回帰も成功。途中Actions [47042175507](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042175507)・[47042274755](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042274755)は後続pushによりcancelled。**実機復旧・レビュー配信は未確認／未実施。** 本完了記録コミットのCIは別途確認。
-- **残課題・停止条件**：レビュー公開はCI合格コミットを提示して別承認を得る。実機の起動/更新後動作はレビュー公開後ユーザーが確認。以前のアップデート経路のSW切替未確認reloadは独立した潜在リスクとして残るが、今回の直接原因ではなく今回は修正対象外。端末保存・未送信キュー・写真・キャッシュを消去しない。G5は実機復旧の確認まで停止、Q-19 CSSも後日別工程。
+- **開発版・未変更範囲**：v0.2.0.12で`src/config/app-config.js`・`src/version.json`・`src/service-worker.js`の版を更新。実装コード最終`069a9400ad5e5f76f64adeac42297f2a549a1a9a`（HANDOFF追記は別）。実案件保存/同期、Record構造、R001採番、写真ルール、CSS、Service Workerの更新アルゴリズムは変更なし。本番v0.2.0は不変。
+- **テスト合格**：Actions [47042570781](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042570781)、対象コミット`934ae16670cb68c02d61f5c7147278561831e0bc`。Node 22・24ともsuccess、ログで①無案件時の実案件保存禁止、②全ホームボタン登録・クリック、③サンプル派生値算出・外部保存なし・編集時刻不変を確認。既存の全体回帰も成功。途中Actions [47042175507](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042175507)・[47042274755](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47042274755)は後続pushによりcancelled。**実機復旧は未確認。** v0.2.0.12のレビュー配信は後段で成功確認済み。
+- **レビュー公開完了（2026-12-03）**：`review/current`を`8c16e1da80427eba557c1e616ff349ac084f73fc`からCI合格済み`108fc1a8007ab366244206d58d0afbe40173f216`へexpected SHA照合・forceなしfast-forward。developとの同一コミット確認。Actions [47043574958](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47043574958)でNode.js 22/24とdeploy-reviewが全てsuccess、Hosting 215ファイル、`Deploy complete!`、`firebase-review=success`確認。固定URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html`、有効期限`2027-01-02 05:35:16 UTC`、Hosting version `8b6805a71aecf761`。CSS変更なし。main未変更。
+- **残課題・停止条件**：Chromeでバージョンが0.2.0.12と表示され、実際に新規作成・サンプル・チュートリアルボタンが操作できるかユーザーの確認待ち。実機でのサンプル画面起動後の動作も未確認。以前のアップデート経路のSW切替未確認reloadは独立した潜在リスクとして残るが、今回の直接原因ではなく今回の修正対象外。端末保存・未送信キュー・写真・キャッシュを消去しない。G5は実機復旧の確認まで停止、Q-19 CSSは後日別工程。
 
 
 ### v0.2.0 複数棟・保存同期・正式版反映（別スレッド担当）
@@ -241,7 +242,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-**最優先：v0.2.0.12起動修正はNode 22/24 CI合格。レビュー公開は合格済みコミットを提示して別承認を取得し、外部非接続サンプルで実機再確認。G5は実機復旧まで停止。**
+**最優先：v0.2.0.12レビュー配信はCI/Hostingとも成功。Chromeでバージョン確認・ホームボタン・外部非接続サンプルの実機操作を確認する。G5は実機復旧まで停止。**
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
 2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G4（G4はQ-18のみ）はレビュー公開済み。Q-19はCSS慎重指示により後日別工程。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
