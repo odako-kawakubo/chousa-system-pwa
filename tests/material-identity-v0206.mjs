@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import {
   createUniqueMaterialId, legacyMaterialInputId, reconcileMaterialNumbers
 } from '../src/js/records/material-identity.js';
-import { createMaterialRecord, colorForInputId } from '../src/js/records/material-record.js';
+import { createMaterialRecord, colorForInputId, normalizeMaterialName, splitBaseNameAndSuffix, nextMaterialSuffix } from '../src/js/records/material-record.js';
 import { serializeMaterialRecord } from '../src/js/firestore/record-serializer.js';
 import { mergeRecordByFieldEditedAt } from '../src/js/sync/record-field-merge.js';
 import { touchFieldEditedAt } from '../src/js/sync/field-edit-meta.js';
@@ -233,4 +233,87 @@ console.log('Q-22 all production material create/re-register, hydrate, merge and
   simulateReceive(true);
   simulateReceive(false);
   console.log('Q-22 real listener apply: local/remote linked IDs and durable-before-sync PASS');
+}
+
+
+// 登録操作の実関数を独立端末モック上で実行。IDの発行→finishとmaterialの
+// 関連一括キュー→保存失敗ロールバックまでを確認する。
+{
+  const source=read('src/js/finish-table/finish-table-cell-actions.js');
+  const start=source.indexOf('export function registerMaterialForCell(');
+  assert.ok(start>0);
+  const body=source.slice(start).replace(/^export /,'');
+  function registerOnDevice({fail=false}={}){
+    const project={projectId:'Q22-DEVICE',environment:'test'};
+    const materials=new Map([[legacy.materialId,{...legacy}]]);
+    const finished=new Map([['F-REG',{
+      finishId:'F-REG',materialId:'',inputId:'',materialName:'',part:'',status:'active'
+    }]]);
+    const queued=[];
+    const materialStore={
+      getAll:()=>[...materials.values()],
+      get:id=>materials.get(id),
+      findByName:name=>[...materials.values()].find(r=>r.status==='active'&&r.name===name),
+      exportSnapshot:()=>[...materials.values()],
+      set:r=>{materials.set(r.materialId,r);},
+      replaceAll:items=>{materials.clear();items.forEach(r=>materials.set(r.materialId,r));}
+    };
+    const finishStore={
+      exportSnapshot:()=>[...finished.values()],
+      get:id=>finished.get(id),
+      replaceAll:items=>{finished.clear();items.forEach(r=>finished.set(r.finishId,r));}
+    };
+    const deps={
+      findRepresentativeByRoomKey:()=>({finishId:'F-REG'}),
+      normalizeCandidateMaterialInput:normalizeMaterialName,
+      getCurrentProject:()=>project,
+      finishRecordStore:finishStore,
+      materialRecordStore:materialStore,
+      splitBaseNameAndSuffix,nextMaterialSuffix,
+      nextInputIdForMaterials:()=>Math.max(...materialStore.getAll().map(r=>r.inputId))+1,
+      nextMaterialNoForMaterials:()=>2,
+      createMaterialRecord,createUniqueMaterialId,touchFieldEditedAt,
+      cellFinishId:()=> 'F-REG',
+      writeCellPatch:(_anchor,_part,_row,patch)=>{
+        finished.set('F-REG',{...finished.get('F-REG'),...patch});
+      },
+      applySingleRecordSamplingAutofill:()=>[],
+      getMaterialUsageRoomOptions:()=>[],
+      sparseFinishEntry:(_project,cell)=>({
+        recordType:'finish',recordId:cell.finishId,operation:'set',record:cell
+      }),
+      queueRelatedRecordsForProject:(_project,entries)=>{
+        if(fail) throw Error('queue-unavailable');
+        queued.push(entries);
+        return {queuedCount:entries.length};
+      }
+    };
+    const register=new Function(...Object.keys(deps),body+'\nreturn registerMaterialForCell;')(
+      ...Object.values(deps)
+    );
+    if(fail){
+      assert.throws(()=>register('I-101',1,1,'断熱材',fn=>fn()),/queue-unavailable/);
+      assert.deepEqual([...materials.keys()],[legacy.materialId]);
+      assert.equal(finished.get('F-REG').materialId,'');
+      return null;
+    }
+    const result=register('I-101',1,1,'断熱材',fn=>fn());
+    assert.match(result.materialId,/^M-/);
+    assert.equal(result.inputId,2);
+    assert.equal(result.materialNo,2);
+    assert.equal(result.name,'断熱材A');
+    assert.equal(finished.get('F-REG').materialId,result.materialId);
+    assert.equal(queued.length,1);
+    assert.equal(queued[0].length,2);
+    assert.deepEqual(queued[0].map(e=>e.recordType),['material','finish']);
+    return result;
+  }
+  const deviceA=registerOnDevice(),deviceB=registerOnDevice();
+  assert.notEqual(deviceA.materialId,deviceB.materialId);
+  const corrected=reconcileMaterialNumbers([legacy,deviceA,deviceB]).records;
+  assert.equal(corrected.length,3);
+  assert.equal(new Set(corrected.map(r=>r.inputId)).size,3);
+  assert.equal(new Set(corrected.map(r=>r.name)).size,3);
+  registerOnDevice({fail:true});
+  console.log('Q-22 actual finish registration on 2 disconnected devices + atomic rollback PASS');
 }
