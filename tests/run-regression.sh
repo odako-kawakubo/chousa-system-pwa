@@ -25,6 +25,7 @@ node --check tests/g1-save-consistency-v0208.mjs
 node --check tests/g2-finish-performance-v0209.mjs
 node --check tests/g3-view-pdf-performance-v02010.mjs
 node --check tests/g4-record-store-notifier-v02011.mjs
+node --check tests/home-startup-sample-v02012.mjs
 node --check tests/material-save-v0207.mjs
 
 # Check module and offline app shell references
@@ -110,6 +111,7 @@ node tests/g1-save-consistency-v0208.mjs
 node tests/g2-finish-performance-v0209.mjs
 node tests/g3-view-pdf-performance-v02010.mjs
 node tests/g4-record-store-notifier-v02011.mjs
+node tests/home-startup-sample-v02012.mjs
 
 # Historical multi-building behavior regressions still present on develop
 node --check tests/sample-11C.mjs
