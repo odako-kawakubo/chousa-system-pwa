@@ -4,23 +4,32 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（v0.2.1.0レビュー公開成功・実機検証待ち）
+最終確認：2026-12-03　更新者：ChatGPT（v0.2.1.1 SHIRABEホーム登録名・develop CI合格、レビュー未公開）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | **v0.2.1.0（レビュー候補）** / コード更新最終 `2d1c4974e36b9dd4fcc9cfcb76cbff8cfba84e7b`（命名ルールとHANDOFF更新は後続。CI結果を別記） |
+| 開発（develop） | **v0.2.1.1（レビュー候補）** / コード更新最終 `b6c8e8baea7d6e41b3fc1fe33ea60fb5ba02791b`（SHIRABE登録名、版更新、テスト追加。後続はHANDOFF文書） |
 | レビュー（review/current） | **v0.2.1.0** / `3183f1d4a1221c998dbb660e83d4a983991e064a`（2026-12-03 Node 22/24・Firebase review配信成功。実機は未確認） |
-| main・developの関係 | review/currentを承認済みv0.2.1.0対象SHAへ非強制fast-forward済み。developはこの後のHANDOFF文書コミットで先行する。mainはv0.2.0で変更なし |
+| main・developの関係 | developはSHIRABE登録名のv0.2.1.1へ先行。review/currentはv0.2.1.0のまま、mainはv0.2.0のまま |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47049584523](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47049584523) v0.2.1.0候補 `3183f1d4` Node 22・24とも成功 |
+| develop CI | [run 47051396767](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47051396767) v0.2.1.1候補 `b6c8e8ba` Node 22・24とも成功 |
 | review | [run 47049988035](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47049988035) v0.2.1.0 Node 22/24・Firebase配信成功（firebase-review status成功、固定URLは従来と同じ） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | **v0.2.1.0レビュー公開成功。次は外部非接続サンプルを使うChrome/iPhone/iPad実機操作・PWA更新確認。正式版v0.2.1への改番・確定とmain反映は別承認。Q-19/G5は対象外。mainはv0.2.0のまま。** |
+| 次の開発 | **v0.2.1.1でホーム画面登録名SHIRABEに変更済み（developのみ、CI合格）。次はv0.2.1.1のレビュー公開個別承認を得て実機確認。review/currentはv0.2.1.0、mainはv0.2.0のまま。** |
 
 ## 2. 作業別ブロック（承認範囲・状態）
+
+### 【ホーム登録名】SHIRABE／v0.2.1.1（2026-12-03／develop CI合格、レビュー未公開）
+
+- **依頼・目的**：ユーザー「正式版に行く前にホームに登録したときの名前変えたい SHIRABEにして」。端末ホーム画面にインストール／追加するときの表示名だけを大文字「SHIRABE」に統一する。アプリ内の操作画面名・ブラウザタブtitle・アイコン・保存／同期・Record・CSS・業務処理は変更しない。
+- **現状・原因**：既存`src/manifest.json`は`name: アスベスト調査システムPWA`、`short_name: 調査システム`。`src/index.html`と`src/app.html`は同manifestを参照するがAppleのホーム登録名指定がない。
+- **実装（開発承認範囲）**：`src/manifest.json`の`name`・`short_name`をともに`SHIRABE`へ変更。`src/index.html`・`src/app.html`双方のheadに`apple-mobile-web-app-title=SHIRABE`のmetaを追加。レビュー候補として版表示`src/config/app-config.js`・`src/version.json`・SWのコメントとAPP_CACHEをv0.2.1.0→**v0.2.1.1**へ更新。固定版テスト`tests/material-r-number-v0206.mjs`の期待値をv0.2.1.1へ更新し、`tests/run-regression.sh`にmanifestと両HTMLの登録名をチェックする回帰検証を追加。最終コードSHA `b6c8e8baea7d6e41b3fc1fe33ea60fb5ba02791b`。GitHub比較で変更ファイルは当該8件のみと確認。
+- **自動検証**：[develop run 47051396767](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47051396767)でNode.js 22・24両方success。新設の「PWA install name: SHIRABE (manifest and iOS metadata) PASS」および既存のアプリ・R001・同期等の回帰テストに合格。Firebase・OneDriveの実通信／実機ホーム登録名の更新を確認したわけではない。
+- **端末側の注意**：既にホーム画面に追加済みの名称はOS・ブラウザによって自動更新されない場合がある。再追加が必要でも、既存インストールを削除する前に未送信データ・端末内データの保全を確認する。安全性が確認できないままPWAを削除しない。
+- **公開・次工程**：現時点は**developのみ**。review/currentはv0.2.1.0、mainはv0.2.0。本変更のレビュー公開は別承認が必要。承認後にCI合格済みの固定SHAをreview/currentへ非強制fast-forwardしてデプロイ確認し、Android/iOSの登録名を実機確認。正式版v0.2.1への3区切り改番とmain本番反映は別工程・別承認。
 
 ### 【正式版準備】v0.2.1（2026-12-03／v0.2.1.0レビュー公開済み・本番未公開）
 
@@ -272,7 +281,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-**v0.2.1.0のレビュー配信（Node 22/24回帰・Firebase Hosting）が成功。次はユーザーのChrome/iPhone/iPad実機操作とオフライン更新確認。未検証の実Firestore/OneDrive書込・共同編集は安全に分離できる環境まで保留。正式版v0.2.1への改番・確定およびmain本番公開は別承認。Q-19 CSSは現状維持、G5新機能は対象外。**
+**ホーム画面に追加するときの登録名SHIRABEをv0.2.1.1でdevelop実装・Node 22/24 CI合格。次はv0.2.1.1レビュー公開の個別承認を得て登録名・起動・既存端末データ保全を実機確認。review/currentはv0.2.1.0、本番mainはv0.2.0のまま。正式版v0.2.1への改番・確定・公開は別承認。Q-19 CSSとG5新機能は対象外。**
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
 2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G4（G4はQ-18のみ）はレビュー公開済み。Q-19はCSS慎重指示により後日別工程。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
