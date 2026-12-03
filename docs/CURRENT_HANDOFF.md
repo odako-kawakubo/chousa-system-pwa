@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（Q-22 R001方式への仕様修正・未確定条件の整理）
+最終確認：2026-12-03　更新者：ChatGPT（Q-22 R採番・担当分担の運用方針確定と試作置換）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.6 / `dea2bdff63ec8e669f06c52e6c9356ac79103d84`（Q-22修正・自動テスト合格。HANDOFF追記は別コミット） |
+| 開発（develop） | v0.2.0.6 / `0050c5fcb87d88f8808a3f23afa57bb0756a6635`（Q-22 R方式へ置換・CI合格。HANDOFF追記は別コミット） |
 | レビュー（review/current） | v0.2.0.5 / `012b2315c434318f77ceb6224b703ab8381cec5b`（Firebase配信成功・実機未確認） |
-| main・developの関係 | Q-22のCI合格時点でdevelopはreview/currentより5コミット先行、behind 0（HANDOFF追記前）。mainは変更なし |
+| main・developの関係 | developはreview/currentより8コミット先行（HANDOFF記録前）、review/currentは変更なし。mainは変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47012745591](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012745591) Node 22・24とも成功（Q-22 v0.2.0.6開発版） |
+| develop CI | [run 47016725259](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47016725259) Node 22・24とも成功（Q-22 R方式へ修正後） |
 | review | [run 47009295004](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47009295004) v0.2.0.5 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | Q-22はユーザー指示により建材IDをR001方式へ再確定。現在のM-UUID試作は置換待ち。R番号帯の事前予約に伴う欠番・オフライン端末の制約について方針確認が必要。公開禁止 |
+| 次の開発 | Q-22の建材登録は1案件につき担当者1名で一元化。R001形式維持・番号帯予約なし・UUIDなしでdevelop修正と自動テスト完了。レビュー・本番公開は別承認 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -127,27 +127,15 @@
 - **未確認/リスク**：端末ブラウザIndexedDB/localStorageの実耐久性、Firebase/Firestore実通信、複数端末同時追加でのID重複（別監査項目の共同編集・採番問題）、大量案件でのUI体感、実機の通信断→復帰→再起動。実通信を要するテスト先の安全分離は未整備であり、本番案件への試験書込みはしていない。
 - **公開状況**：2026-12-03ユーザー「うんお願い進めていこう」をv0.2.0.5レビュー公開・Q-22次の解析の承認として受領。review/currentを `8380d434202f1e631b7abac60accfb3aa0892739` → `012b2315c434318f77ceb6224b703ab8381cec5b` へ非強制fast-forward。[47009295004](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47009295004) でNode 22/24とFirebase deploy 3 job成功、GitHub commit status `firebase-review=success`、CLI `Deploy complete!`。レビューアプリ https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html 、ホスティングChannel URL同一、期限 2027-01-02 01:11:07 UTC。実機・直接HTTP版取得とFirestore実通信は未確認。main v0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626` は変更なし。正式版確定・本番公開は別承認。
 
-### Q-22仕様変更：建材IDはR001形式を維持（2026-12-03）
+### Q-22 v0.2.0.6 建材IDのR方式維持・担当分担運用（本スレッド担当）
 
-- **最新指示が優先**：ユーザー「採番はR001の方式で仕組みを改善しようよ」。`materialId`を新規建材も`R001`,`R002`…形式とし、システムが追跡する唯一の不変建材IDとして使用する。追加の`M-UUID`内部ID導入案は撤回。
-- **現在のdevelopとの差**：develop v0.2.0.6 `812a98d42d4c38b39291805efd34be622d0cc7c6`には新規`M-UUID`採番コードが残っている。これは承認済みの最終仕様ではない。review/current v0.2.0.5、main v0.2.0はR形式のまま。**M-UUIDを含むv0.2.0.6をレビュー・本番公開しないこと**。
-- **技術的な前提**：2端末が初めて同じ案件を圏外で同時に登録するとき、厳密に連番・ID固定・重複なしをすべて実現するには、端末がオフラインに入る前に重複しない番号帯を中央で原子的に予約しておく等の事前調整が必要。未予約の端末へ圏外で番号を無制限発行することはできない。
-- **有力な設計案（未確定）**：Firestore transactionで案件ごとの番号帯を端末に予約し、その番号帯を耐久保存して圏外で消費する。欠番・飛び番、端末初回オンライン接続・番号帯枯渇時の扱い、新旧版並行利用、旧端末の未送信R番号の衝突防止を仕様確定する。既存Rの再採番、写真・仕上表参照の書換え、無承認本番データ移行はしない。
-- **停止理由**：欠番・飛び番をユーザーが認めるかで仕様が変わる。個別R番号の固定・オフライン登録・厳密連続採番の3条件にはトレードオフがあり、無断の仕様変更や危険な新規採番コードは実装しない。上記仕様の確認後にQ-22のM-UUID開発変更を正しいR方式へ**置換**し、CI合格まで進める。
-
-### v0.2.0.6 Q-22 複数端末での建材内部ID重複防止（本スレッド担当）
-
-- **承認・対象**：2026-12-03、Q-22の現状、変更点、影響範囲、対象外、検証条件を提示。ユーザー「うんすすめていこう」によりdevelopでの実装・自動テストを承認。建材登録・削除済み再登録、仕上表・写真の内部ID参照、表示用入力ID/建材No、同期・復元・Excel/PDF等の既存データ互換を対象。レビュー・main公開、既存R型一括再採番・移行、無関係な新機能は承認外。
-- **原因**：旧`nextMaterialId`は端末ローカルの最大R番号+1。2端末が独立したスナップショット/オフラインで新規登録すると同じFirestore material document IDになり、`batch.set`で上書きし得た。`inputId`と`materialNo`および建材名称末尾も同時重複する。旧hydrateは`R数字`以外のmaterialIdを配列順から暫定inputIdへ変換するため、新不変IDには独立した入力番号の保存が必要。
-- **実装① 内部ID**：`src/js/records/material-identity.js`を新設。ブラウザ`crypto.randomUUID()`を用いて新規建材の`M-UUID`を発行し、安全なUUIDを生成できない端末では登録失敗として停止（Date/Math.randomによる弱い代替をしない）。`finish-table-cell-actions.js`の仕上表からの新規登録と`materials/material-operations.js`の削除済み建材再登録で共通採番。既存`R001`等は一括変更せず、そのまま読み書きする。削除/統合済みのID再利用をしない。
-- **実装② 表示番号/名称の衝突保護**：`reconcileMaterialNumbers`で、端末が受信した同一案件のmaterialId集合に対し、既存R型の入力番号を最優先、新M型の重複入力番号はmaterialId順で次の未使用整数に割当てる。active建材のmaterialNo重複も後方へ割当てる。同時オフラインで同一名称/枝番を登録した場合、新M型の名称を次の枝番へ決定的に再割当て。**別Recordの内部materialIdは統合も再採番もしない。** 旧R型の名称を自動変更しない。現在の画面の入力番号を変更する可能性があるため、現場導入前に利用者への表示と認識の仕組みを実機確認する必要がある。
-- **実装③ 同期/復元**：`src/js/firestore/record-serializer.js`に従来の`sortOrder`とは独立した`inputId`数値フィールドを追加（既存レコードの読取を維持、旧レコードはR番号から復元）。`src/js/sync/project-record-persistence.js`で新IDを保存済みinputIdからhydrateし、重複番号を純粋関数で再計算。`src/js/sync/record-field-merge.js`のmaterialフィールドマージ対象にinputIdを追加。`src/js/projects/project-record-apply.js`は変更した番号・名称に`fieldEditedAt`を付け、材料Storeの新しい番号に対応して仕上表`inputId`表示をmaterialId参照から更新。Snapshotの永続保存に成功した場合だけ、補正済みmaterialを各内部IDで再送。仕上表・写真の`materialId`は変更しない。
-- **実装④ オフライン**：`src/service-worker.js`のv0.2.0.6 cacheへ`material-identity.js`を追加。アプリのversion設定も`src/config/app-config.js`・`src/version.json`で統一。旧`nextMaterialId`は他モジュール/既存テストとの互換のため純粋helperとして残すが、新規登録2経路からは呼ばない。
-- **テスト/ログ**：`tests/material-identity-v0206.mjs`新設し`tests/run-regression.sh`へ統合。100個のUUID固有性、2端末で同一inputId/materialNo/建材名称を登録しても別々のmaterialIdが保持されること、旧R番号の維持、削除済み番号の再利用防止、部分同期→全件同期での番号確定、旧remoteフィールドとのmerge、実`applyProjectRecordChanges`関数にmaterial deltaを通した受信・仕上表表示番号更新・Snapshot保存成功前の補正再送禁止、実`registerMaterialForCell`を2独立端末モックで実行した同時登録と未送信キュー保存失敗時のStoreロールバックを検証。保存先/端末はMockで、本番Firestore/OneDriveへ書き込みなし。
-- **CI履歴**：初回実装`c56ff755aa9282bee9149fb4340fc35a8232482d`のCI [47012243739](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012243739) は新JSモジュールのService Worker precache漏れで不合格。修正`1b12cc803b7ebe67d5bfacb6959904106ff5bafb`で [47012330404](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012330404) Node 22/24とも合格。実listenerテスト追加`741c551956bac101035f4f696a30ea707d080561`で [47012551547](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012551547) 合格。登録実関数テスト追加`dea2bdff63ec8e669f06c52e6c9356ac79103d84`で最終 [47012745591](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47012745591) Node 22/24とも成功。Q-22専用全ケースのPASSをジョブログで確認。既存テストの削除/緩和なし。
-- **重大な公開前確認（混在バージョン）**：正式版mainはv0.2.0で、`R数字`でない`M-UUID`を入力番号へ復元できず配列indexのfallbackを用いる。新レビューv0.2.0.6を既存の本番案件で利用すると、正式版v0.2.0から同じ案件を開いた場合に入力IDの誤認や誤参照の危険がある。レビュー/本番はFirebaseとFirestoreを共有するため、**同じ本番案件での新旧版混在利用は不可**。既存本番案件での試験登録を禁止。専用testProjectsとOneDriveルートの完全分離、旧版同時使用対策と段階的展開の可否を確認するまでは実業務への適用を安全と認定しない。
-- **未実施**：実ブラウザ/端末でのUUID生成・画面挙動、稼働Firestoreセキュリティルール、`inputId`追加フィールドの書込み権限、通信断→復帰→再起動、異なる旧/新版同時使用、端末間で訂正値が反映されるまでの体験、Excel/PDF帳票実機確認、持続的なSync収束の実通信テスト。UUIDの衝突確率は非常に低いが、絶対ゼロの数学的保証ではない。現行CIはモックのみで、実サーバー/アプリの完全な安全性は未確認。
-- **公開状況**：developのみv0.2.0.6。review/currentはv0.2.0.5 `012b2315c434318f77ceb6224b703ab8381cec5b`、mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。レビュー公開・正式版確定・本番公開は未承認・未実施。
+- **最新のユーザー指示（2026-12-03）を優先**：「建材IDはシステムが追跡できるためのR001形式」「採番はR001の方式で改善」「採番重複は運用でカバー」「3人で現場に行っても、仕上表入力・写真撮影・図面記入で分担」。同じ案件の仕上表入力・建材登録・R番号の採番は**担当1名（1端末の登録作業）**に集約。写真担当は既存の建材IDを参照するのみ、図面担当は図面を記入する。複数端末同時の建材登録を要求しない。R番号の飛び番・欠番を伴う事前予約は不要。
+- **IDの仕様**：建材の唯一の識別キー`materialId`は、既存/新規とも`R001`→`R002`…という案件内の最大R番号+1。番号確定後は変更しない。仕上表`materialId`と採取写真`materialId`はこの値を参照し、別の内部IDを追加しない。削除状態でRecordが残っている番号も次の採番の最大値計算に含む。既存材料を別の部屋に関連づけても新IDを発行しない。
+- **実装の訂正**：初回Q-22で試作した`M-UUID`採番・同期時の入力ID/建材No/名称の自動再割当て・serializerのinputId新フィールド・関連field merge変更は、最新指示に反するため**採用しない**。developコミット`0050c5fcb87d88f8808a3f23afa57bb0756a6635`で、`finish-table-cell-actions.js`、`materials/material-operations.js`、`sync/project-record-persistence.js`、`projects/project-record-apply.js`、`firestore/record-serializer.js`、`sync/record-field-merge.js`をレビュー済みv0.2.0.5と同じ実装に差し替えた。`src/js/records/material-identity.js`と`tests/material-identity-v0206.mjs`は削除。Service Workerから不要なJS precacheを除去し、表示バージョン0.2.0.6を維持（同番号は未公開）。古い同期・写真・既存FirestoreレコードIDは変更せず、移行を実施していない。
+- **実用上の制約を明記**：同じ案件で仕上表担当が**同時に複数端末から別々に**新規建材を登録すると、双方が同じR番号を発行し得る。これは運用で禁止する前提であり、コードがこの危険を自動的に防ぐわけではない。担当者交代時には前任端末の未送信を同期/引継ぎ確認してから次担当が新規登録する。写真・図面などの別担当が同一案件を操作すること自体は禁止しない。
+- **検証**：`tests/material-r-number-v0206.mjs`を新設、`tests/run-regression.sh`へ登録。IDのR連番・欠番時の最大+1、削除済み番号の非再利用、実`registerMaterialForCell`を使った単一担当者のR016/R017登録、既存建材再参照では追加採番しないこと、写真RecordはR IDを使い採番しないこと、端末Snapshotからの次番号、material serializerのR保持、関連Recordローカル一括キューが失敗した際のStore復元、`reregisterDeletedMaterial`もR採番であること、UUID関連参照が残っていないことを検証。CI [47016725259](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47016725259) Node 22・24とも成功。初期UUID版の過去のCI成功は**採用済み仕様の証明ではない**。
+- **変更ファイル**：上述の6モジュール、Service Worker、`src/config/app-config.js`、`tests/run-regression.sh`、`tests/material-r-number-v0206.mjs`、不要な試作2ファイルの削除。独自Firestore schema変更・OneDrive変更・番号帯予約・アカウント単位の担当ロック・UI役割制限は追加しない。
+- **未確認**：実現場の写真担当と仕上表担当の端末間同期、PC/iPad・圏外復帰・担当交代時の引継ぎ、実Firestore/OneDrive通信と帳票の実機動作。既存本番案件を実通信テストには使わない。端末キャッシュやIndexedDBを消去しない。review/currentはv0.2.0.5 `012b2315c434318f77ceb6224b703ab8381cec5b`、mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。公開承認は別。
 
 ## 3. main側修正の取り込み
 
@@ -155,9 +143,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. 最新指示に合わせ、materialIdはR001形式・不変・案件内一意のままとする。R番号の端末間予約方式に必要な「欠番・飛び番」などの利用者判断を確認し、R方式の採番・Firestore原子予約・端末ローカル予約・同期と再起動・失敗時の仕様を確定する。
-2. M-UUIDベースのv0.2.0.6試作を新仕様へ置換し、2端末・圏外・再起動・番号帯枯渇・同期・旧データ互換性のモックテストを追加してCI成功までdevelopで検証する。M-UUID試作をそのままレビューへfast-forwardしない。
-3. テスト用Firestore/OneDrive接続先の完全分離が確認できない限り実通信テストで本番案件へ書込みせず、端末Storageを削除しない。レビュー・正式版公開は別途承認。
+1. Q-22運用方針：同一案件の建材ID採番は仕上表入力担当が1端末から実施し、写真・図面担当は建材を新規登録しない。担当交代前に前任端末の未送信を確認して同期を完了する。システム上の強制ロックや予約機能を新設しない。
+2. v0.2.0.6のR方式へ訂正済みdevelopコミット`0050c5fc`のテスト結果を確認。レビュー公開は別承認。レビューでも本番Firestore/OneDriveとデータが共通なので、環境分離なしに実案件の新規登録テストをしない。
+3. テスト用Firestore/OneDriveの完全分離が可能なら、現場分担（1名が登録、他の端末が写真/図面）、同期、圏外、再起動、担当交代を実機確認。現時点で実通信の検証は未実施。正式版確定・main公開も個別承認。
 
 ## 5. 別途検討事項（未承認）
 
