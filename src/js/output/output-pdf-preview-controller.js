@@ -37,6 +37,11 @@ export function resetOutputPdfPreviewView({ page = 1, zoom = 100 } = {}) {
  * 新しいPreview生成serialを発行し、旧rendererを破棄する。非同期生成結果の競合をserialで無効化する基点。
  */
 export function beginOutputPdfPreviewRender() {
+  // 全画面再描画や非表示への切替で、古い入力debounceを再起動させない。
+  if (previewRefreshTimer !== null) {
+    clearTimeout(previewRefreshTimer);
+    previewRefreshTimer = null;
+  }
   renderSerial += 1;
   previewRenderer?.destroy();
   previewRenderer = null;
@@ -148,14 +153,19 @@ export async function renderOutputPdfPreview({
     if (serial !== renderSerial) return;
 
     previewRenderer?.destroy();
-    previewRenderer = new OutputPdfPreview(host);
+    const renderer = new OutputPdfPreview(host);
+    previewRenderer = renderer;
 
-    const state = await previewRenderer.load(result.blob, {
+    const state = await renderer.load(result.blob, {
       page: previewPage,
       zoom: previewZoom
     });
 
-    if (serial !== renderSerial) return;
+    // 切替中のload完了が新しいrendererの状態を上書きしない。
+    if (serial !== renderSerial || previewRenderer !== renderer || !state) {
+      renderer.destroy();
+      return;
+    }
 
     previewPageCount = state.pageCount;
     previewPage = state.page;
@@ -208,7 +218,9 @@ export function refreshOutputPdfPreview({
  * 設定入力や撮影メモ連続入力時のPreview再生成をdebounceする。delay後に最新contextだけを使う。
  */
 export function scheduleOutputPdfPreviewRefresh(getContext, delay = 250) {
-  if (previewRefreshTimer) clearTimeout(previewRefreshTimer);
+  if (previewRefreshTimer !== null) clearTimeout(previewRefreshTimer);
+  // debounce中に旧PDFが完了しても、変更前の結果を確定させない。
+  renderSerial += 1;
 
   previewRefreshTimer = setTimeout(() => {
     previewRefreshTimer = null;
