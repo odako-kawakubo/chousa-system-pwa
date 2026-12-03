@@ -11,14 +11,14 @@
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.3 / `ffd724f40d4e022fbfa89df0ea4221fdf02a943d`（既存正式版の写真読込失敗対応・専用テスト合格。HANDOFF追記は別コミット） |
-| レビュー（review/current） | v0.2.0.2 / `b083e3c62b93c8be457df2917cdcc062ccc9ab6c`（レビュー公開成功。v0.2.0.3は未公開） |
-| main・developの関係 | developが26コミット先行・behind 0。写真保存・表示、テスト、文書・Workflowの変更を含む |
+| 開発（develop） | v0.2.0.3 / `ffbd39410bf754d0f7217900b5f9a1fc8e09e918`（レビュー公開済み対象。HANDOFF追記は別コミット） |
+| レビュー（review/current） | v0.2.0.3 / `ffbd39410bf754d0f7217900b5f9a1fc8e09e918`（Firebase配信成功・実機未確認） |
+| main・developの関係 | developが26コミット先行・behind 0（公開後の記録コミットは別）。写真保存・表示、テスト、文書・Workflowの変更を含む |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47002980979](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47002980979) Node 22・24成功（v0.2.0.3写真編集中の元画像失敗対策も含む） |
-| review | [run 46996802877](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46996802877) v0.2.0.2の共通CI・Firebase配信成功。v0.2.0.3は未公開 |
+| develop CI | [run 47003098690](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47003098690) Node 22・24成功（レビュー公開対象 `ffbd3941`） |
+| review | [run 47003675964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47003675964) v0.2.0.3 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | v0.2.0.3のレビュー公開承認待ち。写真以外のQ項目は別範囲で扱う |
+| 次の開発 | v0.2.0.3のレビュー実機確認待ち。Q-12は解析済み・実装未承認 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -99,7 +99,7 @@
 - 追加テスト：`tests/photo-safety-v0203.mjs`へ旧参照欠損からの一意探索、originalフォルダ確認、読込失敗中の安全な編集UI・再取得成功、初回読込失敗時の画面維持、disabled既存状態の復元、実イベント経由の再取得ボタン動作を追加。Actions [47002810949](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47002810949) はテスト用表示関数の引数デフォルト不一致（本体ではなくmockの問題）で不合格、テストstubを仕様どおりに修正後 [47002891589](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47002891589) と [47002980979](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47002980979) はともにNode.js 22/24が合格。最終ジョブログで写真専用新規ケースをPASS確認。
 - 追加コミット：本体/テスト `b0c68f67e8284a0db02d252b7105ad5d088cbb3f`、テストstub修正 `f4d23325ddfdda1cffd6c99f04aa40486bd9ba15`、再取得イベント検証 `ffd724f40d4e022fbfa89df0ea4221fdf02a943d`。
 - 確認事項：元画像がMicrosoft認証・権限・未接続binding等で取得不可なら自動復旧は保証できない。レビュー版と正式版のデータ差による実症状の根本原因は未確認であり、「正式版問題解消」とは扱わない。Service Workerのキャッシュ削除・端末データ消去など未送信データを破壊し得る操作は未実施。安全なテスト用OneDrive/Firestore分離が未確認なので本番案件での試験はしない。
-- 公開：review/currentとmainは触れていない。v0.2.0.3レビュー公開、本番公開、正式版確定は未承認・未実施。次工程は今回のCI合格対象を提示し、個別のレビュー公開承認後に公開すること。
+- **レビュー公開完了（2026-12-03）**：ユーザーから「うんレビュー公開していいよ」と明示承認。developのCI合格済み `ffbd39410bf754d0f7217900b5f9a1fc8e09e918` へreview/currentを旧 `b083e3c62b93c8be457df2917cdcc062ccc9ab6c` から非強制fast-forward。GitHub Actions [47003675964](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47003675964) にてNode.js 22/24テスト・deploy-reviewすべて成功、GitHub `firebase-review` commit status成功。固定公開URL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html`（Firebase CLIログのChannel URLが一致）。CLIによる公開成功は確認したが公開先 `version.json` 直接取得はWebツールのアクセス制約で失敗。FirebaseのCloud上のアプリと実機表示・OneDrive実通信・元の正式版固有問題の回復は未確認。main `7ad51610469c92c0373a62347f5e5f08bdc52626` は変更なし。正式版確定・本番公開は未承認・未実施。
 
 ## 3. main側修正の取り込み
 
@@ -107,9 +107,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. v0.2.0.3のdevelop自動テスト合格コミットを基準に、別途ユーザーからレビュー公開の承認を得る。
-2. 承認後だけreview/currentを非強制fast-forwardし、レビュー環境の再テスト・Firebase配信結果を照合する。実OneDrive/Firestore通信・実機操作は未確認として扱う。
-3. 次の監査Q項目は個別に範囲を提示して承認を得る。安全な実通信テスト環境の検討は継続する。
+1. v0.2.0.3をPC・iPad・スマートフォンで確認し、サムネイル／拡大／看板編集の正常表示、元画像再取得時の失敗理由、再起動後の表示を確認する。端末内データ・キャッシュは消去しない。
+2. レビュー版と正式版の画像表示差の原因は未確定。実OneDrive・Firestoreとの通信を検証するには業務データと分離した安全なテスト環境が別途必要。本番案件への試験的書込みは行わない。
+3. 次の重大監査Q-12（Undo/Redoで他端末変更を消す危険）の実装範囲を提示・承認後にdevelopで修正する。Q-09・Q-22は後続。正式版確定・本番公開は別承認。
 
 ## 5. 別途検討事項（未承認）
 
