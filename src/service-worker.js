@@ -1,8 +1,8 @@
 /*
- * v0.2.0.10 Service Worker
+ * v0.2.0.11 Service Worker
  * 最新版優先 + 圏外時は直近キャッシュから起動する。
  */
-const APP_CACHE = 'chousa-app-v0.2.0.10';
+const APP_CACHE = 'chousa-app-v0.2.0.11';
 const FIREBASE_SDK_CACHE = 'chousa-firebase-v12.1.0';
 const OUTPUT_LIB_CACHE = 'chousa-output-libs-v0199';
 const APP_CACHE_PREFIX = 'chousa-app-';
@@ -28,7 +28,7 @@ const APP_SHELL = [
   './js/sync/sync-status.js','./js/sync/field-edit-meta.js','./js/sync/record-field-merge.js','./js/sync/change-log-retention.js','./js/sync/photo-visual-metadata.js','./js/sync/project-record-persistence.js','./js/sync/unsent-queue.js','./js/sync/finish-sparse-structure.js',
   './js/projects/project-controller.js','./js/projects/project-store.js','./js/projects/project-session.js','./js/projects/project-sync-meta.js','./js/projects/project-creation.js','./js/projects/project-factory.js','./js/projects/project-navigation.js','./js/projects/project-record-apply.js','./js/projects/project-side-panel-controller.js','./js/projects/project-entry-ui.js','./js/projects/firestore-project-browser.js','./js/projects/onedrive-project-browser.js','./js/projects/project-transfer.js','./js/projects/project-view-impact.js',
   './js/records/finish-record.js','./js/records/material-record.js','./js/records/photo-record.js','./js/records/room-id.js',
-  './js/store/finish-record-store.js','./js/store/material-record-store.js','./js/store/photo-record-store.js','./js/store/survey-candidate-store.js',
+  './js/store/record-store-notifier.js','./js/store/finish-record-store.js','./js/store/material-record-store.js','./js/store/photo-record-store.js','./js/store/survey-candidate-store.js',
   './js/finish-table/finish-table-controller.js','./js/finish-table/finish-table-history-persistence.js','./js/finish-table/finish-table-candidate-input.js','./js/finish-table/finish-table-edit-session.js','./js/finish-table/finish-table-interactions.js','./js/finish-table/finish-table-sample-seed.js','./js/finish-table/finish-table-room-copy.js','./js/finish-table/finish-table-room-actions.js','./js/finish-table/finish-table-record-transaction.js','./js/finish-table/finish-table-cell-actions.js','./js/finish-table/material-usage-derived.js','./js/finish-table/room-location.js','./js/finish-table/finish-table-persistence.js','./js/finish-table/finish-table-structure-actions.js','./js/finish-table/finish-table-constants.js','./js/finish-table/finish-table-history.js','./js/finish-table/finish-table-renderer.js','./js/finish-table/finish-table-state.js','./js/finish-table/finish-table-view-model.js','./js/finish-table/finish-table-refresh-guard.js','./js/finish-table/finish-table-scroll-state.js','./js/finish-table/room-note-editor.js',
   './js/record-view/record-view-controller.js','./js/record-view/record-view-renderer.js','./js/record-view/record-view-view-model.js',
   './js/materials/material-list-controller.js','./js/materials/material-room-display-state.js','./js/materials/material-list-edit-actions.js','./js/materials/material-list-interactions.js','./js/materials/material-list-persistence.js','./js/materials/material-list-renderer.js','./js/materials/material-list-view-model.js','./js/materials/material-operations-controller.js','./js/materials/material-operations-renderer.js','./js/materials/material-operations.js','./js/materials/material-sample-name.js','./js/materials/material-sampling-autofill.js','./js/materials/simple-list.js',
