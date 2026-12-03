@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（Q-09 v0.2.0.5構造保存保護）
+最終確認：2026-12-03　更新者：ChatGPT（v0.2.0.5レビュー公開・Q-22読取調査）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.5 / `6af7d8b4a97c09840b429cfa430eaf0b9e76be58`（Q-09修正・CI合格。HANDOFF記録は別コミット） |
-| レビュー（review/current） | v0.2.0.4 / `8380d434202f1e631b7abac60accfb3aa0892739`（Firebase配信成功・実機未確認） |
-| main・developの関係 | Q-09修正時、developはreview/currentより3コミット先行・behind 0（HANDOFF追記前）。mainは変更なし |
+| 開発（develop） | v0.2.0.5 / `012b2315c434318f77ceb6224b703ab8381cec5b`（レビュー公開対象。今回のHANDOFF更新は別コミット） |
+| レビュー（review/current） | v0.2.0.5 / `012b2315c434318f77ceb6224b703ab8381cec5b`（Firebase配信成功・実機未確認） |
+| main・developの関係 | レビュー公開時にdevelop・review/currentは `012b2315` で一致。今回の記録コミットでdevelopだけ先行。mainは変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47008728049](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47008728049) Node 22・24とも成功（Q-09 v0.2.0.5） |
-| review | [run 47007361022](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47007361022) v0.2.0.4 Node 22/24・Firebase配信成功（firebase-review status成功） |
+| develop CI | [run 47008904361](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47008904361) Node 22・24とも成功（v0.2.0.5レビュー公開対象） |
+| review | [run 47009295004](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47009295004) v0.2.0.5 Node 22/24・Firebase配信成功（firebase-review status成功） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | Q-09 v0.2.0.5修正・CI合格、レビュー公開別承認待ち。次はQ-22の解析・範囲提示 |
+| 次の開発 | Q-09 v0.2.0.5レビュー公開済み。Q-22の原因解析・変更範囲提示まで実施、実装は別承認待ち |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -125,7 +125,15 @@
 - **検証済み**：Q-09の実コードを利用したMock環境で、既存2階段+3室、既存2屋上+3室、外部5番の部屋表示、地上/地下階追加、フロア内追加、603行マーカーと6部位復元、欠番時のID非再利用、部屋99/行99上限、不正レガシー位置、別棟Bの独立採番、サンプルのローカル動作、保存エラー時の無変更を検証。97室一括追加・疎Undo・疎Redoで各1マーカー操作を検証。`restoreFinishRecordsFromSparse`は実際のモジュールを使用し、Firestoreやブラウザストレージへは通信していない。
 - **コミット・CI**：Q-09実装`c10fe6e743ddd8506693e15ac5140a24507d59eb`、大量Undo/Redo最適化`6af7d8b4a97c09840b429cfa430eaf0b9e76be58`。GitHub Actions [47008407024](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47008407024) と最終 [47008728049](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47008728049) はいずれもNode.js 22/24成功、Q-09および既存Q-12テストPASSをジョブログで確認。
 - **未確認/リスク**：端末ブラウザIndexedDB/localStorageの実耐久性、Firebase/Firestore実通信、複数端末同時追加でのID重複（別監査項目の共同編集・採番問題）、大量案件でのUI体感、実機の通信断→復帰→再起動。実通信を要するテスト先の安全分離は未整備であり、本番案件への試験書込みはしていない。
-- **公開状況**：developのみv0.2.0.5。review/currentはv0.2.0.4 `8380d434202f1e631b7abac60accfb3aa0892739`、mainはv0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626`のまま。レビュー公開、正式版確定、本番公開は未承認・未実施。
+- **公開状況**：2026-12-03ユーザー「うんお願い進めていこう」をv0.2.0.5レビュー公開・Q-22次の解析の承認として受領。review/currentを `8380d434202f1e631b7abac60accfb3aa0892739` → `012b2315c434318f77ceb6224b703ab8381cec5b` へ非強制fast-forward。[47009295004](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47009295004) でNode 22/24とFirebase deploy 3 job成功、GitHub commit status `firebase-review=success`、CLI `Deploy complete!`。レビューアプリ https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html 、ホスティングChannel URL同一、期限 2027-01-02 01:11:07 UTC。実機・直接HTTP版取得とFirestore実通信は未確認。main v0.2.0 `7ad51610469c92c0373a62347f5e5f08bdc52626` は変更なし。正式版確定・本番公開は別承認。
+
+### Q-22 複数端末での建材ID採番衝突（read-only解析・実装未承認）
+
+- **現状・原因**：`src/js/records/material-record.js`の`nextMaterialId(existingIds)`は端末内Storeにある最大`R数字` + 1を`R001`形式で返す。`src/js/finish-table/finish-table-cell-actions.js`の`registerMaterialForCell`と`src/js/materials/material-operations.js`の`reregisterDeletedMaterial`で採用。端末A/Bが古い同一スナップショットのまま同時/圏外に新建材を作ると、同じmaterialId、inputId、名称末尾を付与し得る。
+- **破壊経路**：`src/js/firestore/firestore-repository.js`の`appendRecordOperationToBatch`は`recordId`をFirestore document IDにした`batch.set`を実施し、create-only制約・サーバーID予約がない。2端末で同じ`materialId`なら別建材を同一ドキュメントとして上書き・field mergeし得る。`materialRecordStore`もmaterialId keyed Map、関連finish/photoはmaterialId参照であるため誤結合の可能性がある。
+- **互換制約**：`src/js/sync/project-record-persistence.js`の`inputIdFromMaterialId`は`/^R(\d+)$/`から入力番号を復元し、形式外IDは並び順のfallback。`serializeMaterialRecord`は`sortOrder`を保存するがinputIdを独立して永続化していない。単にランダムID形式へ変えるだけでは旧R形式依存、Excel連携、部屋入力・写真参照、表示Noの整合が崩れ得る。
+- **候補方針（未承認）**：端末ローカルの最大R番号だけを採番の正本にしない。既存R IDは改名・再採番せず、将来の新建材はオフラインでも衝突しない不変内部識別子を利用する構成、またはオンライン原子予約＋オフライン安全待避の構成を比較する。表示用の建材No/inputIdと内部主キーの役割を分離し、既存Firestore/端末Snapshotの読込、未送信キュー、finish/photo参照、再登録、名称末尾・Excel/PDF連携を全件評価してから仕様を確定する。単に同期前の重複チェックを足すだけでは同時実行を防げない。
+- **実施済み/未実施**：関連コードの読み取り解析まで。Q-22の実装・テスト追加・ID移行・Firestoreスキーマ更新・レビュー/本番公開は行っていない。ユーザーへ5項目の変更範囲を示して別途開発承認を得る。実機・Firestore/OneDrive実通信のための安全なテスト環境は未分離。
 
 ## 3. main側修正の取り込み
 
@@ -133,9 +141,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-1. Q-09 v0.2.0.5のCI合格コミット `6af7d8b4` を確認し、別途ユーザーのレビュー公開承認を得てからreview/currentを非強制fast-forwardする。本番mainは変更しない。
-2. レビューで実機確認できるのは外部非接続サンプルから。Firestore/OneDrive実通信・複数端末の同期はテスト先分離ができるまでは業務データを変更して試さない。端末ストレージも消去しない。
-3. 次の重大項目Q-22（複数端末の建材ID採番衝突）のコード解析と5項目の範囲提示を行い、別承認後に実装する。
+1. Q-22の内部IDの衝突防止と、既存`R数字`・`inputId`・`materialNo`との互換設計を5項目に整理し、ユーザー承認後に初めてdevelopで実装する。端末ごとの最大番号+1方式への局所的な重複チェック追加だけで解決済みにしない。
+2. v0.2.0.5レビュー環境を外部非接続サンプルで実機確認。Firestore/OneDrive実通信や複数端末同期はデータ分離済みのテスト先が確認できるまで本番案件へ試験書込みしない。
+3. Q-22のレビュー公開、正式版確定、main本番反映はそれぞれ別承認。既存ID・端末未送信データの削除・移行は承認なく行わない。
 
 ## 5. 別途検討事項（未承認）
 
