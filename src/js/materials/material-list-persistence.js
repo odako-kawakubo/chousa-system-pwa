@@ -5,7 +5,7 @@
 import * as materialRecordStore from '../store/material-record-store.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistMaterialForProject, queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
+import { queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
 import { getMaterialDisplayNo } from '../records/material-record.js';
 
 const MATERIAL_META_FIELDS = new Set([
@@ -81,6 +81,32 @@ export function todayMaterialIsoDate() {
 
 
 /**
+ * 複数のmaterial Recordを一つの端末永続化操作として確定する。
+ * 同期の完了は待たず、未送信キュー確定後にだけStoreへ公開する。
+ * 呼び出し元でbefore/nextを組み立て、ここではRecord IDを変更しない。
+ */
+export function commitMaterialRecordBatch(records, source = 'material-batch') {
+  if (!records.length) return [];
+  const project = getCurrentProject();
+  if (!project?.isSample) {
+    if (!project?.projectId) throw new Error('案件を開いてから建材を変更してください。');
+    try {
+      const result = queueRelatedRecordsForProject(project, records.map(record => ({
+        recordType: 'material',
+        recordId: record.materialId,
+        operation: 'set',
+        record
+      })), source);
+      if (result?.queuedCount !== records.length) throw new Error('未送信キューの件数が一致しません。');
+    } catch (error) {
+      throw new Error('建材の一括変更を端末へ保存できませんでした。変更前の内容を保持しています。', { cause: error });
+    }
+  }
+  materialRecordStore.batch(() => records.forEach(record => materialRecordStore.set(record)));
+  return records;
+}
+
+/**
  * active建材のmaterialNoを現在の表示順に1..Nへ正規化する。
  * inputId/materialIdは変更しない。変更Recordだけ既存の単一Record保存経路へ送る。
  */
@@ -95,25 +121,14 @@ export function normalizeActiveMaterialNumbers() {
       return String(a.materialId || '').localeCompare(String(b.materialId || ''), 'ja', { numeric: true });
     });
 
-  const changed = [];
-  materialRecordStore.batch(() => {
-    ordered.forEach((record, index) => {
-      const nextNo = index + 1;
-      if (Number(record.materialNo) === nextNo) return;
-      const next = {
-        ...record,
-        materialNo: nextNo,
-        fieldEditedAt: touchFieldEditedAt(record.fieldEditedAt, 'materialNo')
-      };
-      materialRecordStore.set(next);
-      changed.push(next);
-    });
+  const changed = ordered.flatMap((record, index) => {
+    const nextNo = index + 1;
+    if (Number(record.materialNo) === nextNo) return [];
+    return [{
+      ...record,
+      materialNo: nextNo,
+      fieldEditedAt: touchFieldEditedAt(record.fieldEditedAt, 'materialNo')
+    }];
   });
-
-  if (!changed.length) return [];
-  const project = getCurrentProject();
-  changed.forEach((record) => {
-    void persistMaterialForProject(project, record, 'material-number-normalize');
-  });
-  return changed;
+  return commitMaterialRecordBatch(changed, 'material-number-normalize');
 }
