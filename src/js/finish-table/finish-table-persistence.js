@@ -6,7 +6,7 @@ import * as finishRecordStore from '../store/finish-record-store.js';
 import { INITIAL_ROW_COUNT } from './finish-table-constants.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { deleteFinishForProject, persistFinishForProject, hasKnownFinishRecord, queueRelatedRecordsForProject } from '../sync/project-record-persistence.js';
-import { shouldKeepSparseFinishRecord, getRequiredStructureRecordIds, defaultRoomFieldsForRecord } from '../sync/finish-sparse-structure.js';
+import { shouldKeepSparseFinishRecord, createFinishSparseContext, getRequiredStructureRecordIds, defaultRoomFieldsForRecord } from '../sync/finish-sparse-structure.js';
 
 const PART_COUNT = 6;
 
@@ -24,17 +24,18 @@ export function sparseFinishEntry(
   record,
   allRecords = finishRecordStore.getAll(),
   previousRecord = null,
-  previousAllRecords = null
+  previousAllRecords = null,
+  contexts = null
 ) {
   if (!project?.projectId || project.isSample || !record?.finishId) return null;
 
-  if (shouldKeepSparseFinishRecord(record, allRecords)) {
+  if (shouldKeepSparseFinishRecord(record, allRecords, contexts?.after)) {
     return { recordType: 'finish', recordId: record.finishId, operation: 'set', record };
   }
 
   const previousWasPersistable = Boolean(
     previousRecord?.finishId === record.finishId
-    && shouldKeepSparseFinishRecord(previousRecord, previousAllRecords || allRecords)
+    && shouldKeepSparseFinishRecord(previousRecord, previousAllRecords || allRecords, contexts?.before)
   );
 
   // M-01: 「非初期 → 初期」はknown集合の状態に依存せずdeleteする。
@@ -121,13 +122,19 @@ export function finishStructureEntries(project, beforeRecords, afterRecords) {
     return !previous || !sameStructureRecord(previous, record);
   });
 
+  // 構造変更では差分1件ずつ全Snapshotを索引化せず、変更前後を各1回だけ索引化する。
+  const contexts = changed.length ? {
+    before: createFinishSparseContext(beforeRecords),
+    after: createFinishSparseContext(afterRecords)
+  } : null;
   const entries = changed
     .map((record) => sparseFinishEntry(
       project,
       record,
       afterRecords,
       beforeMap.get(record.finishId) || null,
-      beforeRecords
+      beforeRecords,
+      contexts
     ))
     .filter(Boolean);
 
