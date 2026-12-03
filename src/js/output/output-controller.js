@@ -35,6 +35,7 @@ let includeUnregisteredExcluded=true;
 let wheelPageLockUntil=0;
 let pendingOutputRenderFrame=null;
 let outputTabDirty=true;
+let outputActivationPending=false;
 
 /** PDF hostの寸法が確定している出力タブだけを描画対象とする。 */
 function outputTabIsVisible(){
@@ -52,7 +53,7 @@ function cancelScheduledOutputTabRender(){
 /** Storeの連続通知を一画面更新へまとめる。非表示中はdirtyだけを残す。 */
 function requestOutputTabRender(){
   outputTabDirty=true;
-  if(!outputTabIsVisible() || pendingOutputRenderFrame!==null)return;
+  if(!outputTabIsVisible() || outputActivationPending || pendingOutputRenderFrame!==null)return;
   pendingOutputRenderFrame=requestAnimationFrame(()=>{
     pendingOutputRenderFrame=null;
     if(outputTabDirty && outputTabIsVisible())renderOutputTab();
@@ -293,13 +294,18 @@ export function initializeOutputTab(){
   window.addEventListener('chousa:tab-change',(event)=>{
     if(event.detail?.previousTab==='sync' && event.detail?.currentTab!=='sync'){
       // 非表示になった時点で進行中のPDF結果とdebounce予約を無効化する。
+      outputActivationPending=false;
       cancelScheduledOutputTabRender();
       beginOutputPdfPreviewRender();
       outputTabDirty=true;
     }
     if(event.detail?.currentTab!=='sync')return;
-    // 表示とhost寸法が確定した後に、最新のStoreから一度だけ生成する。
+    // タブ表示直後のStore通知と二重生成しないよう、寸法確定まで予約を合流する。
+    outputActivationPending=true;
+    cancelScheduledOutputTabRender();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(!outputActivationPending)return;
+      outputActivationPending=false;
       if(outputTabIsVisible())renderOutputTab();
     }));
   });
