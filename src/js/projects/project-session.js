@@ -20,6 +20,7 @@ import { refreshRecordView } from '../record-view/record-view-controller.js';
 import { refreshPhotoTab, resetPhotoUiStateForProject } from '../photos/photo-controller.js';
 import { refreshPhotoForImpact, initializePhotoRefreshOnTabActivation } from '../photos/photo-refresh-policy.js';
 import { refreshSettingsTab } from '../settings/settings-controller.js';
+import { renderOutputTab } from '../output/output-controller.js';
 import * as boardSettingsStore from '../settings/board-settings-store.js';
 import { activateProjectSyncStatus } from '../sync/sync-status.js';
 
@@ -74,6 +75,7 @@ export function refreshOpenProjectSessionViews() {
   if (activeTab === 'records') refreshRecordView();
   if (activeTab === 'photos') refreshPhotoTab();
   if (activeTab === 'settings') refreshSettingsTab();
+  if (activeTab === 'sync') renderOutputTab();
 }
 
 /**
