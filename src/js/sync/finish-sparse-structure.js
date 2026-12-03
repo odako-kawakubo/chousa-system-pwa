@@ -185,24 +185,22 @@ export function restoreFinishRecordsFromSparse(rawSparseRecords = [], buildingId
     });
   });
 
-  // roomNo / roomName / roomNote は部屋共通情報。6番目部位の標準末尾602を部屋全体へ展開する。
-  const sparseByRoom = new Map();
+  // 602の代表Recordを先に部屋別へ索引化し、復元済みRecordを1回だけ走査する。
+  // 部屋ごとにmap全件を走査すると、部屋数とセル数の積に比例して遅くなる。
+  const carrierByRoom = new Map();
   sparse.forEach((record) => {
+    if (Number(record.position) !== standardCarrierPosition) return;
     const key = roomKey(record);
-    if (!sparseByRoom.has(key)) sparseByRoom.set(key, []);
-    sparseByRoom.get(key).push(record);
+    if (!carrierByRoom.has(key)) carrierByRoom.set(key, record);
   });
-  sparseByRoom.forEach((records, key) => {
-    const carrier = carrierForRoom(records);
+  map.forEach((record, finishId) => {
+    const carrier = carrierByRoom.get(roomKey(record));
     if (!carrier) return;
-    map.forEach((record, finishId) => {
-      if (roomKey(record) !== key) return;
-      map.set(finishId, {
-        ...record,
-        roomNo: String(carrier.roomNo ?? record.roomNo ?? ''),
-        roomName: String(carrier.roomName ?? record.roomName ?? ''),
-        roomNote: String(carrier.roomNote ?? record.roomNote ?? '')
-      });
+    map.set(finishId, {
+      ...record,
+      roomNo: String(carrier.roomNo ?? record.roomNo ?? ''),
+      roomName: String(carrier.roomName ?? record.roomName ?? ''),
+      roomNote: String(carrier.roomNote ?? record.roomNote ?? '')
     });
   });
 
@@ -210,53 +208,91 @@ export function restoreFinishRecordsFromSparse(rawSparseRecords = [], buildingId
 }
 
 /** 現在の画面構造から、空欄でもFirestoreに残す必要がある構造保持レコードIDを算出する。 */
-export function getRequiredStructureRecordIds(records = []) {
-  const active = records.filter((record) => record?.status === 'active');
-  const ids = new Set();
+/**
+ * 疎保存判定のためにactiveな部屋と各棟・階／エリアの最大部屋番号を1回で索引化する。
+ * 状態を保持しないため、操作の前後Snapshotを混同しない。
+ */
+function indexActiveFinishRooms(records) {
   const rooms = new Map();
-  active.forEach((record) => {
+  const maxRoomByFloor = new Map();
+  const maxIndexByArea = new Map();
+  records.forEach((record) => {
+    if (record?.status !== 'active') return;
     const key = roomKey(record);
     if (!rooms.has(key)) rooms.set(key, []);
     rooms.get(key).push(record);
+    const buildingId = String(record.buildingId || '');
+    const areaCode = record.areaCode;
+    if (areaCode === 'I' || areaCode === 'B') {
+      const group = buildingId + '|' + areaCode + '|' + Number(record.floor);
+      const index = roomIndexFromRoomPosition(record.roomPosition);
+      maxRoomByFloor.set(group, Math.max(maxRoomByFloor.get(group) ?? 0, index));
+    } else {
+      const group = buildingId + '|' + areaCode;
+      const index = Number(record.roomPosition) || 0;
+      maxIndexByArea.set(group, Math.max(maxIndexByArea.get(group) ?? 0, index));
+    }
   });
+  return { rooms, maxRoomByFloor, maxIndexByArea };
+}
 
-  const maxFloor = (areaCode) => Math.max(0, ...active.filter((record) => record.areaCode === areaCode).map((record) => Number(record.floor) || 0));
-  function roomMarker(roomRecords) {
-    const standardCarrierPosition = computeCellPosition(PART_COUNT, INITIAL_ROW_COUNT);
-    return roomRecords.find((record) => Number(record.position) === standardCarrierPosition) || null;
-  }
-
-  rooms.forEach((roomRecords) => {
+function requiredStructureIdsFromIndex(index) {
+  const ids = new Set();
+  const carrierPosition = computeCellPosition(PART_COUNT, INITIAL_ROW_COUNT);
+  index.rooms.forEach((roomRecords) => {
     const anchor = roomRecords[0];
     const info = roomDescriptor(anchor);
     const maxRow = Math.max(...roomRecords.map((record) => rowFromPosition(record.position)), INITIAL_ROW_COUNT);
     if (maxRow > INITIAL_ROW_COUNT) {
-      const rowMarker = roomRecords.find((record) => Number(record.position) === computeCellPosition(PART_COUNT, maxRow));
+      const rowMarkerPosition = computeCellPosition(PART_COUNT, maxRow);
+      const rowMarker = roomRecords.find((record) => Number(record.position) === rowMarkerPosition);
       if (rowMarker) ids.add(rowMarker.finishId);
     }
 
     if (info.areaCode === 'I' || info.areaCode === 'B') {
-      const floorRooms = active.filter((record) => String(record.buildingId || '') === String(anchor.buildingId || '') && record.areaCode === info.areaCode && Number(record.floor) === Number(info.floor));
-      const maxRoom = Math.max(...floorRooms.map((record) => roomIndexFromRoomPosition(record.roomPosition)), 0);
+      const group = String(anchor.buildingId || '') + '|' + info.areaCode + '|' + Number(info.floor);
+      const maxRoom = index.maxRoomByFloor.get(group) ?? 0;
       const defaultCount = defaultFloorRoomCount(info.areaCode, info.floor);
       const isAddedFloorTip = defaultCount === 0 && info.index === maxRoom;
       const isAddedRoomTip = defaultCount > 0 && maxRoom > defaultCount && info.index === maxRoom;
       if (isAddedFloorTip || isAddedRoomTip) {
-        const marker = roomMarker(roomRecords);
+        const marker = roomRecords.find((record) => Number(record.position) === carrierPosition);
         if (marker) ids.add(marker.finishId);
       }
       return;
     }
 
     const defaultCount = info.areaCode === 'S' ? DEFAULT_STAIRS_COUNT : info.areaCode === 'R' ? DEFAULT_ROOF_COUNT : DEFAULT_EXTERNAL_COUNT;
-    const maxIndex = Math.max(...active.filter((record) => String(record.buildingId || '') === String(anchor.buildingId || '') && record.areaCode === info.areaCode).map((record) => Number(record.roomPosition) || 0), 0);
+    const group = String(anchor.buildingId || '') + '|' + info.areaCode;
+    const maxIndex = index.maxIndexByArea.get(group) ?? 0;
     if (maxIndex > defaultCount && info.index === maxIndex) {
-      const marker = roomMarker(roomRecords);
+      const marker = roomRecords.find((record) => Number(record.position) === carrierPosition);
       if (marker) ids.add(marker.finishId);
     }
   });
-
   return ids;
+}
+
+/** 現在の画面構造から、空欄でもFirestoreに残す必要がある構造保持Recordを算出する。 */
+export function getRequiredStructureRecordIds(records = []) {
+  return requiredStructureIdsFromIndex(indexActiveFinishRooms(records));
+}
+
+/**
+ * 1つの完全Snapshotに対応する疎保存判定の索引。
+ * 複数Recordを判定する間だけ再利用する。Recordの追加・変更後は作り直す。
+ */
+export function createFinishSparseContext(records = []) {
+  const index = indexActiveFinishRooms(records);
+  const carrierIdsByRoom = new Map();
+  index.rooms.forEach((roomRecords, key) => {
+    const carrier = carrierForRoom(roomRecords);
+    if (carrier) carrierIdsByRoom.set(key, carrier.finishId);
+  });
+  return {
+    requiredIds: requiredStructureIdsFromIndex(index),
+    carrierIdsByRoom
+  };
 }
 
 export function defaultPartForRecord(record) {
@@ -292,22 +328,20 @@ function hasRoomCommonDifference(record) {
  * 完全なfinish StoreからFirestoreへ残す必要がある疎Recordを判定する。
  * 画面保存・再起動復元の双方で同じ基準を使う。
  */
-export function shouldKeepSparseFinishRecord(record, allRecords = []) {
+export function shouldKeepSparseFinishRecord(record, allRecords = [], context = null) {
   if (!record?.finishId) return false;
-  if (getRequiredStructureRecordIds(allRecords).has(record.finishId)) return true;
+  const indexed = context || createFinishSparseContext(allRecords);
+  if (indexed.requiredIds.has(record.finishId)) return true;
   if (!isFinishCellAtDefault(record)) return true;
-  const sameRoom = allRecords.filter((item) =>
-    roomKey(item) === roomKey(record) && item.status === 'active'
-  );
-  const carrier = carrierForRoom(sameRoom);
-  if (carrier?.finishId === record.finishId && hasRoomCommonDifference(record)) return true;
+  if (indexed.carrierIdsByRoom.get(roomKey(record)) === record.finishId && hasRoomCommonDifference(record)) return true;
   if (String(record.systemMemo || '').trim()) return true;
   return false;
 }
 
 export function sparseFinishRecordsFromFull(records = []) {
+  const context = createFinishSparseContext(records);
   return records
     .filter((record) => record?.status === 'active')
-    .filter((record) => shouldKeepSparseFinishRecord(record, records))
+    .filter((record) => shouldKeepSparseFinishRecord(record, records, context))
     .map((record) => ({ ...record }));
 }
