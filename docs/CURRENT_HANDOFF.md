@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（G2 v0.2.0.9レビュー公開成功／G3コード解析）
+最終確認：2026-12-03　更新者：ChatGPT（G3 v0.2.0.10実装・Node 22/24 CI合格／レビュー未公開）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | v0.2.0 / `7ad51610469c92c0373a62347f5e5f08bdc52626`（今回変更なし） |
-| 開発（develop） | v0.2.0.9 / `19775e826a880d8654bf1feba82151300cfa4689`（G2実装・HANDOFF更新・Node 22/24 CI合格。今回の記録更新は別コミット） |
+| 開発（develop） | v0.2.0.10 / `0464026d18dec8671995afed93a2efff2110e126`（G3実装・Node 22/24 CI合格。今回の記録更新は別コミット） |
 | レビュー（review/current） | v0.2.0.9 / `19775e826a880d8654bf1feba82151300cfa4689`（2026-12-03 Firebase配信成功・実機未確認） |
-| main・developの関係 | G2レビュー公開時点でdevelopとreview/currentは同一 `19775e82`。今回の記録更新後はdevelopのみ文書コミットで先行。mainはv0.2.0で変更なし |
+| main・developの関係 | G3開発版developはレビューv0.2.0.9より先行。mainはv0.2.0で変更なし |
 | 本番デプロイ | [run 46783881696](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46783881696) 成功 |
-| develop CI | [run 47024831170](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47024831170) Node 22・24とも成功（G2レビュー公開対象 `19775e82`） |
+| develop CI | [run 47033753763](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47033753763) Node 22・24とも成功（G3 v0.2.0.10実装コミット `0464026d`） |
 | review | [run 47025178859](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47025178859) v0.2.0.9 Node 22/24・Firebase配信成功（firebase-review status成功、固定URL従来通り） |
 | 正式版タグ | タグ参照一覧は空、v0.2.0タグ参照404。未作成 |
-| 次の開発 | G1・G2はレビュー公開済み。G3（Q-04/Q-13/Q-20）はコード解析済み、変更範囲提案・実装承認待ち。G4以降は未着手 |
+| 次の開発 | G1・G2はレビュー公開済み。G3（Q-04/Q-13/Q-20）v0.2.0.10はdevelop実装・CI合格、レビュー公開は別承認待ち。G4以降は未着手 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
@@ -167,16 +167,19 @@
 - **未実施**：Firebase・OneDrive実通信、実端末大規模仕上表・再起動・圏外復旧・複数端末での性能/整合性、本番公開。レビュー環境はHosting公開成功のみで、実機表示・操作確認なし。本番案件による試験は禁止。
 - **次**：v0.2.0.9のレビュー版を外部非接続サンプルで実機確認。G3はQ-04/Q-13/Q-20のコード解析に基づく変更点を5項目で提示して実装承認を得る。
 
-### G3 表示・PDF性能（Q-04／Q-13／Q-20、コード解析・設計段階）
+### G3 表示・PDF性能（Q-04／Q-13／Q-20、v0.2.0.10開発・CI完了）
 
-- **承認範囲**：2026-12-03、ユーザー「うんおけ続けていこう」でG2レビュー公開とG3解析を承認。G3のコード修正・開発版番号更新・レビュー公開・本番公開は未承認。
-- **Q-04 現状**：`src/js/projects/project-session.js` の`refreshOpenProjectSessionViews`は案件を開くたび仕上表、建材リスト、建材操作、Record確認、写真、設定を全面更新。非表示のRecord確認や写真等も初期描画する。写真では既に`src/js/photos/photo-refresh-policy.js`がリアルタイム受信の非表示更新をスキップし、タブ表示時に最新Storeから再描画するため、初期画面でも同等の「必要時描画」を適用する余地がある。注意：`prepareMaterialListProjectData`と`refreshDerivedFinishInputIds`はRecord整合処理であり、表示遅延と混同して省略しない。
-- **Q-13 現状**：`src/js/output/output-controller.js` の`initializeOutputTab`は非表示でも`renderOutputTab()`を呼び、3 Storeのsubscribe・出力設定変更でも無条件に再描画。`renderOutputTab`はViewModel構築、DOM全置換、`beginOutputPdfPreviewRender`とPDF生成を開始する。更に出力タブ表示時に2フレーム後に同処理を実行するため、非表示中の無駄なPDF構築が残る。
-- **Q-20 現状**：`src/js/output/output-pdf-preview-controller.js` はserialで古い生成結果のDOM反映を防ぐが、PDF作成中そのものは即時中断できない。設定入力と撮影メモは250ms debounce、Store通知と画面再描画は即時で、短時間に重なると複数PDF生成を開始し得る。既存`OutputPdfPreview.destroy`はキャンバス描画タスクの取消を持つ一方、重いベクターPDF作成の早期キャンセル境界は別途検討が必要。
-- **提案変更**：（1）案件開始で必須のRecord整合処理と初回表示タブの更新は維持し、非表示タブは既存のタブ復帰イベントで新しいStoreから再構築。（2）非表示中の出力タブはdirty/必要時描画フラグのみ更新し、PDF/写真source準備を開始しない。出力タブ初表示で正しいhost寸法で一度生成。（3）連続するStore更新、設定編集、出力種別切替を適切に合流し、古い待機ジョブの抑制とserial検査を維持。中断不能な進行中PDF処理があることは認識し、結果の上書き防止を絶対に守る。
-- **変更しない**：PDF/印刷/Excelの出力形式・帳票内容・写真帳選択・設定draft保存の意味・ページ/ズーム・チュートリアル・Record/Firestore/OneDrive/未送信キュー/オフライン仕様・R001/業務運用。PDF出力ボタンはプレビュー非表示であっても実行時に最新ViewModelで独立生成する現行仕様を保持。
-- **検証案**：表示・非表示タブ切替の初回描画、案件切替後の再表示、写真/Record画面のStore反映、非表示中のPDF生成回数ゼロ、タブ開時の最新PDF、短時間連続通知で最終更新のみ確定、ページ/ズーム・設定draft・写真選択UI、PDF/Excel/印刷の内容互換、失敗時と遅い非同期作成のrace、既存多棟・オフライン回帰テスト。実端末・Firebase接続を使わずモック計測で確認し、実機はレビュー公開後の別段階とする。
-- **次**：設計案を5項目でユーザーに提示しG3実装承認を得る。実装前に既存UI状態保持と非同期競合をテストで固定し、関係するモジュールに限定して修正。無承認の版番号変更・review/current更新をしない。
+- **承認**：2026-12-03、G3の現状・原因・変更点・対象・対象外・テスト条件を提示後、ユーザー「うんすすめていこう」で実装・自動テストを承認。レビュー公開・本番公開・実Firestore/OneDrive通信は承認外。
+- **開始時**：develop v0.2.0.9（前回HANDOFF追記分だけレビューから先行）、review/current v0.2.0.9、main v0.2.0。developのAGENTS/DEVELOPMENT_RULES/CLAUDE/CURRENT_HANDOFF/TECHNICAL_OPERATIONSと現行Q-04/Q-13/Q-20のソース・既存回帰テストを確認。GitHubコネクタの読取・contents更新・Actions取得で作業。
+- **Q-04 実装**：`src/js/projects/project-session.js`の案件開始処理で`prepareMaterialListProjectData`と`refreshDerivedFinishInputIds`、仕上表初期描画はそのまま実施。非表示の建材・Record・写真・設定を無条件更新しないよう選択中タブで分岐。表示中が出力タブなら`renderOutputTab`で最新案件のViewModelへ更新。建材リストには既存のtab-change復帰描画あり。`src/js/materials/material-operations-controller.js`・`src/js/settings/settings-controller.js`・`src/js/record-view/record-view-controller.js`に必要なタブ表示時の最新Store再描画を接続。Record確認はクリック専用listenerをtab-changeへ置換し、プログラムからの切替にも対応。写真は既存のタブ復帰処理を使用。
+- **Q-13 実装**：`src/js/output/output-controller.js`の`outputTabIsVisible`を境界とし、非表示中のStore通知はdirtyだけ保持。非表示状態ではDOM全置換・ViewModel構築・写真source準備・PDF生成を始めない。タブ表示後、2フレームのレイアウト確定を経て最新Storeから初回PDF生成。表示中の通知はrequestAnimationFrame 1回へ合流。既存の設定UI・タブ復帰・出力操作は維持。タブから離れる際に生成予約を取り消し古いプレビューを無効化。
+- **Q-20 実装**：`src/js/output/output-pdf-preview-controller.js`で全面更新時に既存debounceを取消し、設定入力のdebounce予約開始時点で旧serialを無効化。PDF完了時は旧serial・旧rendererを確認して結果を破棄。`src/js/output/output-pdf-preview.js`はPDF.js読み込み中のdestroyを認識し、loadingTask取消、破棄後の遅いPDF取得結果の廃棄、二重destroyの冪等化を追加。タブ表示直後のStore連続通知も初回表示と合流。同期的なベクターPDF構築の中断機能は追加しておらず、古い結果の表示を防ぐ方式。
+- **対象外・互換性**：PDF/印刷/Excelの出力内容、PDFページ/ズーム、編集draft・写真選択・Undo/Redo、R001採番、Record schema、Firestore・OneDrive・オフライン/未送信キュー、画面デザイン、チュートリアルは変更なし。独立したExport処理は実行時最新ViewModelを使う既存経路を維持。
+- **テスト**：`tests/g3-view-pdf-performance-v02010.mjs`を新規追加。案件開始時のRecord整備を維持し非表示画面を再描画しない検証（finish/materials/records/photos/settings/sync）、タブ復帰更新契約、非表示中の生成予約0、6件の表示中Store通知を1回の描画へ集約、予約取消、遅い旧PDFが最新PDFを上書きしないこと、debounce取消、PDF.js読み込み中の二重destroyと新host保護をモックで検証。出力controllerの独立Export入口も確認。`tests/run-regression.sh`へNode syntax/実行を追加。`tests/material-r-number-v0206.mjs`はバージョン期待値だけ更新。既存レガシー検証は削除/緩和していない。
+- **開発バージョン**：v0.2.0.10。`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`の表示・キャッシュ版を統一。実装コミット`0464026d18dec8671995afed93a2efff2110e126`（HANDOFF追記は後続コミット）。
+- **CI合格**：[run 47033753763](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47033753763) Node.js 22・24とも全体回帰success。Node 24のログでG3専用テスト5項目のPASSを確認（他の旧テストも成功）。テストは実機・実PDF生成ではなくモックと既存出力回帰による自動検証。
+- **未実施**：Firebase・OneDriveの実通信、大規模現場案件・実機の初期表示/性能、端末別PDFページ描画や画像大量配置、複数端末・通信断復帰の実機、レビュー公開・本番公開・タグ作成。本番案件での試験書込は禁止。
+- **次**：ユーザーにv0.2.0.10の実装コミット・CI合格を提示し、レビュー公開の個別承認を得る。承認後のみ`review/current`をfast-forwardしレビュー配信・実機確認。G4（Q-18/Q-19）は別途解析・範囲提示・承認。
 
 ### v0.2.0.7 Q-01 建材リスト通常編集の保存失敗対策（本スレッド担当）
 
@@ -207,7 +210,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 ## 4. 次の作業
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
-2. Q-01〜Q-23はG1〜G5の系統別に進める。G1・G2はレビュー公開済み。G3（Q-04/Q-13/Q-20）はコード解析・変更点整理まで、実装未承認。G4〜G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
+2. Q-01〜Q-23はG1〜G5の系統別に進める。G1・G2はレビュー公開済み。G3（Q-04/Q-13/Q-20）はv0.2.0.10でdevelop実装・CI合格、レビュー公開の別承認待ち。G4〜G5は未着手。Q-01/Q-07/Q-21は回帰対象のみ。
 3. Q-22はR001方式と担当分担運用を維持。強制同期待ち・番号帯予約・別の内部ID導入はしない。実Firestore/OneDrive通信・実機共同編集は安全に分離した環境が整うまで未実施。正式版v0.2.0は変更なし。
 
 ## 5. 別途検討事項（未承認）
