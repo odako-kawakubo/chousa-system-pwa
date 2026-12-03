@@ -53,7 +53,7 @@ import {
   beginFinishEdit,
   consumeExplicitCommit,
   completeCellEdit,
-  finalizePendingEdit
+  commitBlurredEdit
 } from './finish-table-edit-session.js';
 import { isTutorialActionAllowed } from '../guide/tutorial-state.js';
 
@@ -676,9 +676,8 @@ export function bindFinishTableInteractions(root, {
     const roomNameInput = event.target.closest('.room-name-input');
     if (roomNoInput || roomNameInput) {
       const input = roomNoInput || roomNameInput;
-      finalizePendingEdit(input.value);
       setFocusedInputKey(null);
-      commitAndRefresh(() => commitRoomField(input.dataset.roomKey, input.dataset.field, input.value));
+      commitBlurredEdit(input, () => commitRoomField(input.dataset.roomKey, input.dataset.field, input.value));
       return;
     }
 
@@ -696,9 +695,7 @@ export function bindFinishTableInteractions(root, {
     if (isActiveCandidateInput(input)) closeCandidatePopup();
     if (input.dataset.kind === 'name') restoreDynamicRegisterButton(input);
 
-    // 値が変わっていれば、実際の確定処理より先に履歴を積む
-    // （記録するのは「確定前」の状態にするため）。
-    finalizePendingEdit(input.value);
+    // 履歴はStoreへ編集を確定した後に、その前後差分として記録する。
     setFocusedInputKey(null);
 
     const roomKeyValue = input.dataset.roomKey;
@@ -708,7 +705,7 @@ export function bindFinishTableInteractions(root, {
 
     if (input.dataset.kind === 'id') {
       let material = null;
-      commitAndRefresh(() => {
+      commitBlurredEdit(input, () => {
         material = commitCellId(roomKeyValue, partIndex, row, input.value);
         if (material) clearPendingCellName(pendingKey);
         else if (input.value.trim()) input.title = '登録済みの入力IDではありません';
@@ -720,7 +717,7 @@ export function bindFinishTableInteractions(root, {
         focusOtherCompanionField(roomKeyValue, partIndex, row, 'part');
       }
     } else if (input.dataset.kind === 'name') {
-      commitAndRefresh(() => {
+      commitBlurredEdit(input, () => {
         // 未登録名は自動登録しない。未登録のままならID欄に「登録」ボタンが出る
         // （表示名はfinishRecordへ保持せず、pending名としてUI専用状態が持つ）。
         const material = commitCellName(roomKeyValue, partIndex, row, input.value);
@@ -728,7 +725,7 @@ export function bindFinishTableInteractions(root, {
         else setPendingCellName(pendingKey, input.value.trim());
       });
     } else if (input.dataset.kind === 'part') {
-      commitAndRefresh(() => commitCellActualPart(roomKeyValue, partIndex, row, input.value));
+      commitBlurredEdit(input, () => commitCellActualPart(roomKeyValue, partIndex, row, input.value));
     }
   });
 }

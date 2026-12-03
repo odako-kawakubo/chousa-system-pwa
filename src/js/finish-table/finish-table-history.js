@@ -6,6 +6,11 @@
 const past = [];
 const future = [];
 
+/** Storeへ外部受信が反映された回数。長いフォーカス編集が遠隔変更を履歴に含めないため。 */
+let remoteEditEpoch = 0;
+export function markRemoteHistoryMutation() { remoteEditEpoch += 1; }
+export function getRemoteHistoryEpoch() { return remoteEditEpoch; }
+
 function snapshotClone(snapshot = {}) {
   return {
     finish: (snapshot.finish || []).map(record => ({ ...record, fieldEditedAt: { ...(record.fieldEditedAt || {}) } })),

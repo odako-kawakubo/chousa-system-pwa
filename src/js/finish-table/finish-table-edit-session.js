@@ -12,7 +12,7 @@
 
 import { setFocusedInputKey } from './finish-table-state.js';
 import { runRecordTransaction } from './finish-table-record-transaction.js';
-import { recordHistory } from './finish-table-history.js';
+import { recordHistory, getRemoteHistoryEpoch } from './finish-table-history.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import {
   closeCandidatePopup,
@@ -21,6 +21,7 @@ import {
 
 let pendingEditSnapshot = null;
 let pendingEditBeforeValue = null;
+let pendingEditRemoteEpoch = 0;
 let explicitlyCommittedInputKey = null;
 let explicitCommitReleaseTimer = null;
 
@@ -43,6 +44,7 @@ export function configureFinishTableEditSession(options = {}) {
 export function beginFinishEdit(input, snapshot = null) {
   pendingEditSnapshot = snapshot || getUndoableSnapshot();
   pendingEditBeforeValue = input?.value ?? '';
+  pendingEditRemoteEpoch = getRemoteHistoryEpoch();
 }
 
 function markExplicitlyCommitted(input) {
@@ -80,7 +82,9 @@ export function completeCellEdit(input, mutate) {
   setFocusedInputKey(null);
 
   runRecordTransaction(mutate);
-  if (before) recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
+  if (before && pendingEditRemoteEpoch === getRemoteHistoryEpoch()) {
+    recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
+  }
   onHistoryChanged();
 
   pendingEditSnapshot = null;
@@ -89,21 +93,33 @@ export function completeCellEdit(input, mutate) {
 }
 
 /**
- * 通常focusout時の編集確定。
- * 編集前後の値が変わった場合だけUndo履歴へ積む。
+ * 通常focusout。Store確定後の状態をUndo履歴へ積む。
+ * フォーカス中に他端末の差分を受信した場合は、遠隔変更を自操作と誤帰属
+ * させないよう、この1編集だけ履歴には積まない（編集そのものは確定する）。
  */
-export function finalizePendingEdit(currentValue) {
-  if (pendingEditSnapshot && currentValue !== pendingEditBeforeValue) {
-    recordHistory(pendingEditSnapshot, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
-    onHistoryChanged();
+export function commitBlurredEdit(input, mutate) {
+  if (!input || typeof mutate !== 'function') return;
+  const before = pendingEditSnapshot || getUndoableSnapshot();
+  const capturedEpoch = pendingEditRemoteEpoch;
+  let result;
+  try {
+    runRecordTransaction(() => { result = mutate(); });
+    if (before && capturedEpoch === getRemoteHistoryEpoch()) {
+      recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
+    }
+  } finally {
+    pendingEditSnapshot = null;
+    pendingEditBeforeValue = null;
   }
-  pendingEditSnapshot = null;
-  pendingEditBeforeValue = null;
+  onHistoryChanged();
+  onRefresh();
+  return result;
 }
 
 export function resetFinishTableEditSession() {
   pendingEditSnapshot = null;
   pendingEditBeforeValue = null;
+  pendingEditRemoteEpoch = getRemoteHistoryEpoch();
   explicitlyCommittedInputKey = null;
 
   if (explicitCommitReleaseTimer) clearTimeout(explicitCommitReleaseTimer);

@@ -18,6 +18,7 @@ import {
 } from '../sync/project-record-persistence.js';
 import { listUnsent, putUnsent } from '../sync/unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from '../sync/record-field-merge.js';
+import { markRemoteHistoryMutation } from '../finish-table/finish-table-history.js';
 import * as finishRecordStore from '../store/finish-record-store.js';
 import { refreshMaterialUsageDerivedFields } from '../finish-table/material-usage-derived.js';
 import * as materialRecordStore from '../store/material-record-store.js';
@@ -371,6 +372,8 @@ export function applyProjectRecordChanges(project, changes = []) {
   // 仕上表の差分受信後も使用箇所・部位を再計算する。
   // 派生値の再送と更新日時の改変を避け、受信処理ではローカル表示だけ更新する。
   if (finishChanged || materialChanges.length) {
+    // フォーカス中の編集履歴へリモート変更が混入することを防止する。
+    markRemoteHistoryMutation();
     refreshMaterialUsageDerivedFields('remote-record-recalc', { persist: false });
   }
 

@@ -47,7 +47,7 @@ const persistence=compile('src/js/finish-table/finish-table-history-persistence.
   runRecordTransaction:mutate=>mutate()
  });
 const history=compile('src/js/finish-table/finish-table-history.js',
- ['recordHistory','canUndo','canRedo','peekUndo','peekRedo','commitUndo','commitRedo','resetHistory']);
+ ['recordHistory','canUndo','canRedo','peekUndo','peekRedo','commitUndo','commitRedo','resetHistory','getRemoteHistoryEpoch','markRemoteHistoryMutation']);
 const snapshot=()=>({finish:f.exportSnapshot(),material:m.exportSnapshot()});
 function apply(direction){
  const entry=direction==='undo'?history.peekUndo():history.peekRedo();
@@ -177,3 +177,67 @@ assert.doesNotMatch(adapter,/\.replaceAll\(/);
 assert.match(editor,/recordHistory\(before, getUndoableSnapshot\(\)/);
 assert.match(adapter,/queueRelatedRecordsForProject\(project,\[\.\.\.finishEntries,\.\.\.materialEntries\],source\)/);
 console.log('Q-12 controller and edit paths use diff-based history PASS');
+
+
+// 通常blur入力の記録はStore確定後でなければ差分を捉えられない。
+{
+  history.resetHistory();
+  let field='before';
+  let refreshed=0,updates=0;
+  const snapshotInput=()=>({
+    finish:[{finishId:'F-INPUT',roomName:field,fieldEditedAt:{}}],material:[]
+  });
+  const edit=compile('src/js/finish-table/finish-table-edit-session.js',[
+    'configureFinishTableEditSession','beginFinishEdit','completeCellEdit',
+    'commitBlurredEdit','resetFinishTableEditSession'
+  ],{
+    setFocusedInputKey:()=>{},
+    runRecordTransaction:mutate=>mutate(),
+    recordHistory:history.recordHistory,
+    getRemoteHistoryEpoch:history.getRemoteHistoryEpoch,
+    getCurrentProject:()=>({projectId:'P1'}),
+    closeCandidatePopup:()=>{},
+    restoreDynamicRegisterButton:()=>{}
+  });
+  edit.configureFinishTableEditSession({
+    getUndoableSnapshot:snapshotInput,
+    onHistoryChanged:()=>updates++,
+    onRefresh:()=>refreshed++
+  });
+  const input={value:'after',dataset:{inputKey:'F-INPUT'}};
+  edit.beginFinishEdit(input);
+  edit.commitBlurredEdit(input,()=>{field='after';});
+  assert.equal(history.peekUndo().before.finish[0].roomName,'before');
+  assert.equal(history.peekUndo().after.finish[0].roomName,'after');
+  assert.equal(refreshed,1);
+  assert.equal(updates,1);
+
+  // 明示確定もStore更新後のsnapshotを記録する。
+  history.resetHistory();
+  edit.beginFinishEdit(input);
+  edit.completeCellEdit(input,()=>{field='explicit';});
+  assert.equal(history.peekUndo().before.finish[0].roomName,'after');
+  assert.equal(history.peekUndo().after.finish[0].roomName,'explicit');
+  edit.resetFinishTableEditSession();
+
+  // フォーカス中に遠隔変更が届いたら、その差分を自分のUndoと誤認しない。
+  history.resetHistory();
+  edit.beginFinishEdit(input);
+  history.markRemoteHistoryMutation();
+  edit.commitBlurredEdit(input,()=>{field='local-after-remote';});
+  assert.equal(field,'local-after-remote');
+  assert.equal(history.canUndo(),false);
+
+  // リモート変更後の明示確定も同じガードが必要。
+  edit.beginFinishEdit(input);
+  history.markRemoteHistoryMutation();
+  edit.completeCellEdit(input,()=>{field='explicit-after-remote';});
+  assert.equal(history.canUndo(),false);
+  edit.resetFinishTableEditSession();
+  const interaction=read('src/js/finish-table/finish-table-interactions.js');
+  assert.match(interaction,/commitBlurredEdit\(input, \(\) =>/);
+  assert.doesNotMatch(interaction,/finalizePendingEdit/);
+  const remote=read('src/js/projects/project-record-apply.js');
+  assert.match(remote,/markRemoteHistoryMutation\(\)/);
+  console.log('Q-12 blur and explicit field edit commit after mutation, remote epoch safety PASS');
+}
