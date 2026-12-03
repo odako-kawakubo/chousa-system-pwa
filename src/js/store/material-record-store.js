@@ -10,35 +10,15 @@
  * 操作の調整はfinish-table-record-transaction.jsのrunRecordTransaction()が行う。
  */
 
+import { createRecordStoreNotifier } from './record-store-notifier.js';
+
+
 /** @type {Map<string, import('../records/material-record.js').MaterialRecord>} */
 let records = new Map();
 
-const listeners = [];
-let batchDepth = 0;
-let pendingNotify = false;
+const { notify, subscribe, batch } = createRecordStoreNotifier();
+export { subscribe, batch };
 
-function notify() {
-  if (batchDepth > 0) {
-    pendingNotify = true;
-    return;
-  }
-  listeners.forEach((callback) => callback());
-}
-
-/**
- * 変更を購読する。
- * @param {() => void} callback
- * @returns {() => void} 購読解除関数
- */
-export function subscribe(callback) {
-  listeners.push(callback);
-  return () => {
-    const index = listeners.indexOf(callback);
-    if (index >= 0) listeners.splice(index, 1);
-  };
-}
-
-/** @returns {import('../records/material-record.js').MaterialRecord[]} 全レコード（Map挿入順）。 */
 export function getAll() {
   return Array.from(records.values());
 }
@@ -127,18 +107,7 @@ export function replaceAll(snapshotRecords, options = {}) {
  *
  * @param {() => void} callback
  */
-export function batch(callback) {
-  batchDepth += 1;
-  try {
-    callback();
-  } finally {
-    batchDepth -= 1;
-    if (batchDepth === 0 && pendingNotify) {
-      pendingNotify = false;
-      notify();
-    }
-  }
-}
+
 
 
 /** 初期化時に呼ぶ。全レコードを空にする（通知はしない。呼び出し側が初期投入後に行う）。 */
