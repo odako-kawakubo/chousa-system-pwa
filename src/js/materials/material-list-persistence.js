@@ -106,6 +106,17 @@ export function commitMaterialRecordBatch(records, source = 'material-batch') {
   return records;
 }
 
+/** Store更新前に採取自動補完の編集時刻を確定する。 */
+export function commitPreparedMaterialRecordBatch(updates, source = 'material-autofill') {
+  return commitMaterialRecordBatch(updates.map(({ previous, next }) => {
+    const fields = changedMaterialBusinessFields(previous, next);
+    return {
+      ...next,
+      fieldEditedAt: touchFieldEditedAt(previous.fieldEditedAt, fields)
+    };
+  }), source);
+}
+
 /**
  * active建材のmaterialNoを現在の表示順に1..Nへ正規化する。
  * inputId/materialIdは変更しない。変更Recordだけ既存の単一Record保存経路へ送る。
