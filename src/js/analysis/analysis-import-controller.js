@@ -8,7 +8,7 @@ import * as materialRecordStore from '../store/material-record-store.js';
 import { buildMaterialSampleName, normalizeMaterialSampleName } from '../materials/material-sample-name.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { persistMaterialForProject } from '../sync/project-record-persistence.js';
+import { commitMaterialRecordBatch } from '../materials/material-list-persistence.js';
 import { refreshMaterialList } from '../materials/material-list-controller.js';
 import { refreshRecordView } from '../record-view/record-view-controller.js';
 
@@ -221,25 +221,24 @@ async function applyMatches() {
   button.disabled = true;
   try {
     const project = getCurrentProject();
-    const writes = [];
-    materialRecordStore.batch(() => {
-      selected.forEach((item) => {
-        const previous = materialRecordStore.get(item.material.materialId);
-        if (!previous) return;
-        const next = {
-          ...previous,
-          analysisResult:item.analysisResult,
-          remarks:item.remarks,
-          fieldEditedAt:touchFieldEditedAt(previous.fieldEditedAt, ['analysisResult','remarks'])
-        };
-        materialRecordStore.set(next);
-        writes.push(persistMaterialForProject(project, next, 'analysis-result-import'));
+    if (!project?.projectId && !project?.isSample) throw new Error('案件を開いてから取り込んでください。');
+    const updates = new Map();
+    selected.forEach((item) => {
+      const previous = materialRecordStore.get(item.material.materialId);
+      if (!previous) throw new Error('取込対象の建材が見つかりません。');
+      const base = updates.get(previous.materialId) || previous;
+      if (base.analysisResult === item.analysisResult && base.remarks === item.remarks) return;
+      updates.set(previous.materialId, {
+        ...base,
+        analysisResult: item.analysisResult,
+        remarks: item.remarks,
+        fieldEditedAt: touchFieldEditedAt(base.fieldEditedAt, ['analysisResult','remarks'])
       });
     });
-    await Promise.all(writes);
+    commitMaterialRecordBatch([...updates.values()], 'analysis-result-import');
     refreshMaterialList();
     refreshRecordView();
-    setMessage(`${selected.length}件を反映しました。`);
+    setMessage(`${updates.size}件を反映しました。`);
     setTimeout(() => modal.classList.remove('open'), 600);
   } catch (error) {
     console.error('分析結果取込に失敗しました', error);
