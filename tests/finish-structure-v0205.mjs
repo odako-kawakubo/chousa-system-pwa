@@ -10,7 +10,7 @@ import { createFinishRecord, computeFinishId, computeCellPosition, buildFloorRoo
 import { INITIAL_ROW_COUNT, INTERNAL_PARTS, EXTERNAL_PARTS } from '../src/js/finish-table/finish-table-constants.js';
 import { roomIdFor } from '../src/js/records/room-id.js';
 import { restoreFinishRecordsFromSparse, getRequiredStructureRecordIds,
-  defaultRoomFieldsForRecord } from '../src/js/sync/finish-sparse-structure.js';
+  createFinishSparseContext, defaultRoomFieldsForRecord } from '../src/js/sync/finish-sparse-structure.js';
 
 const read = path => readFileSync(new URL('../'+path, import.meta.url),'utf8');
 function compile(path, names, deps) {
@@ -47,7 +47,7 @@ const persistence=compile('src/js/finish-table/finish-table-persistence.js',
       return {queuedCount:entries.length};
     },
     shouldKeepSparseFinishRecord:()=>false,
-    getRequiredStructureRecordIds,defaultRoomFieldsForRecord
+    getRequiredStructureRecordIds,createFinishSparseContext,defaultRoomFieldsForRecord
   });
 const actions=compile('src/js/finish-table/finish-table-structure-actions.js',
   ['addNormalFloor','addBasementFloor','addStairs','addRoof','addExternalRoom',
