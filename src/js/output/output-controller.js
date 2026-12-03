@@ -33,6 +33,32 @@ let settingsOpen=false;
 let settingsDraft=null;
 let includeUnregisteredExcluded=true;
 let wheelPageLockUntil=0;
+let pendingOutputRenderFrame=null;
+let outputTabDirty=true;
+
+/** PDF hostの寸法が確定している出力タブだけを描画対象とする。 */
+function outputTabIsVisible(){
+  const root=outputRoot();
+  return Boolean(root && root.style.display!=='none'
+    && document.querySelector('.tabs .tab[data-tab="sync"].active'));
+}
+
+function cancelScheduledOutputTabRender(){
+  if(pendingOutputRenderFrame===null)return;
+  cancelAnimationFrame(pendingOutputRenderFrame);
+  pendingOutputRenderFrame=null;
+}
+
+/** Storeの連続通知を一画面更新へまとめる。非表示中はdirtyだけを残す。 */
+function requestOutputTabRender(){
+  outputTabDirty=true;
+  if(!outputTabIsVisible() || pendingOutputRenderFrame!==null)return;
+  pendingOutputRenderFrame=requestAnimationFrame(()=>{
+    pendingOutputRenderFrame=null;
+    if(outputTabDirty && outputTabIsVisible())renderOutputTab();
+  });
+}
+
 
 /**
  * Output専用CSS linkが未挿入ならheadへ追加する。重複linkは作らない。
@@ -138,7 +164,17 @@ function changePartMode(nextMode){
 /**
  * 現在の出力種別・設定・ViewModelから出力タブ全体を再描画し、PDF Preview生成を開始する。Previewの内部状態は専用controllerへ委譲する。
  */
-export function renderOutputTab(){const root=outputRoot();if(!root)return;const panelScroll=captureOutputPanelScroll(root);const serial=beginOutputPdfPreviewRender();currentVm=buildCurrentVm();const previewState=getOutputPdfPreviewState();root.innerHTML=`<div class="output-root"><div class="output-toolbar">
+export function renderOutputTab(){
+  outputTabDirty=true;
+  if(!outputTabIsVisible())return;
+  const root=outputRoot();
+  cancelScheduledOutputTabRender();
+  outputTabDirty=false;
+  const panelScroll=captureOutputPanelScroll(root);
+  const serial=beginOutputPdfPreviewRender();
+  currentVm=buildCurrentVm();
+  const previewState=getOutputPdfPreviewState();
+  root.innerHTML=`<div class="output-root"><div class="output-toolbar">
   <button type="button" class="btn small output-view-btn ${activeView==='materials'?'active':''}" data-output-view="materials">建材リスト</button>
   <button type="button" class="btn small output-view-btn ${activeView==='rooms'?'active':''}" data-output-view="rooms">部屋別リスト</button>
   <button type="button" class="btn small output-view-btn ${activeView==='parts'?'active':''}" data-output-view="parts">部位別リスト</button>
@@ -255,12 +291,22 @@ export function initializeOutputTab(){
   root.addEventListener('change',(event)=>{if(event.target.closest?.('[data-output-setting]'))updateDraftFromPanel();});
   window.addEventListener('resize',()=>{rerenderOutputPdfPreview();});
   window.addEventListener('chousa:tab-change',(event)=>{
+    if(event.detail?.previousTab==='sync' && event.detail?.currentTab!=='sync'){
+      // 非表示になった時点で進行中のPDF結果とdebounce予約を無効化する。
+      cancelScheduledOutputTabRender();
+      beginOutputPdfPreviewRender();
+      outputTabDirty=true;
+    }
     if(event.detail?.currentTab!=='sync')return;
-    // hidden状態で初期描画したPDFはhost寸法を正しく取れないため、
-    // 出力タブが実際に表示された次のframeでViewModelとPDFを丸ごと再生成する。
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{renderOutputTab();}));
+    // 表示とhost寸法が確定した後に、最新のStoreから一度だけ生成する。
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(outputTabIsVisible())renderOutputTab();
+    }));
   });
-  window.addEventListener('chousa:output-settings-change',()=>{if(!settingsOpen)renderOutputTab();});
-  window.addEventListener('chousa:material-room-display-change',()=>renderOutputTab());
-  finishRecordStore.subscribe(renderOutputTab);materialRecordStore.subscribe(renderOutputTab);photoRecordStore.subscribe(renderOutputTab);renderOutputTab();
+  window.addEventListener('chousa:output-settings-change',()=>{if(!settingsOpen)requestOutputTabRender();});
+  window.addEventListener('chousa:material-room-display-change',requestOutputTabRender);
+  finishRecordStore.subscribe(requestOutputTabRender);
+  materialRecordStore.subscribe(requestOutputTabRender);
+  photoRecordStore.subscribe(requestOutputTabRender);
+  requestOutputTabRender();
 }
