@@ -141,5 +141,5 @@ assert.doesNotMatch(operations,/createUniqueMaterialId/);
 assert.doesNotMatch(persistence,/reconcileMaterialNumbers/);
 assert.doesNotMatch(apply,/identityCorrections/);
 assert.doesNotMatch(read('src/service-worker.js'),/material-identity\.js/);
-assert.equal(read('src/version.json').includes('"0.2.1"'),true);
+assert.equal(JSON.parse(read('src/version.json')).version, '0.2.1.0');
 console.log('Q-22 operating-rule R-series only; obsolete UUID/number-reconcile paths absent PASS');
