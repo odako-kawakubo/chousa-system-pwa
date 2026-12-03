@@ -1,0 +1,133 @@
+/**
+ * Q-22 同一案件への2端末オフライン建材登録・同期・復元の安全性。
+ * Firestore通信と業務データは一切使用しない。
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  createUniqueMaterialId, legacyMaterialInputId, reconcileMaterialNumbers
+} from '../src/js/records/material-identity.js';
+import { createMaterialRecord, colorForInputId } from '../src/js/records/material-record.js';
+import { serializeMaterialRecord } from '../src/js/firestore/record-serializer.js';
+import { mergeRecordByFieldEditedAt } from '../src/js/sync/record-field-merge.js';
+import { touchFieldEditedAt } from '../src/js/sync/field-edit-meta.js';
+
+const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const records=new Set();
+for(let i=0;i<100;i++){
+  const id=createUniqueMaterialId();
+  assert.match(id,/^M-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+  assert.equal(legacyMaterialInputId(id),0);
+  records.add(id);
+}
+assert.equal(records.size,100);
+assert.equal(legacyMaterialInputId('R001'),1);
+assert.equal(legacyMaterialInputId('R123'),123);
+console.log('Q-22 100 offline cryptographically unique material IDs PASS');
+
+const create=(materialId,inputId,materialNo,name,status='active')=>
+  createMaterialRecord({materialId,inputId,materialNo,name,status});
+const legacy=create('R001',1,1,'既存建材A');
+const a=create(createUniqueMaterialId(),2,2,'断熱材A');
+const b=create(createUniqueMaterialId(),2,2,'断熱材A');
+// 2端末が同じ古いSnapshotからオフライン登録しても、内部IDが異なる。
+assert.notEqual(a.materialId,b.materialId);
+const simulatedServer=new Map([
+  [legacy.materialId,serializeMaterialRecord(legacy,{updatedAt:'server'})],
+  [a.materialId,serializeMaterialRecord(a,{updatedAt:'server'})],
+  [b.materialId,serializeMaterialRecord(b,{updatedAt:'server'})]
+]);
+assert.equal(simulatedServer.size,3);
+assert.equal(simulatedServer.get(a.materialId).inputId,2);
+assert.equal(simulatedServer.get(b.materialId).inputId,2);
+assert.equal(simulatedServer.get(b.materialId).sortOrder,2);
+
+function hydrateSaved(rawRecords){
+  const source=read('src/js/sync/project-record-persistence.js');
+  const start=source.indexOf('function inputIdFromMaterialId(');
+  const end=source.indexOf('/**\n * finish配列',start);
+  assert.ok(start>=0&&end>start);
+  const fn=new Function('legacyMaterialInputId','createMaterialRecord','colorForInputId','reconcileMaterialNumbers',
+    source.slice(start,end)+'\nreturn hydrateMaterialRecords;'
+  )(legacyMaterialInputId,createMaterialRecord,colorForInputId,reconcileMaterialNumbers);
+  return fn(rawRecords);
+}
+const merged=hydrateSaved([...simulatedServer.values()]);
+assert.equal(merged.length,3);
+assert.deepEqual([...new Set(merged.map(r=>r.materialId))].length,3);
+assert.equal(merged.find(r=>r.materialId==='R001').inputId,1);
+assert.equal(new Set(merged.map(r=>r.inputId)).size,3);
+assert.equal(new Set(merged.map(r=>r.materialNo)).size,3);
+assert.equal(new Set(merged.map(r=>r.name)).size,3);
+assert.ok(merged.some(r=>r.name==='断熱材A'));
+assert.ok(merged.some(r=>r.name==='断熱材B'));
+assert.deepEqual(
+  hydrateSaved(merged).map(r=>[r.materialId,r.inputId,r.materialNo,r.name]),
+  merged.map(r=>[r.materialId,r.inputId,r.materialNo,r.name]),
+  '同期後の再起動でも番号や名称が動かない'
+);
+const map=new Map(merged.map(r=>[r.materialId,r]));
+const finishA={finishId:'I-101-101',materialId:a.materialId,inputId:'2'};
+const finishB={finishId:'I-102-101',materialId:b.materialId,inputId:'2'};
+const receivedA={...finishA,inputId:String(map.get(finishA.materialId).inputId)};
+const receivedB={...finishB,inputId:String(map.get(finishB.materialId).inputId)};
+assert.notEqual(receivedA.inputId,receivedB.inputId);
+assert.equal(receivedA.materialId,finishA.materialId);
+assert.equal(receivedB.materialId,finishB.materialId);
+console.log('Q-22 2-device same-number/same-name collision resolves without merging material or finish links PASS');
+
+// 旧R番号を移行せず、後から追加した新建材だけ番号をずらす。
+const legacyR2=create('R002',2,2,'既存建材B');
+const afterLegacy=reconcileMaterialNumbers([b,legacyR2,legacy,a]).records;
+assert.equal(afterLegacy.find(r=>r.materialId==='R002').inputId,2);
+assert.equal(afterLegacy.find(r=>r.materialId==='R002').materialNo,2);
+assert.equal(new Set(afterLegacy.map(r=>r.inputId)).size,4);
+assert.equal(new Set(afterLegacy.map(r=>r.materialNo)).size,4);
+console.log('Q-22 legacy R identifiers retain original input numbers PASS');
+
+// 削除済み番号も新規建材に再利用せず、オフライン登録後の再登録と同様。
+const deleted=create('R020',20,10,'過去建材A','deleted');
+const future=create(createUniqueMaterialId(),20,10,'新規建材A');
+const corrected=reconcileMaterialNumbers([deleted,future]).records;
+assert.equal(corrected.find(r=>r.materialId==='R020').inputId,20);
+assert.notEqual(corrected.find(r=>r.materialId===future.materialId).inputId,20);
+
+// 片方だけ受信→全件受信の順でも、最後は同一materialId群へ収束する。
+const first=reconcileMaterialNumbers([legacy,a]).records;
+assert.equal(first.find(r=>r.materialId===a.materialId).inputId,2);
+const whole=reconcileMaterialNumbers([...first,b]).records;
+assert.deepEqual(
+  whole.map(r=>r.materialId).sort(),
+  [legacy.materialId,a.materialId,b.materialId].sort()
+);
+assert.equal(new Set(whole.map(r=>r.inputId)).size,3);
+console.log('Q-22 partial sync to full sync restores unique input numbers PASS');
+
+// 通信先の変更をフィールド単位でマージし、inputIdを業務項目として保護。
+const correctedB=merged.find(r=>r.materialId!==legacy.materialId && r.inputId!==2);
+if(correctedB){
+  const updated={...correctedB,fieldEditedAt:touchFieldEditedAt(correctedB.fieldEditedAt,['inputId','materialNo'])};
+  const oldRemote={...updated,inputId:2,fieldEditedAt:{inputId:0,materialNo:0}};
+  const merge=mergeRecordByFieldEditedAt('material',updated,oldRemote,{prefer:'incoming'});
+  assert.equal(merge.record.inputId,updated.inputId);
+}
+console.log('Q-22 corrected inputId survives older remote field merge PASS');
+
+// 実コードの新規採番2経路と、受信後の durable snapshot → 修正番号再送を検査。
+const cell=read('src/js/finish-table/finish-table-cell-actions.js');
+const operations=read('src/js/materials/material-operations.js');
+const apply=read('src/js/projects/project-record-apply.js');
+const persist=read('src/js/sync/project-record-persistence.js');
+const serial=read('src/js/firestore/record-serializer.js');
+assert.match(cell,/materialId: createUniqueMaterialId\(\)/);
+assert.match(operations,/const materialId = createUniqueMaterialId\(\)/);
+assert.doesNotMatch(cell,/nextMaterialId\(materialRecordStore/);
+assert.doesNotMatch(operations,/nextMaterialId\(materialRecordStore/);
+assert.match(persist,/inputIdFromMaterialId\(materialId, index, raw\)/);
+assert.match(persist,/return reconcileMaterialNumbers\(hydrated\)\.records/);
+assert.match(serial,/inputId: Number\(record\.inputId\)/);
+assert.match(apply,/const identityCorrections = \[\]/);
+assert.match(apply,/if\(saved\.persisted\)/);
+assert.match(apply,/persistMaterialForProject\(project,record,'material-identity-reconcile'\)/);
+assert.match(apply,/finishRecordStore\.set\(\{\.\.\.record,inputId\}\)/);
+console.log('Q-22 all production material create/re-register, hydrate, merge and sync guard contracts PASS');

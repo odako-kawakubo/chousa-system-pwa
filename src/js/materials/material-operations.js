@@ -20,7 +20,8 @@ import * as materialRecordStore from '../store/material-record-store.js';
 import { runRecordTransaction } from '../finish-table/finish-table-record-transaction.js';
 import { refreshMaterialUsageDerivedFields } from '../finish-table/material-usage-derived.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
-import { createMaterialRecord, getMaterialDisplayNo, nextMaterialId } from '../records/material-record.js';
+import { createMaterialRecord, getMaterialDisplayNo } from '../records/material-record.js';
+import { createUniqueMaterialId } from '../records/material-identity.js';
 import { PHOTO_TYPES, SHOOTING_TYPES } from '../records/photo-record.js';
 import { getCurrentProject, saveProjectSnapshotWithStatus } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
@@ -486,7 +487,7 @@ export async function reregisterDeletedMaterial(sourceMaterialId, insertPosition
     shiftMaterialsForInsert(position);
 
     const inputId = nextInputIdForMaterials();
-    const materialId = nextMaterialId(materialRecordStore.getAll().map((record) => record.materialId));
+    const materialId = createUniqueMaterialId();
     const systemMemo = appendSystemMemo('', `削除済み建材 ${source.materialId} ${source.name} から新規再登録`);
 
     created = createMaterialRecord({
@@ -517,7 +518,7 @@ export async function reregisterDeletedMaterial(sourceMaterialId, insertPosition
       remarks: '',
       systemMemo,
       fieldEditedAt: touchFieldEditedAt({}, [
-        'status', 'materialNo', 'name', 'level', 'note', 'analysisRequired', 'sampleCount',
+        'status', 'inputId', 'materialNo', 'name', 'level', 'note', 'analysisRequired', 'sampleCount',
         'sampleLocation1', 'sampleLocation2', 'sampleLocation3',
     'sampleRoomKey1', 'sampleRoomKey2', 'sampleRoomKey3', 'samplePart', 'systemMemo'
       ])

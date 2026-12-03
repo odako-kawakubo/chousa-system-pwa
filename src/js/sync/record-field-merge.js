@@ -9,7 +9,7 @@ export const RECORD_MERGE_FIELDS = Object.freeze({
     'roomNo','roomName','roomNote','part','materialId','materialName','systemMemo'
   ]),
   material: Object.freeze([
-    'status','materialNo','name','part','usageLocation','level','note','analysisRequired',
+    'status','inputId','materialNo','name','part','usageLocation','level','note','analysisRequired',
     'sampleCount','sampleLocation1','sampleLocation2','sampleLocation3',
     'sampleRoomKey1','sampleRoomKey2','sampleRoomKey3','samplePart',
     'sampleDone','sampleDate','sampleName','analysisResult','remarks','systemMemo'
