@@ -261,5 +261,6 @@ export function seedInitialFinishRecords() {
     records.push(...buildFlatRoomSeed('E',i+1,name,'')));
   assignSamplePlacements(records);
   finishRecordStore.replaceAll(records);
-  refreshMaterialUsageDerivedFields('seed-initial-finish');
+  // ホーム起動中のサンプル準備では現在案件がないため、派生値だけ計算して外部保存しない。
+  refreshMaterialUsageDerivedFields('seed-initial-finish', { persist: false });
 }
