@@ -103,7 +103,7 @@
 
 ### v0.2.0.4 Q-12 仕上表Undo/Redoの他端末編集保護（本スレッド担当）
 
-- 承認：前段でQ-12を次の優先作業と説明し、現行コード解析と5項目（現状原因・変更点・範囲・対象外・検証）の提示後、ユーザー「うん続けて進めていこう」により開発継続を了承。対象はQ-12の差分Undo/Redo、競合・保存失敗・通常入力・構造追加・写真参照の保護。Q-09/Q-22の実装、新機能、Firestoreデータ移行、レビュー・正式版公開は対象外。
+- 承認：前段でQ-12を次の優先作業と説明したところ、ユーザーは「うん続けて進めていこう」と開発継続を指示。その後、現行コード解析と5項目（現状原因・変更点・範囲・対象外・検証）で修正対象を説明。対象はQ-12の差分Undo/Redo、競合・保存失敗・通常入力・構造追加・写真参照の保護。Q-09/Q-22の実装、新機能、Firestoreデータ移行、レビュー・正式版公開は対象外。
 - 原因：旧`finish-table-history.js`は全finish/materialのbefore Snapshotのみ記録。controllerがUndo/Redo時`replaceAll`し、別端末の変更や新規Recordを消去した状態を正本として差分同期していた。通常focusoutは変更をStoreへ確定する前に履歴記録していたため、新差分方式のままではUndoできない経路があった。
 - 修正：`finish-table-history.js`は変更前後の履歴と案件IDを保持し、Undo/Redoは`peek`→差分キュー確定・Store変更→`commitUndo/Redo`の順に履歴cursor移動。`finish-table-history-persistence.js`は当該操作で変えた項目とRecord IDだけを復元し、無関係な遠隔項目・部屋・建材を保護。同じ項目が競合（同じ値で新しい編集時刻を含む）した場合は`HISTORY_CONFLICT`で全操作を中止。新規建材Undoはstatus tombstoneとして同期し、他のfinish/photo Recordが参照する建材は削除拒否。新規部屋Undoも他端末/写真の使用中は削除を拒否する一方、既存部屋の入力行Undoは維持。通常blurと候補選択/明示確定は保存後の差分を履歴にする。遠隔受信が編集中に割り込んだ場合、その入力のUndo履歴を登録しない安全側の動作とする。
 - 影響ファイル：`src/js/finish-table/{finish-table-history.js,finish-table-history-persistence.js,finish-table-controller.js,finish-table-edit-session.js,finish-table-interactions.js}`、`src/js/projects/project-record-apply.js`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`。旧全Store`replaceAll`復元経路を除去。既存Record ID、Firestoreフィールド形式、OneDrive、写真データの削除・移動はしない。バージョン表記を0.2.0.4に更新。
