@@ -39,6 +39,8 @@ function photoThumb(photo, { compact = false, extra = false } = {}) {
     <div class="photo-thumb-fallback" aria-hidden="true">
       <span class="photo-thumb-icon">📷</span>
       <span class="photo-thumb-file">${esc(photo.fileName || photo.photoId)}</span>
+      <span class="photo-thumb-status" data-photo-thumb-status hidden></span>
+      <button type="button" class="photo-thumb-retry" data-photo-retry="${esc(photo.photoId)}" hidden>再取得</button>
     </div>
     <button class="photo-expand-btn" type="button" data-photo-expand="${esc(photo.photoId)}" aria-label="写真を拡大">拡大</button>
   </div>`;

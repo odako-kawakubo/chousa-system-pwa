@@ -12,8 +12,8 @@
  * サムネイルはここでは扱わない。Viewer側は本体解決中だけ既存サムネイルを表示できる。
  */
 
-import { getPhotoBlob, saveRemoteCompletedPhoto } from './photo-local-store.js';
-import { fetchRemoteCompletedPhoto, hasRemoteCompletedPhoto } from './photo-remote-reader.js';
+import { getPhotoBlobEntry, saveRemoteCompletedPhoto } from './photo-local-store.js';
+import { fetchRemoteCompletedPhotoWithReference } from './photo-remote-reader.js';
 import { getCurrentProject } from '../projects/project-store.js';
 
 const inflight = new Map();
@@ -35,18 +35,27 @@ export async function resolveViewerCompletedPhoto(photo) {
   if (inflight.has(key)) return inflight.get(key);
 
   const task = (async () => {
-    const local = await getPhotoBlob(photoId, 'completed');
-    if (local instanceof Blob) return local;
-    if (!hasRemoteCompletedPhoto(photo)) return null;
+    // IndexedDBが利用不可でも、OneDrive画像の取得・表示は試行する。
+    const local = await getPhotoBlobEntry(photoId, 'completed').catch((error) => {
+      console.warn('端末の完成画像cacheを読み込めませんでした。', error);
+      return null;
+    });
+    if (local?.blob instanceof Blob && (!local.projectId || String(local.projectId) === projectId)) return local.blob;
 
-    const remote = await fetchRemoteCompletedPhoto(photo);
-    if (!(remote instanceof Blob)) return null;
-
-    // 取得中に案件が切り替わった場合、旧案件の結果を現在案件のローカル状態へ混ぜない。
+    const { blob, ref } = await fetchRemoteCompletedPhotoWithReference(photo);
+    // 取得中の案件切替時は別案件へキャッシュしない。
     if (String(getCurrentProject()?.projectId || '') !== projectId) return null;
 
-    await saveRemoteCompletedPhoto({ record: photo, blob: remote, projectId });
-    return remote;
+    try {
+      await saveRemoteCompletedPhoto({
+        record: { ...photo, oneDriveDriveId: ref.driveId, completedItemId: ref.itemId },
+        blob, projectId
+      });
+    } catch (error) {
+      // 端末容量等でキャッシュできなくても取得済みの画像表示は妨げない。
+      console.warn('取得済み写真を端末へキャッシュできませんでした。', error);
+    }
+    return blob;
   })().finally(() => {
     inflight.delete(key);
   });

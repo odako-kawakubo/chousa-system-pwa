@@ -4,7 +4,7 @@
  */
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { createPhotoRecord, PHOTO_TYPES } from '../records/photo-record.js';
-import { saveCapturedPhoto, updateCameraPhotoRecord, saveCameraPhotoRecords } from './photo-local-store.js';
+import { saveCapturedPhoto, saveCameraPhotoRecords } from './photo-local-store.js';
 import { setLocalPhotoPreview, removePhotoPreview } from './photo-preview-manager.js';
 import { openPhotoBoardEditorSequence } from './photo-board-editor.js';
 import { getDeviceCode } from '../device-code.js';
@@ -70,6 +70,10 @@ export async function importPickedPhotoFiles(context, fileList) {
   if (!context || !files.length) return [];
 
   const project = getCurrentProject();
+  if (!project?.projectId || (context.projectId && context.projectId !== project.projectId)) {
+    throw new Error('写真取込開始時の案件が切り替わりました。もう一度選択してください。');
+  }
+  const projectId = project.projectId;
   const storedRecords = [];
   for (const file of files) {
     const photoId = nextPhotoId();
@@ -107,33 +111,39 @@ export async function importPickedPhotoFiles(context, fileList) {
           shootingType: ''
         }));
 
-    await saveCapturedPhoto({ record, originalBlob: file, completedBlob: file });
-    setLocalPhotoPreview(photoId, file);
+    // IndexedDB内のBlob+Recordは単一トランザクションで保存される。
+    // 複数ファイル処理中に案件が変わっても、最初の案件への所属を固定する。
+    await saveCapturedPhoto({ record, originalBlob: file, completedBlob: file, projectId });
 
-    const stored = photoRecordStore.set(record);
-    await updateCameraPhotoRecord(stored);
+    const currentStillMatches = String(getCurrentProject()?.projectId || '') === projectId;
+    const stored = currentStillMatches ? photoRecordStore.set(record) : record;
+    if (currentStillMatches) setLocalPhotoPreview(photoId, file);
     storedRecords.push(stored);
+    // 別案件のStoreには追加しない。旧案件のRecord同期は確定後に行う。
     queuePhotoMetadataPersistence(project, stored, 'photo-import-save');
   }
 
   return storedRecords;
 }
 
-export async function registerCapturedPhoto({ record, originalBlob, completedBlob }, {
+export async function registerCapturedPhoto({ record, originalBlob, completedBlob, project: captureProject = null }, {
   refreshBlock = null,
   renderAfter = true
 } = {}) {
   if (!record?.photoId) throw new Error('photoIdがありません。');
-  const project = getCurrentProject();
+  const project = captureProject || getCurrentProject();
+  if (!project?.projectId) throw new Error('撮影開始時の案件を特定できません。');
+  const projectId = project.projectId;
 
   // 撮影成立の境界はローカル正本（IndexedDB）への保存完了まで。
   // Firestore / OneDrive の通信状態で次の撮影を止めない。
-  await saveCapturedPhoto({ record, originalBlob, completedBlob });
+  await saveCapturedPhoto({ record, originalBlob, completedBlob, projectId });
 
-  const stored = photoRecordStore.set(record);
-  setLocalPhotoPreview(stored.photoId, completedBlob);
+  const currentStillMatches = String(getCurrentProject()?.projectId || '') === projectId;
+  const stored = currentStillMatches ? photoRecordStore.set(record) : record;
+  if (currentStillMatches) setLocalPhotoPreview(stored.photoId, completedBlob);
   let blockRefreshed = null;
-  if (renderAfter && typeof refreshBlock === 'function') {
+  if (currentStillMatches && renderAfter && typeof refreshBlock === 'function') {
     blockRefreshed = refreshBlock(stored);
   }
 

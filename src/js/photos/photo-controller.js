@@ -11,6 +11,7 @@
  */
 
 import * as photoRecordStore from '../store/photo-record-store.js';
+import { getCurrentProject } from '../projects/project-store.js';
 import { PHOTO_TYPES, SHOOTING_TYPES } from '../records/photo-record.js';
 import { normalizeRoomId } from '../records/room-id.js';
 import { buildVisualPhotoView, buildSamplingPhotoView, buildOrphanPhotoView } from './photo-view-model.js';
@@ -24,6 +25,7 @@ import {
   setLocalPhotoPreview,
   hydrateThumbnailImages,
   hydrateCurrentPhotoPreviews,
+  retryPhotoThumbnail,
   resetPhotoPreviewManager,
   getLocalPreviewCount
 } from './photo-preview-manager.js';
@@ -192,7 +194,10 @@ function photoById(photoId) {
 function openFilePicker(context) {
   const picker = root.querySelector('#photoFilePicker');
   if (!picker || !context) return;
-  state.pendingImportContext = context;
+  state.pendingImportContext = {
+    ...context,
+    projectId: String(getCurrentProject()?.projectId || '')
+  };
   picker.value = '';
   picker.click();
 }
@@ -227,7 +232,7 @@ async function addPickedFiles(fileList) {
   const context = state.pendingImportContext;
   state.pendingImportContext = null;
   const stored = await importPickedPhotoFiles(context, fileList);
-  if (stored.length) render();
+  if (stored.length && String(getCurrentProject()?.projectId || '') === String(context?.projectId || '')) render();
 }
 
 /**
@@ -651,6 +656,7 @@ export function initializePhotoTab() {
     externalImportContext,
     openFilePicker,
     addPickedFiles,
+    retryPhotoThumbnail,
     viewerContext: () => state.mode === 'orphan'
       ? { photos: renderedOrphanPhotos, readOnly: true }
       : {}

@@ -899,7 +899,7 @@ if grep -q "photoRecordStore.set(record)" src/js/camera/camera-controller.js; th
   echo "camera controller still owns photo record registration"
   exit 1
 fi
-grep -q "const stored = photoRecordStore.set(record);" src/js/photos/photo-record-actions.js || { echo "photo record actions do not own camera photo registration"; exit 1; }
+grep -q "currentStillMatches ? photoRecordStore.set(record) : record" src/js/photos/photo-record-actions.js || { echo "photo record actions must guard against switching projects"; exit 1; }
 grep -q "await saveCapturedPhoto({" src/js/photos/photo-record-actions.js || { echo "photo record actions do not own captured photo persistence"; exit 1; }
 grep -q "persistCompletedPhotoUpdate({" src/js/photos/photo-board-editor-persistence.js && grep -q "'photo-board-editor-save'" src/js/photos/photo-board-editor-persistence.js || { echo "board editor does not persist edited photo record"; exit 1; }
 if grep -q "registerCameraPreview(item, { renderAfter: false })" src/js/photos/photo-controller.js; then

@@ -57,6 +57,9 @@ function interactionRule(target) {
     return { actionId:'photo.representative.set', context:{ photoId:String(representative.dataset.photoRepresentative || '') } };
   }
 
+  const retry = target.closest('[data-photo-retry]');
+  if (retry) return { actionId:'photo.thumbnail.retry', context:{ photoId:String(retry.dataset.photoRetry || '') } };
+
   const expand = target.closest('[data-photo-expand]');
   if (expand) return { actionId:'photo.viewer.open', context:{ photoId:String(expand.dataset.photoExpand || '') } };
 
@@ -108,7 +111,8 @@ export function bindPhotoInteractions({
   externalImportContext,
   openFilePicker,
   addPickedFiles,
-  viewerContext
+  viewerContext,
+  retryPhotoThumbnail
 }) {
   if (!root || boundRoot === root) return;
   boundRoot = root;
@@ -166,6 +170,13 @@ export function bindPhotoInteractions({
         state.selectedPhotoIds.clear();
         applySelectionUi();
       }
+      return;
+    }
+
+    const retryButton = event.target.closest('[data-photo-retry]');
+    if (retryButton) {
+      event.stopPropagation();
+      retryPhotoThumbnail?.(retryButton.dataset.photoRetry || '', root);
       return;
     }
 

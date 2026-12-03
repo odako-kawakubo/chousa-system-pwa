@@ -140,7 +140,6 @@ test('外部取込IDは同一ミリ秒でも重複せず従来のI-接頭辞を�
       calls.push(['local',record.photoId]);
       if(localFailure)throw Error('local-save-failed');
     },
-    async updateCameraPhotoRecord(record){calls.push(['local-record',record.photoId]);},
     setLocalPhotoPreview(id){calls.push(['preview',id]);},
     getDeviceCode:()=> 'TEST',
     getCurrentProject:()=>project,
@@ -161,7 +160,7 @@ test('外部取込IDは同一ミリ秒でも重複せず従来のI-接頭辞を�
   },[blob]);
   assert.equal(imported.length,1);
   assert.equal(imported[0].buildingId,'B');
-  assert.deepEqual(calls.map(c=>c[0]),['local','preview','store','local-record','metadata']);
+  assert.deepEqual(calls.map(c=>c[0]),['local','store','preview','metadata']);
   assert.deepEqual(calls.at(-1),['metadata',project,imported[0].photoId,'photo-import-save']);
   calls.length=0;
   const captured=await api.registerCapturedPhoto({record:b,originalBlob:blob,completedBlob:blob});

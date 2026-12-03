@@ -3,14 +3,16 @@
  * DOM全体の描画やphotoRecord更新は持たない。
  */
 import * as photoRecordStore from '../store/photo-record-store.js';
-import { getPhotoBlob } from './photo-local-store.js';
-import { fetchRemotePhotoThumbnail, hasRemoteCompletedPhoto } from './photo-remote-reader.js';
+import { getPhotoBlobEntry } from './photo-local-store.js';
+import { getCurrentProject } from '../projects/project-store.js';
+import { fetchRemotePhotoThumbnail, hasRemoteCompletedPhoto, photoRemoteErrorMessage } from './photo-remote-reader.js';
 import { PHOTO_TYPES } from '../records/photo-record.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 
 const localPreviewUrls = new Map();
 const remoteThumbnailUrls = new Map();
 const remoteThumbnailFetches = new Map();
+const remoteThumbnailErrors = new Map();
 let previewSessionId = 0;
 
 function revokePreviewUrl(map, photoId) {
@@ -58,10 +60,21 @@ function setRemoteThumbnail(photoId, blob) {
   remoteThumbnailUrls.set(photoId, URL.createObjectURL(blob));
 }
 
+
+function thumbnailRequestIdentity(photo) {
+  const projectId = String(getCurrentProject()?.projectId || '');
+  return [projectId, photo?.photoId || '', photo?.oneDriveDriveId || '',
+    photo?.completedItemId || '', photo?.fileName || ''].join('|');
+}
+
 async function ensureRemoteThumbnail(photo, scope) {
   const photoId = String(photo?.photoId || '');
   if (!photoId || photo.deleted || localPreviewUrls.has(photoId) || remoteThumbnailUrls.has(photoId)) return;
   if (!hasRemoteCompletedPhoto(photo) || remoteThumbnailFetches.has(photoId)) return;
+  const identity = thumbnailRequestIdentity(photo);
+  const previousError = remoteThumbnailErrors.get(photoId);
+  if (previousError?.identity === identity) return;
+  remoteThumbnailErrors.delete(photoId);
 
   const sessionId = previewSessionId;
   const fetchPromise = fetchRemotePhotoThumbnail(photo)
@@ -71,7 +84,15 @@ async function ensureRemoteThumbnail(photo, scope) {
       setRemoteThumbnail(photoId, blob);
       hydrateThumbnailImages(scope);
     })
-    .catch(() => undefined)
+    .catch((error) => {
+      if (sessionId !== previewSessionId) return;
+      const message = photoRemoteErrorMessage(error);
+      remoteThumbnailErrors.set(photoId, { identity, message });
+      syncDiagnosticLog('PHOTO_THUMB_ERROR', {
+        photoId, code: error?.code || '', status: Number(error?.status || 0), message
+      });
+      hydrateThumbnailImages(scope);
+    })
     .finally(() => {
       if (sessionId === previewSessionId) remoteThumbnailFetches.delete(photoId);
     });
@@ -92,6 +113,16 @@ export function hydrateThumbnailImages(scope) {
     const card = image.closest('.photo-thumb-card');
     const source = photo ? previewSourceForPhoto(photo) : '';
     const isLocalPreview = localPreviewUrls.has(photoId);
+    const issue = remoteThumbnailErrors.get(photoId);
+    const error = issue?.identity === thumbnailRequestIdentity(photo) ? issue : null;
+    const status = card?.querySelector('[data-photo-thumb-status]');
+    const retry = card?.querySelector('[data-photo-retry]');
+    if (status) {
+      status.textContent = error?.message || '';
+      status.hidden = !error;
+    }
+    if (retry) retry.hidden = !error;
+    card?.classList.toggle('photo-thumb-error', Boolean(error));
 
     const markReady = () => {
       card?.classList.add('photo-thumb-ready');
@@ -119,7 +150,7 @@ export function hydrateThumbnailImages(scope) {
       image.removeAttribute('src');
       image.loading = 'lazy';
       markLoading();
-      if (photo) void ensureRemoteThumbnail(photo, scope);
+      if (photo && !error) void ensureRemoteThumbnail(photo, scope);
       return;
     }
 
@@ -154,10 +185,15 @@ export async function hydrateCurrentPhotoPreviews(scope) {
     for (const record of photoRecordStore.getAll()) {
       if (sessionId !== previewSessionId) return;
       if (localPreviewUrls.has(record.photoId)) continue;
-      const blob = await getPhotoBlob(record.photoId, 'completed');
+      const local = await getPhotoBlobEntry(record.photoId, 'completed').catch((error) => {
+        console.warn('写真cacheを読めません。OneDriveサムネイルを試します。', error);
+        return null;
+      });
       if (sessionId !== previewSessionId) return;
-      if (blob && typeof URL.createObjectURL === 'function') {
-        setLocalPhotoPreview(record.photoId, blob);
+      const projectId = String(getCurrentProject()?.projectId || '');
+      if (local?.blob instanceof Blob && (!local.projectId || String(local.projectId) === projectId)
+        && typeof URL.createObjectURL === 'function') {
+        setLocalPhotoPreview(record.photoId, local.blob);
         continue;
       }
       void ensureRemoteThumbnail(record, scope);
@@ -165,6 +201,12 @@ export async function hydrateCurrentPhotoPreviews(scope) {
   } catch (error) {
     console.warn('現在案件の写真プレビュー復元に失敗しました', error);
   }
+}
+
+/** 失敗が記録された写真だけ、ユーザーの操作で再取得する。 */
+export function retryPhotoThumbnail(photoId, scope) {
+  remoteThumbnailErrors.delete(String(photoId || ''));
+  hydrateThumbnailImages(scope);
 }
 
 export function removePhotoPreview(photoId) {
@@ -175,6 +217,7 @@ export function removePhotoPreview(photoId) {
 export function resetPhotoPreviewManager() {
   previewSessionId += 1;
   remoteThumbnailFetches.clear();
+  remoteThumbnailErrors.clear();
   for (const map of [localPreviewUrls, remoteThumbnailUrls]) {
     [...map.keys()].forEach((photoId) => revokePreviewUrl(map, photoId));
   }

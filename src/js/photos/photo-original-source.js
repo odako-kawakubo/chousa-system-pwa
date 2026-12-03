@@ -9,8 +9,8 @@
  * 3. 取得したoriginalはIndexedDBへuploaded状態で保存し、以後はローカルを優先する。
  */
 
-import { getPhotoBlob, savePhotoBlob, markPhotoBlobUploaded } from './photo-local-store.js';
-import { fetchRemoteOriginalPhoto, hasRemoteOriginalPhoto } from './photo-remote-reader.js';
+import { getPhotoBlobEntry, savePhotoBlob, markPhotoBlobUploaded } from './photo-local-store.js';
+import { fetchRemoteOriginalPhotoWithReference } from './photo-remote-reader.js';
 import { getCurrentProject } from '../projects/project-store.js';
 
 const inflight = new Map();
@@ -32,28 +32,28 @@ export async function resolveEditorOriginalPhoto(photo) {
   if (inflight.has(key)) return inflight.get(key);
 
   const task = (async () => {
-    const local = await getPhotoBlob(photoId, 'original');
-    if (local instanceof Blob) return local;
-    if (!hasRemoteOriginalPhoto(photo)) return null;
+    // 端末cacheを読めなくてもOneDrive原画像を読み込めるようにする。
+    const local = await getPhotoBlobEntry(photoId, 'original').catch((error) => {
+      console.warn('端末の元画像cacheを読み込めませんでした。', error);
+      return null;
+    });
+    if (local?.blob instanceof Blob && (!local.projectId || String(local.projectId) === projectId)) return local.blob;
 
-    const remote = await fetchRemoteOriginalPhoto(photo);
-    if (!(remote instanceof Blob)) return null;
-
-    // 取得中に案件が切り替わった場合、旧案件の画像を現在案件のIndexedDBへ混ぜない。
+    const { blob, ref } = await fetchRemoteOriginalPhotoWithReference(photo);
     if (String(getCurrentProject()?.projectId || '') !== projectId) return null;
 
-    await savePhotoBlob(photoId, 'original', remote, {
-      projectId,
-      createdAt: photo.capturedAt,
-      fileName: photo.fileName,
-      uploadStatus: 'uploaded'
-    });
-    await markPhotoBlobUploaded(photoId, 'original', {
-      driveId: photo.oneDriveDriveId,
-      itemId: photo.originalItemId,
-      fileName: photo.fileName
-    });
-    return remote;
+    try {
+      await savePhotoBlob(photoId, 'original', blob, {
+        projectId, createdAt: photo.capturedAt, fileName: photo.fileName,
+        uploadStatus: 'uploaded'
+      });
+      await markPhotoBlobUploaded(photoId, 'original', {
+        driveId: ref.driveId, itemId: ref.itemId, fileName: photo.fileName
+      });
+    } catch (error) {
+      console.warn('取得済み元画像を端末へキャッシュできませんでした。', error);
+    }
+    return blob;
   })().finally(() => {
     inflight.delete(key);
   });

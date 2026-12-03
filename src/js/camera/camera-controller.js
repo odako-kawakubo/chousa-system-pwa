@@ -16,6 +16,7 @@ import { getDeviceCode } from '../device-code.js';
 import { createPhotoRecord, PHOTO_TYPES, SHOOTING_TYPES } from '../records/photo-record.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
+import { getCurrentProject } from '../projects/project-store.js';
 import { BOARD_POSITIONS, getBoardRect, renderBoardPreview } from './camera-board.js';
 import { BOARD_SIZE_ORDER, saveCameraPreferences } from './camera-preferences.js';
 import { bindCameraOrientationChange, isCameraLandscape } from './camera-orientation.js';
@@ -695,6 +696,8 @@ function resolveReview(accepted) {
  */
 async function takePhoto() {
   if (taking || !cameraLandscape || !cameraSession?.isReady() || video.readyState < 2) return;
+  const captureProject = getCurrentProject();
+  if (!captureProject?.projectId) return;
   taking = true;
   syncShutterAvailability();
 
@@ -757,7 +760,7 @@ async function takePhoto() {
     if (typeof onPhotoSaved !== 'function') {
       throw new Error('写真保存処理が設定されていません。');
     }
-    await onPhotoSaved({ record, originalBlob, completedBlob });
+    await onPhotoSaved({ record, originalBlob, completedBlob, project: captureProject });
     updatePhotoCount();
   } catch (error) {
     console.error('Capture save failed:', error);

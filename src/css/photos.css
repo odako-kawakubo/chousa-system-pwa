@@ -61,6 +61,13 @@
 .photo-thumb-card.photo-thumb-ready .photo-thumb-image{opacity:1}
 .photo-thumb-fallback{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:7px;background:var(--surface-soft);color:var(--text-subtle)}
 .photo-thumb-card.photo-thumb-ready .photo-thumb-fallback{display:none}
+.photo-thumb-status{max-width:100%;font-size:9px;text-align:center;line-height:1.15;max-height:24px;overflow:hidden}
+.photo-thumb-retry{position:relative;z-index:7;font-size:10px;font-weight:700;background:var(--panel);color:var(--text-heading);border:1px solid var(--line-strong);border-radius:4px;cursor:pointer;padding:2px 6px}
+.photo-thumb-card.compact.photo-thumb-error .photo-thumb-icon,.photo-thumb-card.extra.photo-thumb-error .photo-thumb-icon{display:none}
+.photo-thumb-card.compact .photo-thumb-status,.photo-thumb-card.extra .photo-thumb-status{display:none}
+.photo-thumb-card.compact .photo-thumb-retry,.photo-thumb-card.extra .photo-thumb-retry{font-size:9px;padding:1px 3px}
+.photo-thumb-card.photo-thumb-error .photo-thumb-file{display:none}
+
 .photo-thumb-icon{font-size:22px}
 .photo-thumb-file{width:100%;font-size:9.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
 /* 写真上固定オーバーレイ：写真内容に対する可読性を優先するため、
@@ -274,7 +281,10 @@ body.photo-board-edit-open{overflow:hidden!important}
 .photo-board-editor{position:fixed;inset:0;z-index:32000;background:#0b0f17;color:#fff}
 .photo-board-editor[hidden]{display:none!important}
 .photo-board-editor-shell{width:100%;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) 300px}
-.photo-board-editor-stage{min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden;touch-action:pan-y}
+.photo-board-editor-stage{position:relative;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden;touch-action:pan-y}
+.photo-board-editor-image-status{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-size:14px;font-weight:700;pointer-events:none;text-align:center;padding:18px}
+.photo-board-editor-image-status[hidden]{display:none}
+
 .photo-board-editor-stage canvas{display:block;width:100%;height:100%}
 .photo-board-editor-controls{display:flex;flex-direction:column;gap:12px;padding:14px;background:#111827;overflow:auto}
 .photo-board-editor-head{display:flex;align-items:center;justify-content:space-between;gap:8px}

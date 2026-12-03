@@ -9,6 +9,7 @@
 
 import { getVisualPhotoTargetKey } from '../records/photo-record.js';
 import { resolveViewerCompletedPhoto } from './photo-viewer-source.js';
+import { photoRemoteErrorMessage } from './photo-remote-reader.js';
 import {
   createPhotoViewerTransformState,
   resetPhotoViewerTransform,
@@ -100,7 +101,7 @@ function renderImage(photo, className = 'photo-viewer-image') {
     return '<div class="photo-viewer-no-image"><div class="photo-preview-icon">📷</div><b>写真なし</b></div>';
   }
   if (!source) {
-    return `<div class="photo-viewer-no-image"><div class="photo-preview-icon">📷</div><b>${esc(photo.fileName || photo.photoId)}</b><span>画像本体はまだ接続されていません。</span></div>`;
+    return `<div class="photo-viewer-no-image"><div class="photo-preview-icon">📷</div><b>${esc(photo.fileName || photo.photoId)}</b><span>画像を読み込んでいます。</span></div>`;
   }
   return `<img class="${className}" src="${esc(source)}" alt="${esc(photo.fileName || photo.photoId || '写真')}" draggable="false">`;
 }
@@ -122,13 +123,23 @@ function updateStageImage(stage, photo, className = 'photo-viewer-image') {
 /**
  * 通常Viewer用にlocal completed画像またはremote full画像を非同期解決し、現在photoが変わっていなければ反映する。
  */
+function showViewerDownloadError(stage, photo, error, retryAttr = 'data-photo-viewer-retry') {
+  if (!stage) return;
+  const message = photoRemoteErrorMessage(error);
+  stage.innerHTML = `<div class="photo-viewer-no-image"><div class="photo-preview-icon">📷</div>
+    <b>${esc(photo?.fileName || photo?.photoId || '写真')}</b>
+    <span>${esc(message)}</span>
+    <button type="button" class="btn small" ${retryAttr}>再取得</button></div>`;
+}
+
+/** 同じ案件・選択写真のエラーだけを現在のstageへ表示する。 */
 async function prepareNormalPhotoSource(photo) {
   if (!photo || resolvedViewerUrls.has(photo.photoId)) return;
   const sessionId = viewerSessionId;
   const photoId = String(photo.photoId || '');
   try {
     const blob = await resolveViewerCompletedPhoto(photo);
-    if (!(blob instanceof Blob)) return;
+    if (!(blob instanceof Blob)) throw new Error('写真を取得できませんでした。');
     if (sessionId !== viewerSessionId || viewerState.compareMode) return;
     if (String(currentPhoto()?.photoId || '') !== photoId) return;
     setResolvedViewerSource(photoId, blob);
@@ -137,6 +148,9 @@ async function prepareNormalPhotoSource(photo) {
     applyPhotoViewerTransform(stage, viewerState.normalTransform);
   } catch (error) {
     console.warn('Viewer写真本体の解決に失敗しました', { photoId, error });
+    if (sessionId === viewerSessionId && !viewerState.compareMode && String(currentPhoto()?.photoId || '') === photoId) {
+      showViewerDownloadError(body?.querySelector('[data-photo-viewer-stage]'), photo, error);
+    }
   }
 }
 
@@ -154,7 +168,7 @@ async function prepareComparePhotoSource(paneIndex, photo) {
   try {
     if (!resolvedViewerUrls.has(photoId)) {
       const blob = await resolveViewerCompletedPhoto(photo);
-      if (!(blob instanceof Blob)) return;
+      if (!(blob instanceof Blob)) throw new Error('写真を取得できませんでした。');
       if (sessionId !== viewerSessionId || !viewerState.compareMode) return;
       const livePane = comparePane(paneIndex);
       if (!livePane || livePane.key !== paneKey) return;
@@ -171,6 +185,11 @@ async function prepareComparePhotoSource(paneIndex, photo) {
     applyPhotoViewerTransform(stage, livePane.transform);
   } catch (error) {
     console.warn('比較写真本体の解決に失敗しました', { photoId, error });
+    if (sessionId === viewerSessionId && viewerState.compareMode
+      && String(comparePhoto(paneIndex)?.photoId || '') === photoId) {
+      showViewerDownloadError(body?.querySelector(`[data-compare-stage="${paneIndex}"]`),
+        photo, error, 'data-photo-compare-retry');
+    }
   }
 }
 
@@ -579,6 +598,8 @@ function bindChrome() {
   if (bound || !modal || !body) return;
   bound = true;
   body.addEventListener('click', (event) => {
+    if (event.target.closest('[data-photo-viewer-retry]')) return renderNormal();
+    if (event.target.closest('[data-photo-compare-retry]')) return renderCompare();
     if (event.target.closest('[data-photo-edit]')) { const photo=currentPhoto(); if (photo) onEditPhoto?.(photo.photoId); return; }
     if (event.target.closest('[data-photo-viewer-prev]')) return moveNormal(-1);
     if (event.target.closest('[data-photo-viewer-next]')) return moveNormal(1);
