@@ -1,6 +1,6 @@
 # しらべ — 技術運用（環境・URL・ワークフロー）
 
-最終照合：2026-12-02（A＋Bのdevelop実装・自動テスト確認後。公開側は従来版）
+最終照合：2026-12-04（常設レビューHosting初回配信成功、実機は未確認。後半には過去の経緯も残す）
 環境情報はこの文書に集約し、他の文書には書かない。権限ルールは [DEVELOPMENT_RULES.md](./DEVELOPMENT_RULES.md)、現在地は [CURRENT_HANDOFF.md](./CURRENT_HANDOFF.md)。
 **記載は確認済みの事実に限る。** 未確認の事項は「未確認」と明記する。秘密鍵・トークンは記録しない。
 
@@ -16,8 +16,9 @@
 
 | 環境 | 用途 | URL | 状態 |
 |---|---|---|---|
-| 本番（live） | mainの正式版 | `https://odako-chousa-system-pwa.web.app/app.html`（既定サイトからの推定、実配信未確認） | v0.2.0公開Actions成功（配信画面未確認） |
-| review | 標準レビュー環境 | `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html`（コミットstatusの公開先に基づく） | v0.2.0公開Actions成功、ユーザー実機起動確認済み |
+| 本番（live） | mainの正式版 | `https://odako-chousa-system-pwa.web.app/app.html` | v0.2.1本番Actions成功（2026-12-03）。今回変更なし |
+| review（常設） | 標準レビュー環境・別Hostingサイトのlive | `https://odako-shirabe-review.web.app/app.html` | v0.2.1.1 常設サイトへの初回配信成功（[run 47266526274](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47266526274)）。実機ログイン未確認 |
+| review（旧preview） | 移行中の旧URL・期限付き | `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html` | 最終配信2026-12-04、期限2027-01-03 02:47:49 UTC。削除せず保持 |
 | v0163a | 旧レビュー環境（保持） | `https://odako-chousa-system-pwa--v0163a-djc70l4o.web.app/app.html` | 新規公開に使わない |
 | review-photo-pdf | 旧レビュー環境（保持） | `https://odako-chousa-system-pwa--review-photo-pdf-amypbo0x.web.app` | 新規公開に使わない |
 
@@ -44,12 +45,12 @@
 
 ## 4. GitHub Actions
 
-### developに置かれた次回公開用の構成
+### 現行の自動テスト・公開構成（2026-12-04）
 
 | ワークフロー | 起動条件 | 内容 |
 |---|---|---|
 | `.github/workflows/test-work.yml` | developへのpush／developでの手動テスト | Node.js 22・24の共通回帰テストのみ |
-| `.github/workflows/firebase-hosting-review.yml` | review/currentへのpush | 承認SHAがdevelopの祖先であることを照合し、共通CI合格後、現在のreview/currentとSHA一致・版整合を確認してreviewチャンネルへ公開 |
+| `.github/workflows/firebase-hosting-review.yml` | review/currentへのpush | 承認SHAがdevelopの祖先であることを照合し、共通CI合格後、現在のreview/currentとSHA一致・版整合を確認して常設review専用Hostingサイトのliveへ公開 |
 | `.github/workflows/firebase-hosting-deploy.yml` | mainへのpush | 共通CI合格後に正式版番号・設定を検証。公開直前にmainの現在SHAと一致することを確認し本番へ公開 |
 
 - 3本とも共通実行入口は `bash tests/run-regression.sh`。本番CIに蓄積されていた14ステップの検証は `tests/run-legacy-regression.sh` へ移した。旧grep検証は代替挙動テストが整うまで保持し、固定版番号検査のみ共通の数値版整合検査と本番の正式版条件へ置換した。
@@ -58,7 +59,7 @@
 - developの旧14ワークフローは削除済み（Git履歴に保持）。旧 `deploy-review.yml` は以前の移行時にdevelopから削除済み。
 - developへのpushで実行されたのは自動テストのみ。CI [46816125460](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/46816125460) は対象 `a6c0fc8a91ac64d5bcedea0c2550ea7670940694` のNode.js 22・24が合格。
 - レビュー用のステータス書込み権限は公開jobだけに限定した。develop CIはcontents: readのみ。Actionsのpush起動結果は実行一覧APIとjobログから取得できる。
-- **main・review/currentは今回更新していない。** 上表はdevelopの新設定。現在の公開側のワークフローは従来版のまま。新しい公開jobの実行・Firebase配信は未検証で、個別承認なしには実行しない。
+- **2026-12-04更新**：承認済みのreview/current `7f4edb4` を常設Hostingサイト `odako-shirabe-review` のliveに配信成功（[Actions 47266526274](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47266526274)）。Node 22/24、SHA照合、215ファイル配信、GitHub status成功。**mainは変更なし。** 今後もreview/current更新には個別承認が必要。新URLの端末・ログイン動作は未確認。
 
 ### 公開操作と残っている旧経路
 
