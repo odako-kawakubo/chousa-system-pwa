@@ -4,23 +4,32 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-03　更新者：ChatGPT（SHIRABE正式版v0.2.1 本番Firebase Hosting配信成功・実機確認待ち）
+最終確認：2026-12-04　更新者：ChatGPT（P1チュートリアル改善 v0.2.1.1 レビューFirebase Hosting配信成功・実機確認待ち）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | **v0.2.1** / `5840dfa622d003d35be96343e5e2615bb387472c`（正式版SHIRABE、2026-12-03 Firebase Hosting live配信成功） |
-| 開発（develop） | v0.2.1 / 本番公開コミット `5840dfa622d003d35be96343e5e2615bb387472c` とコード同一（以後HANDOFF文書のみ更新） |
-| レビュー（review/current） | **v0.2.1.0** / `3183f1d4a1221c998dbb660e83d4a983991e064a`（2026-12-03 Node 22/24・Firebase review配信成功。実機は未確認） |
-| main・developの関係 | mainを承認済みv0.2.1 SHAへforceなしfast-forward済み。review/current v0.2.1.0は従来登録名を維持。developは後続HANDOFF文書更新のみ先行 |
+| 開発（develop） | v0.2.1.1 / P1と版番号更新 `dd90d274d9b1d5b49dce74c299b0a4d9ee368098`（このHANDOFF更新は後続の文書コミット） |
+| レビュー（review/current） | **v0.2.1.1** / `dd90d274d9b1d5b49dce74c299b0a4d9ee368098`（2026-12-04 Node 22/24・Firebase review配信成功。実機は未確認） |
+| main・developの関係 | mainは正式版v0.2.1（SHIRABE登録名）。developにはP1改善とv0.2.1.1版番号変更が先行。review/currentは同コードを確認用に配信済み。 |
 | 本番デプロイ | [run 47052853564](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47052853564) v0.2.1のNode22/24・stable-version gate・Firebase Hosting live配信成功 |
-| develop CI | [run 47052457961](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47052457961) v0.2.1正式版候補 `807a2f96` Node 22・24とも成功 |
-| review | [run 47049988035](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47049988035) v0.2.1.0 Node 22/24・Firebase配信成功（firebase-review status成功、固定URLは従来と同じ） |
+| develop CI | [run 47254048374](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47254048374) P1＋v0.2.1.1 `dd90d27` Node 22・24とも成功 |
+| review | [run 47254240315](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47254240315) v0.2.1.1 Node 22/24・Firebase配信成功（固定review URL、expires 2027-01-03 02:47:49 UTC） |
 | 正式版タグ | v0.2.1タグは未作成（現コネクタにタグ作成機能なし）。本番コミットSHAを記録し、対応可能な管理手段で後日作成する |
-| 次の開発 | **SHIRABE入りv0.2.1の本番公開成功。次はユーザーのPC/iPhone/iPadで起動・版表示・ホーム登録名・圏外起動を外部非接続サンプルで確認。実Firestore/OneDriveの試験書込は禁止。レビューv0.2.1.0据え置き、タグは未作成。** |
+| 次の開発 | **P1チュートリアル改善を含むv0.2.1.1レビュー配信成功。次はPC/iPhone/iPadで版表示・5機能別ガイド・43手順の基本チュートリアル・再起動/圏外起動を外部非接続サンプルで実機確認。実Firestore/OneDriveの試験書込は禁止。main v0.2.1据え置き、正式版タグ未作成。** |
 
 ## 2. 作業別ブロック（承認範囲・状態）
+
+### 【P1 チュートリアル改善】v0.2.1.1（2026-12-04／review公開完了・実機確認待ち）
+
+- **範囲と実装**：基本チュートリアル43ステップ（既存ID・順序・操作ステップ維持）の案内文を画面幅に依存しない表現に調整し、機能別ガイド5項目（仕上表／建材リスト／写真の管理3画面／分析結果／帳票の出力）を追加。GitHub実装コミット `ac2a9e16197342a5cc8ec285ea3c30ce52eb2879`。変更は`src/app.html`、`src/css/guide.css`、`src/js/guide/guide-controller.js`、`src/js/guide/operation-guide-data.js`、`src/js/guide/tutorial-steps-output.js`、`src/js/guide/tutorial-steps-photos.js` の6件。既存保存・同期・Firebase・OneDrive処理は変更なし。
+- **版番号更新**：ユーザー承認「0.2.1.0の追加だから0.2.1.1」に従い、`src/config/app-config.js`・`src/version.json`・`src/service-worker.js`・`tests/material-r-number-v0206.mjs` の4件だけを`v0.2.1.1`へ統一したコミット `dd90d274d9b1d5b49dce74c299b0a4d9ee368098`。P1機能自体の追加修正なし。
+- **自動テスト**： [develop run 47254048374](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47254048374) Node 22/24とも成功。ユーザー「うん公開しようか」によりreview公開を別途明示承認。公開前確認でdevelop head `dd90d27`、review旧head `3183f1d`、main `5840dfa`、review...対象はahead19/behind0、共有回帰合格を確認。
+- **レビュー配信**：`review/current` を旧headのexpected SHA付き・`force:false`で `dd90d27`へfast-forward。`main`は変更なし。 [review run 47254240315](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47254240315) は test(22)、test(24)、deploy-review すべてsuccess。配信ログ：`Deploy complete!`、215ファイル、Firebase Hosting version `75a1045fc7dcd951`、固定レビューURL `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html`、期限2027-01-03 02:47:49 UTC。配信成功は実機での機能保証を意味しない。
+- **残件・注意**：PC/iPhone/iPadの版表示・5機能別ガイド・写真ガイド3画面・基本43手順・狭幅と横向き・出力タブ・再起動/圏外起動・PWAキャッシュ更新を外部非接続サンプルで確認。レビューと本番のFirebase・OneDriveは共通であり実案件/新規案件の試験書込は禁止。既存ホームアプリの削除前に端末内・未送信データを保全。正式版v0.2.1のmainとタグ未作成状況はそのまま。
+
 
 ### 【正式版公開】v0.2.1（2026-12-03／main反映・Firebase Hosting live配信成功、実機確認待ち）
 
@@ -293,7 +302,7 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ## 4. 次の作業
 
-**SHIRABE入り正式版v0.2.1のmain反映・Node 22/24自動テスト・Firebase Hosting本番配信が成功。review/currentはv0.2.1.0で従来登録名のまま。次は本番サイトのPC/iPhone/iPad起動、版表示・PWAホーム登録名・オフライン更新の実機確認と、未作成のv0.2.1タグ整備。データは外部非接続サンプルで確認し、試験用実案件・OneDrive書込みはしない。Q-19 CSSとG5新機能は対象外。**
+**P1チュートリアル改善とv0.2.1.1版番号更新がdevelopに反映・共有回帰テスト合格、review/currentへのFirebase配信も成功。main正式版v0.2.1は変更なし。次はPC/iPhone/iPadのレビュー実機確認（5機能別ガイド・基本43ステップ・再起動/圏外起動）。テストは外部非接続サンプル限定で実案件・OneDrive書込禁止。正式版v0.2.1タグ未作成。Q-19 CSSとG5新機能は対象外。**
 
 1. v0.2.0.8 G1（Q-02/Q-06/Q-08）はdevelopテスト合格・レビュー公開済み。外部非接続サンプルで建材入力・仕上表・分析取込・保存失敗表示を確認する。Firestore/OneDriveが本番共通のため、実案件の試験書込みをしない。
 2. Q-01〜Q-23はG1〜G5の系統別に進める。G1〜G4（G4はQ-18のみ）はレビュー公開済み。Q-19はCSS慎重指示により後日別工程。G5未着手。Q-01/Q-07/Q-21は回帰対象のみ。
