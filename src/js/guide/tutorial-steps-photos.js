@@ -104,7 +104,7 @@ export const PHOTO_TUTORIAL_STEPS = [
     section: '写真',
     tab: 'photos',
     title: '調査場所を選択',
-    text: '左の調査場所から「1-1」を選択します。',
+    text: '調査場所の一覧から「1-1」を選択します。画面幅によって一覧の位置は変わります。',
     target: () => tutorialRoomButton(),
     interactive: true,
     permissions: () => [{
@@ -172,7 +172,7 @@ export const PHOTO_TUTORIAL_STEPS = [
     section: '写真',
     tab: 'photos',
     title: '写真の基本操作',
-    text: '写真タブの基本的な見方はここまでです。実際の撮影操作はカメラ画面で行います。',
+    text: '写真タブの基本的な見方はここまでです。撮影はカメラを利用できる環境で行えます。既存の写真は「写真選択」から取り込めます。',
     target: () => document.querySelector('#photos .photo-panel') || document.getElementById('photos')
   }
 ];

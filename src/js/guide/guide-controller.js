@@ -25,7 +25,7 @@ import {
   consumeTutorialAutoStart
 } from './tutorial-project.js';
 import { TUTORIAL_STEPS } from './tutorial-steps.js';
-import { OPERATION_GUIDE_STEPS } from './operation-guide-data.js';
+import { OPERATION_GUIDE_TOPICS } from './operation-guide-data.js';
 import {
   hideGuideOverlay,
   initializeGuideOverlayPositionEvents,
@@ -387,9 +387,11 @@ export async function startBasicTutorial() {
   startSteps(TUTORIAL_STEPS, { tutorial:true });
 }
 
-export function openOperationGuide() {
+export function openOperationGuide(topicId) {
+  const topic = OPERATION_GUIDE_TOPICS.find(({ id }) => id === topicId);
+  if (!topic) return;
   closeGuideDrawer();
-  startSteps(OPERATION_GUIDE_STEPS, { tutorial:false });
+  startSteps(topic.steps, { tutorial:false });
 }
 
 export async function startRequestedTutorialIfNeeded() {
@@ -417,7 +419,21 @@ export function initializeGuide() {
   document.getElementById('startBasicTutorialButton')?.addEventListener('click', () => {
     void startBasicTutorial();
   });
-  document.getElementById('openOperationGuideButton')?.addEventListener('click', openOperationGuide);
+  const topicList = document.getElementById('operationGuideTopics');
+  if (topicList) {
+    OPERATION_GUIDE_TOPICS.forEach(({ id, label }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.dataset.guideTopic = id;
+      button.textContent = label;
+      topicList.appendChild(button);
+    });
+    topicList.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-guide-topic]');
+      if (button && topicList.contains(button)) openOperationGuide(button.dataset.guideTopic);
+    });
+  }
 
   window.addEventListener('chousa:tab-change', () => {
     if (!activeSteps?.length) return;

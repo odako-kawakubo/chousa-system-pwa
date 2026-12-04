@@ -61,6 +61,8 @@
 .guide-card-fill{flex:1 1 auto}
 #drawerGuideTools .btn{margin-top:7px}
 #drawerGuideTools .guide-drawer-note{margin-top:6px}
+.guide-topic-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px;margin-top:10px}
+.guide-topic-list .btn{text-align:left}
 @media(max-width:700px){
   .guide-card{
     width:calc(100vw - 16px);

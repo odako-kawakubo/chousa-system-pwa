@@ -80,7 +80,7 @@ export const OUTPUT_TUTORIAL_STEPS = [
     section: '分析結果',
     tab: 'materials',
     title: '分析結果取込',
-    text: '定性速報PDFは、右上の「操作」→「分析結果取込」から読み込み、試料名称を照合して一括反映できます。',
+    text: '定性速報PDFは「操作」→「分析結果取込」から読み込み、試料名称を照合して一括反映できます。',
     target: () => operationButton()
   },
   {
@@ -88,7 +88,7 @@ export const OUTPUT_TUTORIAL_STEPS = [
     section: '出力',
     tab: 'sync',
     title: '出力',
-    text: '入力した内容は、出力タブで実際の帳票プレビューとして確認できます。',
+    text: '上部の「出力」タブで、入力した内容を帳票のPDFプレビューとして確認できます。',
     target: () => [outputToolbar(), outputPreview()].filter(Boolean)
   },
   {
@@ -144,7 +144,7 @@ export const OUTPUT_TUTORIAL_STEPS = [
     section: '出力',
     tab: 'sync',
     title: 'PDF・印刷・Excel',
-    text: 'PDF・印刷・Excelから、必要な帳票を選択して出力できます。基本チュートリアルでは実ファイルの出力は行いません。',
+    text: '「出力設定」を確認し、PDF・印刷・Excelのボタンから出力する帳票を選べます。基本チュートリアルでは実ファイルの出力は行いません。',
     target: () => exportButtons()
   },
   {
