@@ -22,6 +22,14 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【常設レビュー環境準備】2026-12-04（Firebase側の作成・配信は未実施）
+
+- ユーザー「常設レビュー環境にしていこう」を受け、期限付きreviewプレビューチャンネルから**別Hostingサイトのliveチャネル**へ移行する計画を採用。Firebase Hosting liveは無期限、previewは最大30日。サイトID候補：`odako-shirabe-review`（未作成・利用可否未検証）。
+- GitHubのdevelop側だけに専用 `firebase.review.json`、`.firebaserc` ターゲット、レビュー公開ワークフロー、契約テスト、`docs/REVIEW_PERMANENT_MIGRATION.md` を準備。通常の `firebase.json`、本番デプロイworkflow、`src/`、`main`、`review/current` を変更しない。
+- Firebaseで追加サイト作成、Authenticationの許可ドメイン、Microsoft EntraのGraph SPAリダイレクトURIの追加が必要。対応・確認後、develop CI・個別レビュー公開承認を経て実配信する。現在のレビューURLはそのまま維持。
+
+
+
 ### 【P1 チュートリアル改善】v0.2.1.1（2026-12-04／review公開完了・実機確認待ち）
 
 - **範囲と実装**：基本チュートリアル43ステップ（既存ID・順序・操作ステップ維持）の案内文を画面幅に依存しない表現に調整し、機能別ガイド5項目（仕上表／建材リスト／写真の管理3画面／分析結果／帳票の出力）を追加。GitHub実装コミット `ac2a9e16197342a5cc8ec285ea3c30ce52eb2879`。変更は`src/app.html`、`src/css/guide.css`、`src/js/guide/guide-controller.js`、`src/js/guide/operation-guide-data.js`、`src/js/guide/tutorial-steps-output.js`、`src/js/guide/tutorial-steps-photos.js` の6件。既存保存・同期・Firebase・OneDrive処理は変更なし。

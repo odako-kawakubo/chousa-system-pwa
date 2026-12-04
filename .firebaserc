@@ -1,5 +1,14 @@
 {
   "projects": {
     "default": "odako-chousa-system-pwa"
+  },
+  "targets": {
+    "odako-chousa-system-pwa": {
+      "hosting": {
+        "review-live": [
+          "odako-shirabe-review"
+        ]
+      }
+    }
   }
 }

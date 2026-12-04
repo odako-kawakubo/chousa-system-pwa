@@ -68,7 +68,7 @@ jobs:
           test "$(git rev-parse origin/review/current)" = "$GITHUB_SHA"
           node -e "const fs=require('node:fs');const v=require('./src/version.json').version;const c=fs.readFileSync('./src/config/app-config.js','utf8');const sw=fs.readFileSync('./src/service-worker.js','utf8');if(!c.includes(\"version: '\"+v+\"'\" )||!sw.includes('chousa-app-v'+v))process.exit(1)"
 
-      - name: Deploy approved commit to Firebase Hosting review channel
+      - name: Deploy approved commit to permanent Firebase review Hosting site
         shell: bash
         run: |
           set -euo pipefail
@@ -81,22 +81,29 @@ jobs:
           printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > "${credentials}"
           chmod 600 "${credentials}"
           export GOOGLE_APPLICATION_CREDENTIALS="${credentials}"
+          review_site="odako-shirabe-review"
 
-          deploy_output="$(npx --yes firebase-tools@15.34.0 hosting:channel:deploy review \
-            --project odako-chousa-system-pwa \
-            --expires 30d 2>&1)"
+          # First create the secondary Hosting site, then authorize its login domains.
+          # Failing this check MUST NOT fall back to the production default Hosting site.
+          npx --yes firebase-tools@15.34.0 hosting:sites:get "${review_site}" \
+            --project odako-chousa-system-pwa >/dev/null
+
+          deploy_output="$(npx --yes firebase-tools@15.34.0 deploy \
+            --only hosting:review-live \
+            --config firebase.review.json \
+            --project odako-chousa-system-pwa 2>&1)"
           printf '%s\n' "${deploy_output}"
 
-          review_url="$(printf '%s\n' "${deploy_output}" | grep -Eo 'https://[^[:space:]]+\.web\.app' | tail -n 1 || true)"
-          if [ -z "${review_url}" ]; then
-            echo "Review URL could not be extracted from Firebase CLI output"
+          review_url="https://${review_site}.web.app/app.html"
+          if ! printf '%s\n' "${deploy_output}" | grep -Fq "https://${review_site}.web.app"; then
+            echo "Permanent review site URL was not found in Firebase CLI output"
             exit 1
           fi
 
           payload="$(node -e 'console.log(JSON.stringify({
             state:"success",
             context:"firebase-review",
-            description:"Fixed Firebase review channel",
+            description:"Permanent Firebase review Hosting site",
             target_url:process.argv[1]
           }))' "${review_url}")"
 
