@@ -4,23 +4,29 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-04　更新者：ChatGPT（常設レビューHostingへの初回配信成功・新URL実機確認待ち）
+最終確認：2026-12-04　更新者：ChatGPT（バージョン命名ルール改定／常設レビュー新URL実機確認待ち）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | **v0.2.1** / `5840dfa622d003d35be96343e5e2615bb387472c`（正式版SHIRABE、2026-12-03 Firebase Hosting live配信成功） |
-| 開発（develop） | v0.2.1.1 / P1を含む `7f4edb4cffde822bd0ba7f18b644abf0f6a7f13b` に常設Hosting公開設定を追加（今回の記録更新は後続の文書コミット） |
+| 開発（develop） | アプリの表示版はv0.2.1.1のまま。常設レビュー配信コード `7f4edb4cffde822bd0ba7f18b644abf0f6a7f13b` 以降はドキュメントのみ更新（最新SHAはdevelopを参照） |
 | レビュー（review/current） | **v0.2.1.1** / `7f4edb4cffde822bd0ba7f18b644abf0f6a7f13b`（2026-12-04 常設Hostingサイトへ初回配信成功。新URLの実機・ログイン未確認） |
 | main・developの関係 | mainは正式版v0.2.1（SHIRABE登録名）。developにはP1改善とv0.2.1.1版番号変更が先行。review/currentは同コードを確認用に配信済み。 |
 | 本番デプロイ | [run 47052853564](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47052853564) v0.2.1のNode22/24・stable-version gate・Firebase Hosting live配信成功 |
-| develop CI | [run 47256534275](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47256534275) P1＋常設Hosting準備 `7f4edb4` Node 22・24とも成功 |
+| develop CI | [run 47266742741](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47266742741) 常設Hosting配信後の文書更新までNode 22・24とも成功（本ルール改定コミットのCIは別途確認） |
 | review | [run 47266526274](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47266526274) v0.2.1.1 Node 22/24と**常設Hostingサイト**への配信成功（`https://odako-shirabe-review.web.app/app.html`）。旧reviewプレビューチャンネルは期限2027-01-03まで保持 |
 | 正式版タグ | v0.2.1タグは未作成（現コネクタにタグ作成機能なし）。本番コミットSHAを記録し、対応可能な管理手段で後日作成する |
-| 次の開発 | **P1チュートリアル改善を含むv0.2.1.1レビュー配信成功。次はPC/iPhone/iPadで版表示・5機能別ガイド・43手順の基本チュートリアル・再起動/圏外起動を外部非接続サンプルで実機確認。実Firestore/OneDriveの試験書込は禁止。main v0.2.1据え置き、正式版タグ未作成。** |
+| 次の開発 | **レビュー版v0.2.1.1を維持し、次はv0.2.1.2へ進める。** バックアップ・復旧・緊急運用は設計中で、個別の実装範囲承認前。既存P1のPC/iPhone/iPad実機確認も残る。レビューと本番はFirestore・OneDrive共通のため実案件への試験書込は禁止。main v0.2.1据え置き、正式版タグ未作成。 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
+
+### 【バージョン命名ルール改定】2026-12-04（文書のみ・ユーザー承認済み）
+
+- **合意内容**：現行正式版v0.2.1を起点にレビュー版v0.2.1.1→v0.2.1.2→v0.2.1.3…と修正・改善を積み重ね、まとめて次の正式版v0.2.2として確定する。v0.2.2公開後のレビュー初回はv0.2.2.0、以降v0.2.2.1…と続け、次の正式版はv0.2.3。4桁目は公開済み正式版からのレビュー更新を表し、レビューで開発する次期正式版の番号を先取りしない。
+- **変更対象と承認**：ユーザー「解釈違いがあったかそこは変更しよう」により、`docs/DEVELOPMENT_RULES.md` 4.2の正式ルール改定と本HANDOFFへの記録を承認。今回の作業は文書のみ。既存のコード版表示v0.2.1.1・Service Worker・テスト・Firebase設定・review/current・mainは変更しない。
+- **今後**：バックアップ／復旧／緊急運用は設計段階。実装前に5項目の変更範囲・検証条件を提示して別途承認を得る。次のレビュー版はv0.2.1.2を候補とするが、開発と公開の許可をこの文書改定から推定しない。過去の版番号と履歴はその時点の事実として保持する。
 
 ### 【常設レビュー環境への移行】2026-12-04（初回配信成功／実機確認待ち）
 
