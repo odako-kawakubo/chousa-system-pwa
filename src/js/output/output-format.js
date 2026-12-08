@@ -9,9 +9,9 @@ export function normalizeOutputDigits(value) {
 
 export function formatSamplingCode(item = {}) {
   const projectNo = normalizeOutputDigits(item.projectNo).trim();
-  const materialNo = normalizeOutputDigits(item.materialNo).trim();
+  const sampleNo = normalizeOutputDigits(item.sampleNo).trim();
   const placeCount = normalizeOutputDigits(item.branch).trim();
-  const base = [projectNo, materialNo].filter(Boolean).join('-');
+  const base = [projectNo, sampleNo].filter(Boolean).join('-');
   return placeCount ? `${base} ${placeCount}`.trim() : base;
 }
 
