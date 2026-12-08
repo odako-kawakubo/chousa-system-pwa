@@ -29,6 +29,7 @@ node --check tests/multi-building-11G-service.mjs
 node --check tests/output-11H.mjs
 node --check tests/output-11I.mjs
 node --check tests/output-11J.mjs
+node --check tests/output-sampling-number-hotfix.mjs
 node --check tests/multi-building-11K.mjs
 node --check tests/output-11L.mjs
 node --check tests/integration-shared.mjs
@@ -105,6 +106,7 @@ node tests/output-11I.mjs
 # Run 11J output finishing regression suite
 printf '%s\n' "Run 11J output finishing regression suite"
 node tests/output-11J.mjs
+node tests/output-sampling-number-hotfix.mjs
 
 # Run 11K building-aware room and record regression suite
 printf '%s\n' "Run 11K building-aware room and record regression suite"
