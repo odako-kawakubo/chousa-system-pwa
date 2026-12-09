@@ -156,7 +156,7 @@ function compile(path,exports,deps){
   // compile captures dependencies once, so use separate compiled instance.
   const unsafe=compile('src/js/photos/photo-onedrive-sync.js',['uploadWithoutOverwriting'],deps);
   await assert.rejects(
-    unsafe.uploadWithoutOverwriting({driveId:'D',itemId:'F'},'sample.jpg',
+    unsafe.uploadWithoutOverwriting({driveId:'D',itemId:'F'},'unknown.jpg',
       {photoId:'NEW',variant:'completed',blob:new Blob(['new']),uploadedFileName:''}),
     /自動再送を停止/
   );
