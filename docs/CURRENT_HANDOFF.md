@@ -22,15 +22,13 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【緊急修正：試料採取写真の試料No.】v0.2.2候補（2026-12-08／fixブランチ実装・検証待ち）
+### 【緊急修正：試料採取写真の試料No.】v0.2.2候補（2026-12-09／CI合格・本番公開承認待ち）
 
-- **承認範囲**：ユーザー「ちょっとそれ入れ込もうか」により、現行正式版v0.2.1を基準に試料採取写真PDF右上の番号を建材No.ではなく写真タブと同じ採取対象建材の連番に合わせる緊急修正を承認。mainへの公開は未承認。チュートリアル等v0.2.1.1の未確定改善を含めない。
-- **現行解析**：mainの `output-format.js` はprojectNo-materialNoとbranchを表示。写真タブは採取対象のactive materialをmaterialNo順に絞り、連番を試料No.として表示。出力ViewModelには写真レコードの古いsampleBaseNo/sampleNoを優先する別経路があった。
-- **実装済み／未公開**：main `5840dfa622d003d35be96343e5e2615bb387472c` を基点に `fix/v0.2.2-sampling-photo-number` を作成。PDF表示をprojectNo-sampleNo branchへ変更し、出力側の試料No.も現在の採取対象の連番に統一、写真レコード由来の古い番号優先処理を削除。表示専用、Record・同期・写真保存は無変更。版番号4ファイルをv0.2.2に設定。回帰テスト `tests/output-sampling-number-hotfix.mjs` を追加しrunnerへ登録。ブランチ最新コードコミット `62a19404da3a98982b9f6b59090f6bcaa9c8d214`。
-- **検証状況**：GitHub上のファイル読取・修正・branch作成が成功。GitHub Actionsはdevelop pushのみテスト、main pushはテスト後に自動本番公開、fixブランチpushの自動CIはなし。外部GitHubへのコンテナアクセスはDNS解決失敗（Could not resolve host: github.com）。そのため新ブランチ全回帰テストとNode22/24の実行結果は未取得。**テスト合格とは扱わず、mainへ反映・本番公開しない**。
-- **残作業**：fixブランチの共通回帰をNode22/24で実行・結果確認し、必要な修正と再テストを行う。検証済み緊急修正のdevelop取り込み方針とv0.2.1.1レビュー版の次の採番を照合。公開前にmainにpushすると自動デプロイするため、公開対象SHAを提示し本番公開の個別承認が必要。review/current、mainは未変更。
-
-
+- **承認範囲**：ユーザー「ちょっとそれ入れ込もうか」「うん続けて」により、main v0.2.1を基点とする試料採取写真PDF右上の試料No.表示だけの緊急修正、関連テスト修正、検証を承認。mainへの公開は未承認。v0.2.1.1のチュートリアル改善は対象外。
+- **修正内容**：`fix/v0.2.2-sampling-photo-number` はmain `5840dfa622d003d35be96343e5e2615bb387472c` 基点。PDF表示を案件番号-現在の試料No.＋採取枝番へ変更。写真レコードの古いsampleBaseNo/sampleNo優先処理を除去して採取対象建材の現行順序から計算。Record・同期・写真保存処理に変更なし。版番号・Service Workerキャッシュをv0.2.2へ設定。
+- **変更ファイル**：`src/js/output/output-format.js`、`src/js/output/output-view-model.js`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`、`tests/material-r-number-v0206.mjs`、`tests/output-sampling-number-hotfix.mjs`（新規）、`tests/run-regression.sh`、`tests/run-legacy-regression.sh` の9ファイル。旧テストの建材No.依存を新仕様に更新したが既存の検証自体は削除／緩和なし。
+- **テスト**：実行環境のGitHub DNSは `Could not resolve host: github.com`。代替としてfixブランチに一時Actionsを作成。初回 [48234982416](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48234982416) は旧出力番号テスト不整合で失敗、2回目 [48235043943](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235043943) は一時Workflow追加を検出するworkflow-contractで失敗。3回目 [48235138676](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235138676) はNode.js 22・24とも全回帰success、試料No.回帰とworkflow contract PASSを両ジョブログで確認。テスト実行コピーから一時ワークフローだけ除去して通常構成で検証。元コミット `4e48dc2c2c556063db182da74e57f6a4ac15b0a3`、検証後に一時ワークフローをfixブランチから削除、最終候補 `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579`。比較でmainよりahead12/behind0、差分は上記9ファイルのみ（一時ワークフローなし）。最終コミットそのものを再度CI実行したものではないが、テスト時のワークツリーは最終候補と同じ通常Workflow構成。
+- **未実施・次**：main v0.2.1 `5840dfa`、review/current v0.2.1.1 `7f4edb4` は維持。本番へのpushはActionsで本番公開を自動起動するので、ユーザーから候補 `e92e9659` の本番公開個別承認を得るまでmainは変更しない。実機・実Firestore/OneDrive通信は未確認。公開承認後はmainへfast-forward、公開ActionsとURLを検証し、同修正のdevelop取り込みとレビュー版番号整合を別途確認する。
 
 ### 【バージョン命名ルール改定】2026-12-04（文書のみ・ユーザー承認済み）
 
