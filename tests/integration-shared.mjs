@@ -138,10 +138,10 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 // Sync status must remain readable even when the queue cannot be read.
 {
   const source = read('../src/js/sync/sync-status.js').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
-  const status = new Function('listUnsent','getCurrentProject','getOpenProjectId','localStorage','navigator',
+  const status = new Function('listUnsent','getCurrentProject','getOpenProjectId','localStorage','navigator','getLocalSnapshotWriteError',
     source+';return {getSyncStatus};')(
     ()=>{throw Error('queue unreadable')}, ()=>({projectId:'P'}), ()=> 'P',
-    {getItem:()=>null}, {onLine:true});
+    {getItem:()=>null}, {onLine:true}, ()=>null);
   const state = status.getSyncStatus();
   assert.equal(state.unsentCount,null);
   assert.equal(state.lamp,'error');
