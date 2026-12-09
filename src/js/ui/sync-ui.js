@@ -7,7 +7,8 @@
  *   バッチ失敗時は自動継続せず、再送するか閉じるかをユーザーへ返す。
  */
 import { getSyncStatus, subscribeSyncStatus } from '../sync/sync-status.js';
-import { getCurrentProject } from '../projects/project-store.js';
+import { getCurrentProject, subscribe as subscribeProjects } from '../projects/project-store.js';
+import { measureDeviceStorage } from '../projects/device-storage-usage.js';
 import {
   retryUnsentForProject,
   PROJECT_BULK_SYNC_BATCH_SIZE
@@ -16,7 +17,9 @@ import { openModal, closeModal } from './modal.js';
 
 const OFFLINE_MODAL_ID = 'manualOfflineModal';
 const BULK_RETRY_MODAL_ID = 'bulkSyncRetryModal';
+const STORAGE_MODAL_ID = 'deviceStorageUsageModal';
 let unsubscribe = null;
+let unsubscribeProject = null;
 let pendingManualOffline = null;
 let bulkSyncRunning = false;
 
@@ -79,6 +82,63 @@ function ensureBulkRetryModal() {
     </div>
   `;
   document.body.appendChild(modal);
+}
+
+function ensureStorageUsageControls() {
+  const group = document.querySelector('.header-sync-group');
+  if (group && !document.getElementById('headerStorageUsageButton')) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'headerStorageUsageButton';
+    button.className = 'header-offline-toggle';
+    button.textContent = '端末容量';
+    group.appendChild(button);
+  }
+  if (document.getElementById(STORAGE_MODAL_ID)) return;
+  const modal = document.createElement('div');
+  modal.id = STORAGE_MODAL_ID;
+  modal.className = 'shared-project-modal';
+  modal.dataset.modalClose = '';
+  modal.dataset.modalTarget = STORAGE_MODAL_ID;
+  modal.innerHTML = `
+    <div class="shared-project-card" data-modal-stop>
+      <div class="shared-project-head"><b>端末の保存容量（読み取り専用）</b></div>
+      <div class="manual-offline-message" style="padding:16px">
+        <pre id="deviceStorageUsageResult" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow-y:auto">計測前</pre>
+        <div class="hint">容量は推定値です。データの削除・送信は行いません。</div>
+      </div>
+      <div class="new-project-actions">
+        <button class="btn" id="closeStorageUsageButton" type="button">閉じる</button>
+        <button class="btn primary" id="refreshStorageUsageButton" type="button">再計測</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+}
+
+function readableBytes(bytes) {
+  if (bytes == null || !Number.isFinite(Number(bytes))) return '計測不可';
+  return `${(Number(bytes) / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function refreshStorageUsage() {
+  const result = document.getElementById('deviceStorageUsageResult');
+  if (!result) return;
+  result.textContent = '端末の保存容量を調べています…';
+  const report = await measureDeviceStorage();
+  const lines = [
+    `localStorage全体: ${readableBytes(report.local.totalBytes)}`,
+    ...report.local.entries.slice(0, 12).map((entry) => `  ${entry.key}: ${readableBytes(entry.bytes)}`),
+    `案件Snapshotの内訳 (${report.local.projects.length}件):`,
+    ...report.local.projects.slice(0, 20).map((entry) =>
+      `  ${entry.projectId}: ${readableBytes(entry.bytes)} (仕上${entry.finishCount}・建材${entry.materialCount}・写真${entry.photoCount})`),
+    `IndexedDB写真Blob: ${readableBytes(report.photos.blobBytes)} / ${report.photos.count}件`,
+    ...((report.photos.projects || []).slice(0, 20).map((entry) =>
+      `  ${entry.projectId}: ${readableBytes(entry.bytes)} / ${entry.count}件`)),
+    report.browser ? `ブラウザのオリジン全体: ${readableBytes(report.browser.usage)} / 上限目安 ${readableBytes(report.browser.quota)}` : 'ブラウザ全体の見積値: 利用不可'
+  ];
+  if (report.local.error) lines.push(`localStorage計測エラー: ${report.local.error}`);
+  if (report.photos.reason) lines.push(`写真計測: ${report.photos.reason}`);
+  result.textContent = lines.join('\n');
 }
 
 function render(status) {
@@ -237,12 +297,21 @@ export function bindSyncStatusUi() {
   ensureCommunicationCaption();
   ensureBulkSyncButton();
   ensureBulkRetryModal();
+  ensureStorageUsageControls();
   if (unsubscribe) unsubscribe();
+  if (unsubscribeProject) unsubscribeProject();
   unsubscribe = subscribeSyncStatus(render);
+  unsubscribeProject = subscribeProjects(() => render(getSyncStatus()));
 
   if (document.documentElement.dataset.syncOfflineUiBound !== '1') {
     document.documentElement.dataset.syncOfflineUiBound = '1';
     bindManualOfflineControls();
     bindBulkSyncControls();
+    document.getElementById('headerStorageUsageButton')?.addEventListener('click', () => {
+      openModal(STORAGE_MODAL_ID);
+      void refreshStorageUsage();
+    });
+    document.getElementById('closeStorageUsageButton')?.addEventListener('click', () => closeModal(STORAGE_MODAL_ID));
+    document.getElementById('refreshStorageUsageButton')?.addEventListener('click', () => void refreshStorageUsage());
   }
 }
