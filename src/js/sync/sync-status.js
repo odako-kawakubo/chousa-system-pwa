@@ -13,7 +13,7 @@
  */
 
 import { listUnsent } from './unsent-queue.js';
-import { getCurrentProject } from '../projects/project-store.js';
+import { getCurrentProject, getLocalSnapshotWriteError } from '../projects/project-store.js';
 import { getOpenProjectId } from '../projects/project-navigation.js';
 
 const OFFLINE_BY_PROJECT_KEY = 'chousa-manual-offline-by-project';
@@ -130,11 +130,15 @@ export function getSyncStatus() {
     unsentCount = null;
     queueReadError = error;
   }
+  const storageSaveError = getLocalSnapshotWriteError();
   let lamp = 'neutral';
   let text = '未接続';
   let blinking = false;
 
-  if (queueReadError) {
+  if (storageSaveError) {
+    lamp = 'error';
+    text = /quota|exceeded|容量/i.test(storageSaveError.message) ? '端末の保存容量不足' : '端末保存エラー';
+  } else if (queueReadError) {
     lamp = 'error';
     text = '端末読込エラー';
   } else if (manualOffline) {
@@ -175,7 +179,8 @@ export function getSyncStatus() {
     text,
     blinking,
     unsentCount,
-    queueReadError
+    queueReadError,
+    storageSaveError
   };
 }
 
