@@ -14,6 +14,7 @@ const LOCAL_PROJECTS_KEY = 'chousa-local-projects-v0161b';
 let currentProject = null;
 let projects = new Map();
 const listeners = [];
+let localSnapshotWriteError = null;
 
 function cloneRecords(records = []) {
   return records.map((record) => ({
@@ -53,6 +54,7 @@ function persistLocalProjects(source = 'unspecified') {
       .filter((entry) => !entry.project?.isSample)
       .map(cloneEntry);
     localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(payload));
+    localSnapshotWriteError = null;
     syncDiagnosticLog('LOCAL_SNAPSHOT_PERSIST_OK', {
       source,
       projects: payload.map((entry) => ({
@@ -64,9 +66,20 @@ function persistLocalProjects(source = 'unspecified') {
     });
     return true;
   } catch (error) {
+    localSnapshotWriteError = { source, message: error?.message || String(error), at: new Date().toISOString() };
     syncDiagnosticLog('LOCAL_SNAPSHOT_PERSIST_ERROR', { source, message: error?.message || String(error) });
     return false;
   }
+}
+
+/** Fail closed for photo uploads when the shared offline snapshot cannot be saved. */
+export function getLocalSnapshotWriteError() {
+  return localSnapshotWriteError ? { ...localSnapshotWriteError } : null;
+}
+
+/** Check the real localStorage write before crossing the OneDrive upload boundary. */
+export function canPersistLocalProjectSnapshot() {
+  return persistLocalProjects('photo-upload-preflight');
 }
 
 function notify() {
