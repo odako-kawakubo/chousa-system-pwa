@@ -175,6 +175,10 @@ function makePhotoBlobEntry(existing, photoId, variant, blob, metadata = {}) {
     uploadedFileName: existing?.uploadedFileName || '',
     uploadedAt: existing?.uploadedAt || '',
     supersededUploads: Array.isArray(existing?.supersededUploads) ? existing.supersededUploads : [],
+    verifiedUploadRevision: preserveOriginalUpload ? (existing?.verifiedUploadRevision || '') : '',
+    verifiedUploadDriveId: preserveOriginalUpload ? (existing?.verifiedUploadDriveId || '') : '',
+    verifiedUploadItemId: preserveOriginalUpload ? (existing?.verifiedUploadItemId || '') : '',
+    verifiedUploadFileName: preserveOriginalUpload ? (existing?.verifiedUploadFileName || '') : '',
     lastUploadError: preserveOriginalUpload ? '' : (requestedStatus === 'pending' ? '' : existing?.lastUploadError || '')
   };
 }
@@ -394,6 +398,30 @@ export async function assignPhotoProject(photoId, projectId) {
 
   if (changed) publish();
   return changed;
+}
+
+/**
+ * A verified OneDrive receipt must be durable before writing photoRecord/queue.
+ * Keep pending until both the metadata record and this Blob entry can settle.
+ * The receipt is bound to the captured Blob revision, never to a later edit.
+ */
+export async function rememberVerifiedPhotoUpload(photoId, variant, upload = {}) {
+  const next = await replaceBlobEntry(blobKey(photoId, variant), (existing) => {
+    if (!existing || existing.uploadStatus !== 'pending'
+      || String(existing.revision || '') !== String(upload.expectedRevision || '')) return null;
+    const itemId = String(upload.itemId || '');
+    const driveId = String(upload.driveId || '');
+    if (!itemId || !driveId) throw new Error('OneDriveの送信先IDを端末に保存できません。');
+    return {
+      ...existing,
+      verifiedUploadRevision: existing.revision,
+      verifiedUploadDriveId: driveId,
+      verifiedUploadItemId: itemId,
+      verifiedUploadFileName: String(upload.fileName || existing.fileName || '')
+    };
+  });
+  if (!next) throw new Error('送信成功した写真の版が変わりました。再送せず確認してください。');
+  return next;
 }
 
 /** OneDrive実在確認まで成功したvariantだけuploadedへ進める。 */
