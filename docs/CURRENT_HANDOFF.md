@@ -4,21 +4,21 @@
 > 承認時・完了時・中断時に更新する。更新の内容は完了報告（DEVELOPMENT_RULES 7.3）と同じ。
 > 再開時は、記録・ユーザーの最新指示・実際のGitHub上の状態を照合してから継続する。
 
-最終確認：2026-12-04　更新者：ChatGPT（バージョン命名ルール改定／常設レビュー新URL実機確認待ち）
+最終確認：2026-12-09　更新者：ChatGPT（v0.2.2緊急修正・本番公開結果確認）
 
 ## 1. バージョン・ブランチ・共通状況
 
 | 項目 | 内容 |
 |---|---|
-| 本番（main） | **v0.2.1** / `5840dfa622d003d35be96343e5e2615bb387472c`（正式版SHIRABE、2026-12-03 Firebase Hosting live配信成功） |
+| 本番（main） | **v0.2.2** / `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579`（試料採取写真右上番号の緊急修正、2026-12-09 Firebase Hosting live配信成功） |
 | 開発（develop） | アプリの表示版はv0.2.1.1のまま。常設レビュー配信コード `7f4edb4cffde822bd0ba7f18b644abf0f6a7f13b` 以降はドキュメントのみ更新（最新SHAはdevelopを参照） |
 | レビュー（review/current） | **v0.2.1.1** / `7f4edb4cffde822bd0ba7f18b644abf0f6a7f13b`（2026-12-04 常設Hostingサイトへ初回配信成功。新URLの実機・ログイン未確認） |
-| main・developの関係 | mainは正式版v0.2.1（SHIRABE登録名）。developにはP1改善とv0.2.1.1版番号変更が先行。review/currentは同コードを確認用に配信済み。 |
-| 本番デプロイ | [run 47052853564](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47052853564) v0.2.1のNode22/24・stable-version gate・Firebase Hosting live配信成功 |
+| main・developの関係 | mainは緊急修正版v0.2.2。developにはP1改善（表示版v0.2.1.1）が先行しており、今回の試料No.修正のdevelop取り込み・レビュー改番は未着手。review/currentはv0.2.1.1のまま。 |
+| 本番デプロイ | [run 48235407514](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235407514) v0.2.2のNode22/24・stable-version gate・Firebase Hosting live配信成功 |
 | develop CI | [run 47266742741](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47266742741) 常設Hosting配信後の文書更新までNode 22・24とも成功（本ルール改定コミットのCIは別途確認） |
 | review | [run 47266526274](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47266526274) v0.2.1.1 Node 22/24と**常設Hostingサイト**への配信成功（`https://odako-shirabe-review.web.app/app.html`）。旧reviewプレビューチャンネルは期限2027-01-03まで保持 |
 | 正式版タグ | v0.2.1タグは未作成（現コネクタにタグ作成機能なし）。本番コミットSHAを記録し、対応可能な管理手段で後日作成する |
-| 次の開発 | **レビュー版v0.2.1.1を維持し、次はv0.2.1.2へ進める。** バックアップ・復旧・緊急運用は設計中で、個別の実装範囲承認前。既存P1のPC/iPhone/iPad実機確認も残る。レビューと本番はFirestore・OneDrive共通のため実案件への試験書込は禁止。main v0.2.1据え置き、正式版タグ未作成。 |
+| 次の開発 | **正式版v0.2.2への緊急修正をdevelopにも取り込み、レビュー版のv0.2.2.xへの改番方針を決める必要がある（未実施）。** P1の実機確認、バックアップ・復旧・緊急運用の設計は残る。レビューと本番はFirestore・OneDrive共通のため実案件への試験書込は禁止。正式版タグ未作成。 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
