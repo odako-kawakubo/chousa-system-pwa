@@ -22,13 +22,14 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【緊急修正：試料採取写真の試料No.】v0.2.2候補（2026-12-09／CI合格・本番公開承認待ち）
+### 【緊急修正：試料採取写真の試料No.】v0.2.2（2026-12-09／本番公開完了）
 
-- **承認範囲**：ユーザー「ちょっとそれ入れ込もうか」「うん続けて」により、main v0.2.1を基点とする試料採取写真PDF右上の試料No.表示だけの緊急修正、関連テスト修正、検証を承認。mainへの公開は未承認。v0.2.1.1のチュートリアル改善は対象外。
-- **修正内容**：`fix/v0.2.2-sampling-photo-number` はmain `5840dfa622d003d35be96343e5e2615bb387472c` 基点。PDF表示を案件番号-現在の試料No.＋採取枝番へ変更。写真レコードの古いsampleBaseNo/sampleNo優先処理を除去して採取対象建材の現行順序から計算。Record・同期・写真保存処理に変更なし。版番号・Service Workerキャッシュをv0.2.2へ設定。
-- **変更ファイル**：`src/js/output/output-format.js`、`src/js/output/output-view-model.js`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`、`tests/material-r-number-v0206.mjs`、`tests/output-sampling-number-hotfix.mjs`（新規）、`tests/run-regression.sh`、`tests/run-legacy-regression.sh` の9ファイル。旧テストの建材No.依存を新仕様に更新したが既存の検証自体は削除／緩和なし。
-- **テスト**：実行環境のGitHub DNSは `Could not resolve host: github.com`。代替としてfixブランチに一時Actionsを作成。初回 [48234982416](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48234982416) は旧出力番号テスト不整合で失敗、2回目 [48235043943](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235043943) は一時Workflow追加を検出するworkflow-contractで失敗。3回目 [48235138676](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235138676) はNode.js 22・24とも全回帰success、試料No.回帰とworkflow contract PASSを両ジョブログで確認。テスト実行コピーから一時ワークフローだけ除去して通常構成で検証。元コミット `4e48dc2c2c556063db182da74e57f6a4ac15b0a3`、検証後に一時ワークフローをfixブランチから削除、最終候補 `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579`。比較でmainよりahead12/behind0、差分は上記9ファイルのみ（一時ワークフローなし）。最終コミットそのものを再度CI実行したものではないが、テスト時のワークツリーは最終候補と同じ通常Workflow構成。
-- **未実施・次**：main v0.2.1 `5840dfa`、review/current v0.2.1.1 `7f4edb4` は維持。本番へのpushはActionsで本番公開を自動起動するので、ユーザーから候補 `e92e9659` の本番公開個別承認を得るまでmainは変更しない。実機・実Firestore/OneDrive通信は未確認。公開承認後はmainへfast-forward、公開ActionsとURLを検証し、同修正のdevelop取り込みとレビュー版番号整合を別途確認する。
+- **承認範囲**：現行正式版v0.2.1から試料採取写真PDF右上の番号を建材No.ではなく写真タブと同じ試料No.に変更する緊急修正。ユーザー「ちょっとそれ入れ込もうか」「うん続けて」で実装・検証を承認。候補 `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579` とCI合格を提示後、「うんお願い」でmainへの本番公開を個別承認。
+- **実装**：main `5840dfa622d003d35be96343e5e2615bb387472c` を基点に `fix/v0.2.2-sampling-photo-number` で修正。試料No.を現在の採取対象建材の連番から算出。写真レコードの古いsampleNo/sampleBaseNo優先を出力から削除。PDF右上を「案件番号-試料No. 採取枝番」に統一。Record・Firestore・OneDrive・保存・同期・写真撮影・チュートリアルには変更なし。
+- **変更ファイル**：`src/js/output/output-format.js`、`src/js/output/output-view-model.js`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`、`tests/material-r-number-v0206.mjs`、`tests/output-sampling-number-hotfix.mjs`、`tests/run-regression.sh`、`tests/run-legacy-regression.sh` の9ファイル。旧テストが期待していた建材No.を現在仕様へ変更（検証削除・緩和なし）。一時的に追加したfixブランチのテスト用Workflowは最終候補から削除済み。
+- **テスト**：fixブランチの [Actions 48235138676](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235138676) でNode22/24全回帰成功。初回は旧テストの期待値不一致、2回目は一時Workflowが通常3本構成テストに衝突、修正の上で合格。実機・実Firestore/OneDrive通信は行っていない。
+- **本番公開**：main旧SHA `5840dfa622d003d35be96343e5e2615bb387472c` を照合、main...fixはahead12/behind0・9ファイルのみ。2026-12-09 mainをexpected SHA付き・force:falseで `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579` へfast-forward成功。[本番Actions 48235407514](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235407514) はNode22/24テスト・SHAチェック・deployすべてsuccess。Firebase CLIログで215ファイル、`hosting[odako-chousa-system-pwa]: release complete`、`Deploy complete!`、`https://odako-chousa-system-pwa.web.app` を確認。mainの `version.json` とService Worker `chousa-app-v0.2.2` 整合確認。
+- **残課題**：実機PWAの更新・採取写真PDF表示の確認は未実施。deploy先ファイルの独立HTTP取得は未確認。正式タグv0.2.2は未作成（接続ツールにタグ作成手段なし）。review/currentはv0.2.1.1 `7f4edb4` のまま。本番修正はdevelopにも取り込む必要があるが、P1先行変更・レビュー番号の改番と競合しうるため **この公開承認だけではdevelopの再ベースやレビュー公開は行わない**。次の開発前にdevelopへの取り込み方法とレビューv0.2.2.xへの改番を整理する。
 
 ### 【バージョン命名ルール改定】2026-12-04（文書のみ・ユーザー承認済み）
 
