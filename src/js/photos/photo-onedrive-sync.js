@@ -17,6 +17,7 @@ import {
   getPhotoBlobEntry,
   listPendingPhotoBlobEntries,
   markPhotoBlobUploaded,
+  rememberVerifiedPhotoUpload,
   recordPhotoBlobUploadError,
   subscribePhotoLocalStore,
   updateCameraPhotoRecord
@@ -26,6 +27,7 @@ import { PHOTO_TYPES } from '../records/photo-record.js';
 import {
   getCurrentProject,
   getProjectSyncMeta,
+  canPersistLocalProjectSnapshot,
   subscribe as subscribeProjects
 } from '../projects/project-store.js';
 import { getCurrentOneDriveState, subscribeOneDriveState } from '../onedrive/onedrive-project.js';
@@ -165,7 +167,7 @@ async function isCurrentUpload(entry, record, name) {
 }
 
 async function uploadWithoutOverwriting(folderRef, fileName, entry) {
-  // 自写真の既存itemId・同じ名称に限りアップロード更新を許可する。
+  // Only overwrite a known photo's own remote item, never another photo's.
   const ownNames = new Set([fileName, ...Array.from({ length: 5 }, (_, i) =>
     getCollisionPhotoFileName(fileName, entry.photoId, i + 1))]);
   const sharedItemId = photoRecordStore.getAll().some((other) =>
@@ -179,16 +181,34 @@ async function uploadWithoutOverwriting(folderRef, fileName, entry) {
     return uploadDriveFile(folderRef, fileName, entry.blob,
       entry.mimeType || 'image/jpeg', { existingItemId });
   }
-  for (let attempt = 0; attempt <= 5; attempt += 1) {
-    const candidate = attempt ? getCollisionPhotoFileName(fileName, entry.photoId, attempt) : fileName;
+
+  try {
+    return await uploadDriveFile(folderRef, fileName, entry.blob, entry.mimeType || 'image/jpeg', { conflictBehavior: 'fail' });
+  } catch (error) {
+    const conflict = error?.status === 409 || error?.graphCode === 'nameAlreadyExists';
+    if (!conflict) throw error;
+    // A collision with an unknown remote file may be this exact photo uploaded
+    // before its receipt was saved. Never create numbered copies blindly.
+    const distinctLocalPhoto = photoRecordStore.getAll().some((other) =>
+      other.photoId !== entry.photoId && !other.deleted
+      && getPhotoUploadFileName(other) === fileName
+      && (other.originalItemId || other.completedItemId));
+    if (!distinctLocalPhoto) {
+      throw new Error('OneDriveに同名ファイルがあります。送信済みか確認できないため自動再送を停止しました。');
+    }
+    const collisionName = getCollisionPhotoFileName(fileName, entry.photoId, 1);
+    // The deterministic alternative belongs to this photoId; if it too exists,
+    // it may be a lost receipt. Do not try _2, _3, etc.
     try {
-      return await uploadDriveFile(folderRef, candidate, entry.blob, entry.mimeType || 'image/jpeg', { conflictBehavior: 'fail' });
-    } catch (error) {
-      const conflict = error?.status === 409 || error?.graphCode === 'nameAlreadyExists';
-      if (!conflict || attempt === 5) throw error;
+      return await uploadDriveFile(folderRef, collisionName, entry.blob,
+        entry.mimeType || 'image/jpeg', { conflictBehavior: 'fail' });
+    } catch (collisionError) {
+      if (collisionError?.status === 409 || collisionError?.graphCode === 'nameAlreadyExists') {
+        throw new Error('OneDriveの別名ファイルも存在します。重複を防ぐため自動再送を停止しました。');
+      }
+      throw collisionError;
     }
   }
-  throw new Error('OneDriveで重複しない写真名を確保できませんでした。');
 }
 
 async function uploadOneVariant(project, binding, entry) {
@@ -236,7 +256,14 @@ async function uploadOneVariant(project, binding, entry) {
       fileName
     });
 
-    const uploaded = await uploadWithoutOverwriting(folderRef, fileName, entry);
+    const existingReceipt = String(entry.verifiedUploadRevision || '') === String(entry.revision || '')
+      && entry.verifiedUploadItemId && entry.verifiedUploadDriveId;
+    const uploaded = existingReceipt
+      ? await getDriveItem({ driveId: entry.verifiedUploadDriveId, itemId: entry.verifiedUploadItemId })
+      : await uploadWithoutOverwriting(folderRef, fileName, entry);
+    if (existingReceipt && (!uploaded?.file || !uploaded?.itemId)) {
+      throw new Error('前回送信したOneDriveファイルを照合できません。自動再送を停止しました。');
+    }
 
     const uploadedRef = {
       driveId: String(uploaded?.driveId || folderRef.driveId || ''),
@@ -270,6 +297,17 @@ async function uploadOneVariant(project, binding, entry) {
       return { ok: false, skipped: true, reason: 'changed-during-upload' };
     }
 
+    // Persist a receipt in IndexedDB before touching photoRecord/queue.
+    // If queue/localStorage later fails, retry only the metadata settlement.
+    if (!existingReceipt) {
+      await rememberVerifiedPhotoUpload(entry.photoId, entry.variant, {
+        expectedRevision: entry.revision || '',
+        driveId: verified.driveId || uploadedRef.driveId,
+        itemId: verified.itemId,
+        fileName: verified.name || fileName
+      });
+    }
+
     // Blobをuploadedへ進める前に、photoRecord側へOneDrive参照を確定する。
     // ここが失敗した場合はBlobをpendingのまま残し、次回再送で回復できるようにする。
     record = await persistUploadedReference(project, record, entry.variant, verified);
@@ -292,7 +330,8 @@ async function uploadOneVariant(project, binding, entry) {
 
     return { ok: true, uploaded: true, photoId: entry.photoId, variant: entry.variant };
   } catch (error) {
-    await recordPhotoBlobUploadError(entry.photoId, entry.variant, error);
+    try { await recordPhotoBlobUploadError(entry.photoId, entry.variant, error); }
+    catch (storageError) { console.warn('写真の送信失敗状態を端末に保存できませんでした。', storageError); }
     syncDiagnosticLog('PHOTO_UPLOAD_ERROR', {
       projectId: project.projectId,
       photoId: entry.photoId,
@@ -319,6 +358,12 @@ async function runCurrentProjectPhotoSync() {
       reason: 'manual-offline'
     });
     return { ok: false, reason: 'manual-offline' };
+  }
+
+  // A localStorage failure must not be followed by irreversible OneDrive writes.
+  if (!canPersistLocalProjectSnapshot()) {
+    syncDiagnosticLog('PHOTO_SYNC_STORAGE_BLOCKED', { projectId: project.projectId, reason: 'local-snapshot-save-failed' });
+    return { ok: false, reason: 'local-storage-unavailable' };
   }
 
   syncDiagnosticLog('PHOTO_SYNC_START', { projectId: project.projectId });
@@ -380,6 +425,7 @@ async function runCurrentProjectPhotoSync() {
 
     const result = await uploadOneVariant(project, binding, entry);
     if (result?.uploaded) uploaded += 1;
+    if (result?.ok === false && !result?.skipped) break;
   }
 
   syncDiagnosticLog('PHOTO_SYNC_END', { projectId: project.projectId, uploaded });
