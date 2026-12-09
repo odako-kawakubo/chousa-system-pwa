@@ -34,6 +34,41 @@ function compile(path,exports,deps){
   console.log('Storage read-only per-project and unsent/log breakdown PASS');
 }
 {
+  let saved = '', writes = 0;
+  const storage = {
+    getItem:key=>key==='chousa-local-projects-v0161b'?saved:null,
+    setItem:(key,value)=>{
+      writes++;
+      if (value.length > 600) throw Object.assign(Error('The quota has been exceeded.'),{name:'QuotaExceededError'});
+      saved=value;
+    }
+  };
+  const projects = compile('src/js/projects/project-store.js',
+    ['saveProjectSnapshotWithStatus','getLocalSnapshotWriteError','canPersistLocalProjectSnapshot'],{
+      localStorage:storage,
+      sampleProject:{projectId:'SAMPLE',isSample:true},
+      formatSampleProjectName:()=> 'sample',
+      syncDiagnosticLog:()=>{}
+    });
+  const oversized=projects.saveProjectSnapshotWithStatus({
+    project:{projectId:'P1'},
+    finishRecords:[{finishId:'X',name:'X'.repeat(700)}]
+  });
+  assert.equal(oversized.persisted,false);
+  assert.ok(projects.getLocalSnapshotWriteError());
+  const priorWrites=writes;
+  assert.equal(projects.canPersistLocalProjectSnapshot(),false);
+  assert.equal(writes,priorWrites,'re-saving a stale smaller snapshot must not clear the block');
+  const recovered=projects.saveProjectSnapshotWithStatus({
+    project:{projectId:'P1'},
+    finishRecords:[{finishId:'X',name:'short'}]
+  });
+  assert.equal(recovered.persisted,true);
+  assert.equal(projects.getLocalSnapshotWriteError(),null);
+  assert.equal(projects.canPersistLocalProjectSnapshot(),true);
+  console.log('Quota failure stays blocked until a real successful snapshot commit PASS');
+}
+{
   let currentProject={projectId:'P1'},writes=0,checks=0,preflightOK=true,failReference=true;
   let record={photoId:'PHOTO-1',photoType:'sampling',fileName:'sample.jpg',fieldEditedAt:{}};
   const blob={photoId:'PHOTO-1',variant:'completed',projectId:'P1',revision:'R1',
