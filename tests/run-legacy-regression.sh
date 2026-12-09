@@ -11,8 +11,8 @@ set -euo pipefail
 node --input-type=module <<'NODE'
 import { formatSamplingCode, formatPartDisplay } from './src/js/output/output-format.js';
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
-assert(formatSamplingCode({ projectNo:'260701014', materialNo:'1', branch:1 }) === '260701014-1 1', 'sampling code format changed');
-assert(formatSamplingCode({ projectNo:'２６０７０１０１４', materialNo:'１', branch:'２' }) === '260701014-1 2', 'sampling code digits should be half-width');
+assert(formatSamplingCode({ projectNo:'260701014', materialNo:'5', sampleNo:'1', branch:1 }) === '260701014-1 1', 'sampling code format changed');
+assert(formatSamplingCode({ projectNo:'２６０７０１０１４', materialNo:'５', sampleNo:'１', branch:'２' }) === '260701014-1 2', 'sampling code digits should be half-width');
 assert(formatPartDisplay('壁、床').split === false, 'short two-part label should remain one line');
 const split = formatPartDisplay('壁、天井');
 assert(split.split === true && split.lines.join('|') === '壁|天井', 'long multi-part label should split at delimiter');
@@ -819,7 +819,7 @@ grep -q "export function normalizeOutputDigits" src/js/output/output-format.js |
 grep -q "function text(value){return String(value??'').trim();}" src/js/output/output-view-model.js || { echo "output text helper must preserve record text"; exit 1; }
 grep -q "function numberText(value){return normalizeOutputDigits(value).trim();}" src/js/output/output-view-model.js || { echo "output number helper missing"; exit 1; }
 if grep -q "const text = normalizeOutputDigits(value)" src/js/output/output-format.js; then echo "output part text still normalizes all digits"; exit 1; fi
-grep -q "const materialNo = normalizeOutputDigits(item.materialNo)" src/js/output/output-format.js || { echo "sampling code must use current materialNo"; exit 1; }
+grep -q "const sampleNo = normalizeOutputDigits(item.sampleNo)" src/js/output/output-format.js || { echo "sampling code must use current sampleNo"; exit 1; }
 grep -q "roomNo:record.areaCode === 'E' ? '-' : numberText(record.roomNo),roomName:record.areaCode === 'E' ? roomLocationDisplay(record, { context:'photo' })" src/js/output/output-view-model.js || { echo "room number normalization and exterior location display missing"; exit 1; }
 grep -q "projectNo:numberText" src/js/output/output-view-model.js || { echo "project number normalization missing"; exit 1; }
 if sed -n '/export function refreshMaterialList()/,/^}/p' src/js/materials/material-list-controller.js | grep -q "normalizeActiveMaterialNumbers\|applyMaterialSamplingAutofill"; then echo "material list refresh still mutates records"; exit 1; fi
