@@ -1,0 +1,22 @@
+name: Hotfix sampling photo number - tests only
+on:
+  push:
+    branches:
+      - fix/v0.2.2-sampling-photo-number
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22', '24']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: bash tests/run-regression.sh
