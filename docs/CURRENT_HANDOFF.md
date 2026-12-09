@@ -11,7 +11,7 @@
 | 項目 | 内容 |
 |---|---|
 | 本番（main） | **v0.2.2** / `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579`（試料採取写真右上番号の緊急修正、2026-12-09 Firebase Hosting live配信成功） |
-| 開発（develop） | アプリの表示版はv0.2.1.1のまま。常設レビュー配信コード `7f4edb4cffde822bd0ba7f18b644abf0f6a7f13b` 以降はドキュメントのみ更新（最新SHAはdevelopを参照） |
+| 開発（develop） | 次回開発候補v0.2.2.1（容量超過／写真重複対策、CI検証中）。常設レビュー配信コード `7f4edb4cffde822bd0ba7f18b644abf0f6a7f13b` 以降はドキュメントのみ更新（最新SHAはdevelopを参照） |
 | レビュー（review/current） | **v0.2.1.1** / `7f4edb4cffde822bd0ba7f18b644abf0f6a7f13b`（2026-12-04 常設Hostingサイトへ初回配信成功。新URLの実機・ログイン未確認） |
 | main・developの関係 | mainは緊急修正版v0.2.2。developにはP1改善（表示版v0.2.1.1）が先行しており、今回の試料No.修正のdevelop取り込み・レビュー改番は未着手。review/currentはv0.2.1.1のまま。 |
 | 本番デプロイ | [run 48235407514](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235407514) v0.2.2のNode22/24・stable-version gate・Firebase Hosting live配信成功 |
@@ -21,6 +21,16 @@
 | 次の開発 | **正式版v0.2.2への緊急修正をdevelopにも取り込み、レビュー版のv0.2.2.xへの改番方針を決める必要がある（未実施）。** P1の実機確認、バックアップ・復旧・緊急運用の設計は残る。レビューと本番はFirestore・OneDrive共通のため実案件への試験書込は禁止。正式版タグ未作成。 |
 
 ## 2. 作業別ブロック（承認範囲・状態）
+
+### 【端末容量超過・OneDrive写真重複防止】v0.2.2.1（2026-12-09／develop実装・CI確認中）
+
+- **承認範囲**：3端末同時撮影時に端末CでlocalStorage容量超過が発生し、OneDriveへ写真は格納されたが写真メタ情報が共有されず、未送信のまま別名で重複アップロード。過去に開いた案件を端末Cから整理すると同期回復。ユーザー「番号は0.2.2.1…解析から」「うんそしたらそれで進めてみようか」でv0.2.2.1として①端末Snapshot容量の見える化、②容量不足時写真送信停止、③OneDrive送信済みIDを用いた安全な後送、④保存方式再設計のための測定を承認。今回は自動削除、実案件試験、review/main公開の承認なし。
+- **解析**：端末Snapshotは`project-store.js`で全案件を単一localStorageキーに毎回JSON保存、Firestore未送信キュー・疎finish cache・診断ログも別localStorageキー。写真Blobと送信状態はIndexedDB。送信側はOneDriveアップロード後にphotoRecordとqueueの書込が失敗するとpending継続し、同名衝突時に別名再送し得た。写真が既にOneDriveに存在しているため今次作業は自動回収・削除はしない。
+- **実装中**：developへv0.2.2正式版の試料No.表示修正をピンポイントで移植（チュートリアル改善はそのまま）。版番号`v0.2.2.1`とSW APP_CACHEを一致させた。容量超過時にsnapshot書込み失敗を通知し写真アップロード前の端末永続化確認に失敗したら安全停止。OneDriveアップロードのverified itemIdをIndexedDBへ先に永続化し、photoRecord／Firestore後送が失敗しても次回はitemIdから存在確認・メタデータ再試行のみ行う。送信済みか識別できないファイル名衝突では番号付きコピーを増やさず停止し、別写真が既知である衝突のみ決定的別名を1回試す。端末容量UIからlocalStorageキー別・案件別・IndexedDB写真サイズ・browser origin概算を読み取り専用で計測可能。
+- **現在の検証**：`tests/output-sampling-number-hotfix.mjs`をdevelopへ移植、`tests/device-storage-photo-resume-v0221.mjs`を追加（容量不足の送信停止、verified receiptに基づく送信再開、未知の同名409停止、容量内訳計測）。共有`tests/run-regression.sh`に組み込み。GitHub ActionsでNode22/24の結果を取得中、CI合格未確認。実Firestore/OneDrive・端末実機試験は実施していない。
+- **保留する設計変更**：単一localStorage案件Snapshotの分割・IndexedDBへの移行は、端末の実容量内訳を計測する前には実施しない。既存のオフライン案件・未送信キュー・写真を移行中に失う恐れがあるため、移行・再起動・複数端末復旧の検証手順とロールバックを固める必要がある。
+- **ブランチ・公開**：mainはv0.2.2 `e92e9659`のまま、review/currentはv0.2.1.1 `7f4edb4`のまま。developとmainは独立履歴でdiverged、mainの該当業務ロジックのみ手移植（ブランチ履歴改変なし）。review/currentの更新は必ず別途承認と履歴・CI条件の照合後に行う。タグ未作成。
+
 
 ### 【緊急修正：試料採取写真の試料No.】v0.2.2（2026-12-09／本番公開完了）
 
