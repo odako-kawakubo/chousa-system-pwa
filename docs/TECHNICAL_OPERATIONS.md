@@ -1,6 +1,6 @@
 # しらべ — 技術運用（環境・URL・ワークフロー）
 
-最終照合：2026-12-04（常設レビューHosting初回配信成功、実機は未確認。後半には過去の経緯も残す）
+最終照合：2026-12-09（v0.2.2緊急修正の本番Hosting配信成功、実機は未確認。後半には過去の経緯も残す）
 環境情報はこの文書に集約し、他の文書には書かない。権限ルールは [DEVELOPMENT_RULES.md](./DEVELOPMENT_RULES.md)、現在地は [CURRENT_HANDOFF.md](./CURRENT_HANDOFF.md)。
 **記載は確認済みの事実に限る。** 未確認の事項は「未確認」と明記する。秘密鍵・トークンは記録しない。
 
@@ -16,7 +16,7 @@
 
 | 環境 | 用途 | URL | 状態 |
 |---|---|---|---|
-| 本番（live） | mainの正式版 | `https://odako-chousa-system-pwa.web.app/app.html` | v0.2.1本番Actions成功（2026-12-03）。今回変更なし |
+| 本番（live） | mainの正式版 | `https://odako-chousa-system-pwa.web.app/app.html` | **v0.2.2** 本番Actions [48235407514](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235407514) 成功（2026-12-09、main `e92e9659`）。配信先独立HTTP/実機は未確認 |
 | review（常設） | 標準レビュー環境・別Hostingサイトのlive | `https://odako-shirabe-review.web.app/app.html` | v0.2.1.1 常設サイトへの初回配信成功（[run 47266526274](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47266526274)）。実機ログイン未確認 |
 | review（旧preview） | 移行中の旧URL・期限付き | `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html` | 最終配信2026-12-04、期限2027-01-03 02:47:49 UTC。削除せず保持 |
 | v0163a | 旧レビュー環境（保持） | `https://odako-chousa-system-pwa--v0163a-djc70l4o.web.app/app.html` | 新規公開に使わない |
