@@ -19,4 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+      # The temporary test runner is not part of the shipping workflow set.
+      # Test the exact production workflow layout without relaxing contract tests.
+      - run: rm .github/workflows/hotfix-sampling-number-test.yml
       - run: bash tests/run-regression.sh
