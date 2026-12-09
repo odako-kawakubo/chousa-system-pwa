@@ -89,6 +89,7 @@ function compile(path,exports,deps){
       return {ok:true};
     },
     isManualOffline:()=>false,
+    markError:()=>{},
     subscribeSyncStatus:()=>()=>{},
     touchFieldEditedAt:(old)=>old||{},
     syncDiagnosticLog:()=>{},
