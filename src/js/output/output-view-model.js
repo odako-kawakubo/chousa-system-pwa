@@ -142,7 +142,6 @@ function selectedSamplingStage(materialId,branch,shootingType,label){
   return {type:shootingType,label,photoId:text(selected?.photoId),fileName:text(selected?.fileName),candidates,memo:getSamplingOutputMemo(materialId,branch,shootingType)};
 }
 function formatCapturedDate(photo){const raw=text(photo?.capturedAt);if(!raw)return '';const date=new Date(raw);if(Number.isNaN(date.getTime()))return numberText(raw.slice(0,10));return numberText(`${date.getFullYear()}年${date.getMonth()+1}月${date.getDate()}日`);}
-function samplingBaseNo(photo,fallback){const explicit=text(photo?.sampleBaseNo);if(explicit)return explicit;const stored=text(photo?.sampleNo);if(stored)return stored.split('-')[0].trim();return String(fallback||'');}
 
 export function buildSamplingPhotoOutput(){
   const materials=activeMaterials().filter((record)=>record.analysisRequired==='採取・分析').filter((record)=>Number(record.sampleCount)>=1&&Number(record.sampleCount)<=3);
@@ -158,7 +157,7 @@ export function buildSamplingPhotoOutput(){
       const firstSelectedStage=stages.find((stage)=>stage.photoId)||null;
       const firstPhoto=firstSelectedStage?firstSelectedStage.candidates.find((photo)=>String(photo.photoId)===String(firstSelectedStage.photoId))||null:null;
       pages.push({
-        materialId:material.materialId,materialNo:numberText(getMaterialDisplayNo(material)),sampleNo:text(samplingBaseNo(firstPhoto,materialIndex+1)),
+        materialId:material.materialId,materialNo:numberText(getMaterialDisplayNo(material)),sampleNo:numberText(materialIndex+1),
         sampleName:text(buildMaterialSampleName(material)),branch:numberText(branch),projectName:text(getCurrentProject()?.projectName),projectNo:numberText(getCurrentProject()?.projectNo||getCurrentProject()?.projectId),
         materialName:text(material.name),part:samplePartsToText(material.samplePart)||text(material.part),
         ...(() => {
