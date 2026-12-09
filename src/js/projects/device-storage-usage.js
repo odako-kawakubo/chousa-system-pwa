@@ -1,0 +1,120 @@
+/**
+ * Read-only device storage diagnostics. No deletion, migration, or network access.
+ * localStorage is estimated in UTF-16 bytes; IndexedDB records use Blob.size.
+ * navigator.storage.estimate() is an origin-level estimate, not a breakdown.
+ */
+const PROJECTS_KEY = 'chousa-local-projects-v0161b';
+const PHOTO_DB = 'chousa-system-pwa';
+
+function utf16Bytes(value) { return 2 * String(value || '').length; }
+
+export function measureLocalStorage() {
+  const entries = [];
+  let totalBytes = 0;
+  const projectRows = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (key == null) continue;
+    const raw = localStorage.getItem(key) || '';
+    const bytes = utf16Bytes(key) + utf16Bytes(raw);
+    totalBytes += bytes;
+    entries.push({ key, bytes });
+    if (key === PROJECTS_KEY) {
+      try {
+        const saved = JSON.parse(raw);
+        if (Array.isArray(saved)) {
+          saved.forEach((item) => {
+            if (!item?.project?.projectId) return;
+            projectRows.push({
+              projectId: String(item.project.projectId),
+              bytes: utf16Bytes(JSON.stringify(item)),
+              finishCount: item.finishRecords?.length || 0,
+              materialCount: item.materialRecords?.length || 0,
+              photoCount: item.photoRecords?.length || 0
+            });
+          });
+        }
+      } catch {
+        // An unreadable snapshot must be reported by its raw byte count.
+      }
+    }
+  }
+  entries.sort((a, b) => b.bytes - a.bytes);
+  projectRows.sort((a, b) => b.bytes - a.bytes);
+  return { totalBytes, entries, projects: projectRows };
+}
+
+export function measurePhotoBlobStorage() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve({ available: false, reason: 'IndexedDB unavailable', blobBytes: null, count: 0 });
+      return;
+    }
+    // databases() avoids creating an empty DB when no photos have been stored.
+    const discover = typeof indexedDB.databases === 'function'
+      ? indexedDB.databases()
+      : Promise.resolve([{ name: PHOTO_DB }]);
+    discover.then((dbs) => {
+      if (!dbs.some((db) => db.name === PHOTO_DB)) {
+        resolve({ available: true, blobBytes: 0, count: 0, projects: [] });
+        return;
+      }
+      const request = indexedDB.open(PHOTO_DB);
+      request.onerror = () => resolve({ available: false, reason: 'IndexedDB open failed', blobBytes: null, count: 0 });
+      request.onsuccess = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('photoBlobs')) {
+          db.close();
+          resolve({ available: true, blobBytes: 0, count: 0, projects: [] });
+          return;
+        }
+        const perProject = new Map();
+        let blobBytes = 0, count = 0;
+        const tx = db.transaction('photoBlobs', 'readonly');
+        const cursor = tx.objectStore('photoBlobs').openCursor();
+        cursor.onsuccess = () => {
+          const current = cursor.result;
+          if (!current) return;
+          const entry = current.value || {};
+          const bytes = Number(entry.blob?.size ?? entry.size ?? 0) || 0;
+          const id = String(entry.projectId || '(unassigned)');
+          blobBytes += bytes;
+          count += 1;
+          const project = perProject.get(id) || { projectId: id, bytes: 0, count: 0 };
+          project.bytes += bytes;
+          project.count += 1;
+          perProject.set(id, project);
+          current.continue();
+        };
+        tx.oncomplete = () => {
+          db.close();
+          resolve({
+            available: true, blobBytes, count,
+            projects: [...perProject.values()].sort((a, b) => b.bytes - a.bytes)
+          });
+        };
+        tx.onabort = tx.onerror = () => {
+          db.close();
+          resolve({ available: false, reason: 'IndexedDB read failed', blobBytes: null, count: 0 });
+        };
+      };
+    }).catch(() => resolve({ available: false, reason: 'IndexedDB discovery failed', blobBytes: null, count: 0 }));
+  });
+}
+
+export async function measureDeviceStorage() {
+  let local;
+  try { local = measureLocalStorage(); }
+  catch (error) { local = { totalBytes: null, entries: [], projects: [], error: String(error?.message || error) }; }
+  const photos = await measurePhotoBlobStorage();
+  let browser = null;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+      const estimate = await navigator.storage.estimate();
+      browser = { usage: estimate.usage ?? null, quota: estimate.quota ?? null };
+    }
+  } catch {
+    // The per-category measurements remain useful.
+  }
+  return { local, photos, browser };
+}
