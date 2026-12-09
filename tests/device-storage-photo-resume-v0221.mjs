@@ -1,0 +1,129 @@
+/**
+ * v0.2.2.1 offline storage and OneDrive receipt regressions.
+ * Mocked stores and Graph only; no actual network or user data.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { measureLocalStorage } from '../src/js/projects/device-storage-usage.js';
+
+const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
+function compile(path,exports,deps){
+  const source = read(path).replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*/gm,'').replace(/^export /gm,'');
+  return new Function(...Object.keys(deps),source+'\nreturn {'+exports.join(',')+'};')(...Object.values(deps));
+}
+
+{
+  const data = new Map([
+    ['chousa-local-projects-v0161b',JSON.stringify([
+      {project:{projectId:'P1'},finishRecords:[{id:1}],materialRecords:[],photoRecords:[]},
+      {project:{projectId:'P2'},finishRecords:[],materialRecords:[],photoRecords:[{id:2}]}
+    ])],
+    ['chousa-firestore-unsent-v0161c','[{}]'],
+    ['chousa-sync-diagnostic-log','[]']
+  ]);
+  globalThis.localStorage={
+    get length(){return data.size;},
+    key:i=>[...data.keys()][i]??null,
+    getItem:key=>data.get(key)??null
+  };
+  const measured=measureLocalStorage();
+  assert.equal(measured.projects.length,2);
+  assert.ok(measured.totalBytes>measured.entries[0].bytes);
+  assert.equal(measured.projects.find(x=>x.projectId==='P2').photoCount,1);
+  delete globalThis.localStorage;
+  console.log('Storage read-only per-project and unsent/log breakdown PASS');
+}
+{
+  let currentProject={projectId:'P1'},writes=0,checks=0,preflightOK=true,failReference=true;
+  let record={photoId:'PHOTO-1',photoType:'sampling',fileName:'sample.jpg',fieldEditedAt:{}};
+  const blob={photoId:'PHOTO-1',variant:'completed',projectId:'P1',revision:'R1',
+    uploadStatus:'pending',fileName:'sample.jpg',blob:new Blob(['image'])};
+  const receipts=[];
+  const remote=new Map();
+  const getDriveItem=async(ref)=>{checks++;return remote.get(ref.itemId)||null;};
+  const deps={
+    photoRecordStore:{
+      get:id=>id===record.photoId?record:null,
+      getAll:()=>[record],
+      set:r=>{record=r;return r;},
+      subscribe:()=>()=>{}
+    },
+    getPhotoBlobEntry:async()=>({...blob}),
+    listPendingPhotoBlobEntries:async()=>blob.uploadStatus==='pending'?[{...blob}]:[],
+    markPhotoBlobUploaded:async(_id,_variant,upload)=>{
+      if(blob.revision!==upload.expectedRevision)return null;
+      blob.uploadStatus='uploaded';
+      return {...blob};
+    },
+    rememberVerifiedPhotoUpload:async(_id,_variant,upload)=>{
+      assert.equal(upload.expectedRevision,'R1');
+      blob.verifiedUploadRevision='R1';
+      blob.verifiedUploadDriveId=upload.driveId;
+      blob.verifiedUploadItemId=upload.itemId;
+      blob.verifiedUploadFileName=upload.fileName;
+      receipts.push({...upload});
+    },
+    recordPhotoBlobUploadError:async()=>blob,
+    subscribePhotoLocalStore:()=>()=>{},
+    updateCameraPhotoRecord:async()=>{},
+    assignPhotoProject:async()=>0,
+    getPhotoUploadFileName:r=>r.fileName,
+    getCollisionPhotoFileName:(name,id,n)=>name.replace('.jpg','_'+id+'_'+n+'.jpg'),
+    PHOTO_TYPES:{SAMPLING:'sampling'},
+    getCurrentProject:()=>currentProject,
+    getProjectSyncMeta:()=>({oneDriveBinding:{driveId:'D',projectFolderId:'P',
+      samplingFolderId:'F',samplingOriginalFolderId:'O'}}),
+    canPersistLocalProjectSnapshot:()=>preflightOK,
+    subscribeProjects:()=>()=>{},
+    getCurrentOneDriveState:()=>({phase:'formal'}),
+    subscribeOneDriveState:()=>()=>{},
+    uploadDriveFile:async(_folder,name)=>{
+      writes++;
+      const item={file:{},driveId:'D',itemId:'REMOTE-'+writes,name,webUrl:'https://example.invalid/'+writes};
+      remote.set(item.itemId,item);
+      return item;
+    },
+    getDriveItem,
+    persistPhotoForProject:async()=>{
+      if(failReference)return {ok:false};
+      return {ok:true};
+    },
+    isManualOffline:()=>false,
+    subscribeSyncStatus:()=>()=>{},
+    touchFieldEditedAt:(old)=>old||{},
+    syncDiagnosticLog:()=>{},
+    console:{warn:()=>{}},
+    window:{setTimeout:()=>{}}
+  };
+  const api=compile('src/js/photos/photo-onedrive-sync.js',
+    ['uploadOneVariant','runCurrentProjectPhotoSync','uploadWithoutOverwriting'],deps);
+  preflightOK=false;
+  let blocked=await api.runCurrentProjectPhotoSync();
+  assert.equal(blocked.reason,'local-storage-unavailable');
+  assert.equal(writes,0);
+  preflightOK=true;
+  const first=await api.uploadOneVariant(currentProject,deps.getProjectSyncMeta().oneDriveBinding,{...blob});
+  assert.equal(first.ok,false);
+  assert.equal(writes,1);
+  assert.equal(receipts.length,1);
+  assert.equal(blob.uploadStatus,'pending');
+  failReference=false;
+  const second=await api.uploadOneVariant(currentProject,deps.getProjectSyncMeta().oneDriveBinding,{...blob});
+  assert.equal(second.ok,true);
+  assert.equal(writes,1,'reference retry must never reupload');
+  assert.equal(blob.uploadStatus,'uploaded');
+  assert.ok(checks>=2);
+  // Another device may have created an unknown identical filename. Do not
+  // generate numbered copies unless another known local photo owns the name.
+  let collisions=0;
+  deps.uploadDriveFile=async()=>{collisions++;throw Object.assign(Error('exists'),{status:409});};
+  // compile captures dependencies once, so use separate compiled instance.
+  const unsafe=compile('src/js/photos/photo-onedrive-sync.js',['uploadWithoutOverwriting'],deps);
+  await assert.rejects(
+    unsafe.uploadWithoutOverwriting({driveId:'D',itemId:'F'},'sample.jpg',
+      {photoId:'NEW',variant:'completed',blob:new Blob(['new']),uploadedFileName:''}),
+    /自動再送を停止/
+  );
+  assert.equal(collisions,1,'unknown 409 must not trigger an alternate upload');
+  console.log('Quota gate, verified receipt retry and unknown collision fail-closed PASS');
+}
