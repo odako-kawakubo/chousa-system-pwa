@@ -79,6 +79,9 @@ export function getLocalSnapshotWriteError() {
 
 /** Check the real localStorage write before crossing the OneDrive upload boundary. */
 export function canPersistLocalProjectSnapshot() {
+  // A smaller, stale snapshot may still fit after a larger authoritative
+  // snapshot failed. Only a real successful project save can clear that state.
+  if (localSnapshotWriteError) return false;
   return persistLocalProjects('photo-upload-preflight');
 }
 
