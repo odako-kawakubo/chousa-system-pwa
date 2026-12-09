@@ -127,8 +127,8 @@ async function persistUploadedReference(project, record, variant, verifiedItem) 
   if (driveId && String(record.oneDriveDriveId || '') !== driveId) changedFields.push('oneDriveDriveId');
   if (itemId && String(record[itemIdField] || '') !== itemId) changedFields.push(itemIdField);
   if (webUrl && String(record[pathField] || '') !== webUrl) changedFields.push(pathField);
-  if (!changedFields.length) return record;
-
+  // Even when the Store already contains this ID, its previous durable write
+  // may have failed. Always retry metadata persistence before settling Blob.
   const stored = photoRecordStore.set({
     ...record,
     oneDriveDriveId: driveId || record.oneDriveDriveId || '',
