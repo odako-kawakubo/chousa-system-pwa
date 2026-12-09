@@ -22,14 +22,16 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【端末容量超過・OneDrive写真重複防止】v0.2.2.1（2026-12-09／develop実装・CI確認中）
+### 【端末容量超過・OneDrive写真重複防止】v0.2.2.1（2026-12-09／develop CI合格・レビュー公開承認待ち）
 
 - **承認範囲**：3端末同時撮影時に端末CでlocalStorage容量超過が発生し、OneDriveへ写真は格納されたが写真メタ情報が共有されず、未送信のまま別名で重複アップロード。過去に開いた案件を端末Cから整理すると同期回復。ユーザー「番号は0.2.2.1…解析から」「うんそしたらそれで進めてみようか」でv0.2.2.1として①端末Snapshot容量の見える化、②容量不足時写真送信停止、③OneDrive送信済みIDを用いた安全な後送、④保存方式再設計のための測定を承認。今回は自動削除、実案件試験、review/main公開の承認なし。
 - **解析**：端末Snapshotは`project-store.js`で全案件を単一localStorageキーに毎回JSON保存、Firestore未送信キュー・疎finish cache・診断ログも別localStorageキー。写真Blobと送信状態はIndexedDB。送信側はOneDriveアップロード後にphotoRecordとqueueの書込が失敗するとpending継続し、同名衝突時に別名再送し得た。写真が既にOneDriveに存在しているため今次作業は自動回収・削除はしない。
 - **実装中**：developへv0.2.2正式版の試料No.表示修正をピンポイントで移植（チュートリアル改善はそのまま）。版番号`v0.2.2.1`とSW APP_CACHEを一致させた。容量超過時にsnapshot書込み失敗を通知し写真アップロード前の端末永続化確認に失敗したら安全停止。OneDriveアップロードのverified itemIdをIndexedDBへ先に永続化し、photoRecord／Firestore後送が失敗しても次回はitemIdから存在確認・メタデータ再試行のみ行う。送信済みか識別できないファイル名衝突では番号付きコピーを増やさず停止し、別写真が既知である衝突のみ決定的別名を1回試す。端末容量UIからlocalStorageキー別・案件別・IndexedDB写真サイズ・browser origin概算を読み取り専用で計測可能。
-- **現在の検証**：`tests/output-sampling-number-hotfix.mjs`をdevelopへ移植、`tests/device-storage-photo-resume-v0221.mjs`を追加（容量不足の送信停止、verified receiptに基づく送信再開、未知の同名409停止、容量内訳計測）。共有`tests/run-regression.sh`に組み込み。GitHub ActionsのNode22/24結果は未取得。直近のコードコミット `e1271a938050a6598d9cb52e7617d4d5b9c329cf`。旧develop CI [48237566708](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48237566708) が長時間in_progressでステップ情報・ログ未提供、最新版 [48238089830](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48238089830) がpendingで待機している。GitHub連携による読み書きとActions一覧取得は成功、コンテナからGitHubへの直接git接続は `Could not resolve host: github.com`。実コードを使ったモック限定テストで容量不足送信停止・receiptを利用した後送（remote upload回数1回）を確認したが、全回帰合格ではない。実Firestore/OneDrive・端末実機試験は実施していない。
+- **テスト結果**：新規 `tests/device-storage-photo-resume-v0221.mjs`（容量不足の送信停止、送信済みIDのverified receipt経由後送、未知の同名409停止、案件Snapshotの失敗時ブロック維持、localStorage容量内訳）と既存 `tests/output-sampling-number-hotfix.mjs`を共通回帰に登録。初回 [48238239111](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48238239111) はテストに「既知の別写真」を混入させたためunknown 409期待と不一致で失敗、テストデータを修正。最終コードコミット `0a90b26f8344e3a0e1ccf0358226ae0c4f2c0a6b` に対する [develop CI 48238328851](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48238328851) はNode22/24とも全回帰success。ジョブログで新規5検証とWorkflow contractのPASSを確認。外部ネットワーク・実Firestore/OneDrive・端末実機テストは未実施。
+- **GitHub確認**：GitHub連携によるブランチ書込・Actions結果とジョブログ取得成功。コンテナからGitHub直接git接続は `Could not resolve host: github.com`。旧develop Actions実行が長時間in_progressとなり最新CIが一時pendingだったが解消。review/currentからdevelopはahead33/behind0のfast-forward可能。ただしreview公開は未承認。
+
 - **保留する設計変更**：単一localStorage案件Snapshotの分割・IndexedDBへの移行は、端末の実容量内訳を計測する前には実施しない。既存のオフライン案件・未送信キュー・写真を移行中に失う恐れがあるため、移行・再起動・複数端末復旧の検証手順とロールバックを固める必要がある。
-- **次の検証**：GitHub Actionsが進行可能になった時点で最新版developのNode22/24全回帰（失敗時は修正・再テスト）を確認する必要がある。CI未合格のためreview/current/mainには反映しない。保存形式移行は実機容量内訳が得られた後、別途安全な移行・復帰手順を検討。
+- **次の検証**：review公開承認が得られたらCI済みコード `0a90b26` へreview/currentを非強制fast-forwardし、常設レビューHostingの公開Actionsを確認する。その後、外部非接続サンプル・端末容量UIで実測し保存形式移行の影響範囲と安全な旧データ引継ぎを設計。実測前にlocalStorage案件Snapshotを自動削除・移行しない。
 - **ブランチ・公開**：mainはv0.2.2 `e92e9659`のまま、review/currentはv0.2.1.1 `7f4edb4`のまま。developとmainは独立履歴でdiverged、mainの該当業務ロジックのみ手移植（ブランチ履歴改変なし）。review/currentの更新は必ず別途承認と履歴・CI条件の照合後に行う。タグ未作成。
 
 
