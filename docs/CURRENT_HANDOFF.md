@@ -477,3 +477,12 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 
 - **追加実測とv0.2.2.5レビュー公開（2026-12-11）**：ユーザー提供のPC実測は2案件（260701014：仕上696・建材40・写真272／260824074：仕上612・建材64・写真176）、計1,860 Record、元Snapshot 2.93 MB、全件比較用複製・読戻し・比較106.6ms、JSON一致。旧localStorage 3.51 MB。これはv0.2.2.4全件複製の実測であり、v0.2.2.5差分書込みの実測ではない。ユーザー「これを元に公開して比較しようか」をv0.2.2.5のレビュー公開の個別承認として適用。develop対象 `8b359d6819beab18aa315e0603e97552dd7c5cf3` CI [48672863943](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48672863943) Node22/24 successを確認。review/current旧 `b28b69f6999d5a6ab342a327bf27ce350192405c` から対象SHAへ非強制Fast-forward（expected_sha一致、ahead10/behind0）成功。review Actions [48673880564](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48673880564) Node22/24、deploy-reviewすべてsuccess。レビューURL `https://odako-shirabe-review.web.app/app.html`、main未変更。**現在のv0.2.2.5は差分保存エンジンだけで操作用UIがないため、レビュー公開だけではユーザーが差分実測を開始できない。** 次のUI設計／実装は別途範囲承認後。実案件への新規テスト書込みや通常保存・同期の変更は行わない。
+
+
+### v0.2.2.6 IndexedDB差分保存 実機比較UI（2026-12-11／本スレッド担当）
+
+- **承認**：ユーザー「ボタンまで実装してほしかったな 次に進もう」は直前に提示したv0.2.2.6の「端末の保存容量画面へ実機差分比較ボタンを追加し、1件・複数件の差分書込時間と復元一致を確認する」開発範囲への承認として扱う。レビュー公開・本番公開は未承認。
+- **変更**：`src/js/projects/snapshot-delta-benchmark.js`を追加し、既存Snapshotを読み取り専用で取得して別の検証DB `chousa-snapshot-delta-test-v1` へ初期化。複製側だけに1件・最大10件の人工変更を施し、差分書込、読戻し、JSON一致、Record書込件数と所要時間を計測。試験終了時は検証専用DBのデータを消去する。`snapshot-delta-experiment.js`に検証領域の後片付けを追加。`src/js/ui/sync-ui.js`の「設定→同期システム→端末→端末の保存容量」に「IndexedDB差分保存を比較」ボタンと結果欄を追加。従来の全件比較ボタンも維持。`tests/snapshot-delta-v0225.mjs`に実機比較操作のモック回帰を追加。アプリ版・SWキャッシュ・固定版番号テストをv0.2.2.6へ統一。
+- **安全条件**：旧localStorageへの書込、未送信キュー・写真Blob・Firestore・OneDrive・通常保存・復元への接続はなし。元Snapshotが計測途中で変化した場合は不一致扱い。実案件の内容や写真パスは結果表示しない。検証用DBへの複製は端末内に一時的に保存される。
+- **開発末尾**：`c8d2ff582d2cf5431c5c2f03d22452c04182d336`。共通CI run [48674378089](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48674378089) は記録時点でpending、合否未確認。Node22/24合格を確認するまでレビュー公開不可。
+- **未確認・次工程**：実ブラウザでの比較速度、再起動・圏外、複数端末、保存切替時の同期整合性は未確認。review/current・mainは変更しない。CI合格後にレビュー公開の個別承認を求める。
