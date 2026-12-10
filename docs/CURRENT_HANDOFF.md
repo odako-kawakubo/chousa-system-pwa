@@ -22,13 +22,13 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：採取箇所名履歴ボタン】2026-12-10／develop CI合格・レビュー公開承認待ち
+### 【単体カメラ：採取箇所名履歴ボタン】2026-12-10／v67.1.4 レビュー公開完了・実機未確認
 
-- **承認範囲**：単体カメラ `odako-kawakubo/electronic-board-camera` の看板編集UIに、サンプリング時だけ採取箇所名入力欄右側へ小さな「履歴」ボタンを設け、押したときのみ当該案件の保存済み入力履歴を候補表示し、選択後に看板編集入力・プレビューへ反映。ユーザー「それでやってみよう」で直前提示の履歴ボタン案を承認。キーボード／スクロール改善、写真削除、OneDrive移動、連続修正は今回対象外。レビュー・本番公開は承認なし。
-- **変更・ブランチ**：カメラrepoの`develop`（開始SHA `f08e3c82281ebd19e193f05c34b29cf2153b861c`）へ `4a253f23e6c9e43296cd9d7c6b9c08ff65552364` をコミット。変更は `index.html`、`js/board.js`、`styles/app.css` の3ファイル。既存 `board-persistence.js` の案件ID別履歴を利用し、保存データ形式・OneDrive・IndexedDBは変更なし。バージョン表示はv67.1のまま（レビュー候補番号の確定は未実施）。
-- **検証結果**：カメラrepo GitHub Actions `Develop checks` [run 48470821495](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48470821495) Node.js 22/24のJavaScript構文、参照ファイル、版整合、PWA静的回帰チェックがすべてsuccess。実機iPhone、ソフトウェアキーボード、入力候補の操作テストは未実施。履歴ボタン追加の専用自動操作テストは未追加。
-- **GitHub・公開条件**：カメラrepo `develop-checks.yml` はdevelop pushで検証のみ。`pages.yml` はmain push、`review-pages.yml` は `review/v65.1` pushでGitHub Pages配信。しらべ文書に記載の `review/current` と異なるためカメラ現行の公開ブランチを優先して扱い、変更・公開時は個別承認を必要とする。GitHubコネクタ経由で読み取り・コミット・develop非強制更新・Actions読取は成功。
-- **未実施・次の作業**：レビュー・正式版公開なし。履歴ボタンの実機操作確認、キーボードが編集中項目を隠す問題、カーソルドラッグで左側パネルが飛ぶ問題の修正は別範囲で検討。レビュー公開する際は公開先、版番号、レビュー経路、実機確認条件を改めて照合しユーザー承認を得る。
+- **承認範囲**：`odako-kawakubo/electronic-board-camera` の看板編集UIでサンプリング時の採取箇所名に案件別履歴ボタンを追加（ユーザー「それでやってみよう」）。候補はボタン押下時のみ開き、選択後に入力とプレビューへ反映。ユーザー「うん4でいこう」により次レビュー版番号を `v67.1.4` とし、直前のレビュー公開確認を継続。写真一括削除修正・過去案件一括削除・キーボード／スクロール修正・撮影左操作ボタン当たり判定調整は今回対象外。
+- **変更・コミット**：カメラrepo `develop` の履歴UI実装 `4a253f23e6c9e43296cd9d7c6b9c08ff65552364`、版番号・SW cache整合 `0bd1962f4d82e92009cea9d1cb454f7a63a5ee4b`。変更ファイル `index.html` `js/board.js` `styles/app.css` `version.json` `js/app-version.js` `service-worker.js`。既存localStorageの案件別履歴を利用、保存形式・写真・OneDriveデータは変更なし。
+- **テスト**：GitHub Actions [Develop checks 48471817509](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48471817509) のNode 22/24は構文・アプリ参照・版整合・PWA静的回帰が全項目success。履歴UIの実機タッチ・キーボード・候補表示の動的操作は未検証。
+- **レビュー公開**：カメラrepo現行レビュー公開経路は `review/v65.1` へのpush（しらべ共通ルール例 `review/current` と異なる）。レビュー枝 `b9474fb593e2ae5b8cca2c4dfd0c7abcb120aa4f` を上記CI合格コミットへ非強制fast-forward。GitHub Actions [Deploy review site to Pages 48471869156](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48471869156) はsuccess。レビューURL `https://odako-kawakubo.github.io/electronic-board-camera/review/`。main正式版v67.1に変更なし。レビューサイト実機起動・表示版・Service Workerキャッシュの実機確認は未実施。
+- **次の作業**：ユーザーがiPhoneでv67.1.4の履歴ボタン表示と候補選択を確認し、問題があれば原因解析から対応。次回UI改善として入力欄のキーボード隠れ、カーソル操作中の左リスト飛び、撮影画面左ボタンの当たり判定と間隔を別承認の修正範囲で検討。複数写真削除の既知不具合と過去案件一括削除は未実装。
 
 
 ### 【端末容量超過・OneDrive写真重複防止】v0.2.2.1（2026-12-09／develop CI合格・レビュー公開承認待ち）
