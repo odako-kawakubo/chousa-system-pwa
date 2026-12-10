@@ -228,7 +228,7 @@ async function runSnapshotDeltaComparison() {
       '元JSON ' + readableBytes(report.originalBytes),
       ...details,
       '元データは変更していません。検証専用DBは計測後に空にしています。'
-    ].join('\\n');
+    ].join('\n');
   } catch (error) {
     result.textContent = '差分保存の比較に失敗しました。検証結果は採用しないでください。元Snapshotへの書込は行っていません。';
     console.warn('差分保存比較失敗', error?.name || 'UnknownError');
