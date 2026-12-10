@@ -26,6 +26,7 @@ let bulkSyncRunning = false;
 let storageCleanupRunning = false;
 let storageWarningCheckAt = 0;
 const storageWarningShown = new Set();
+const storageErrorWarningShown = new Set();
 const STORAGE_LOCAL_WARNING_BYTES = 3 * 1024 * 1024;
 const STORAGE_ORIGIN_WARNING_RATIO = 0.8;
 
@@ -252,9 +253,18 @@ async function maybeShowStorageWarning() {
   const current = getCurrentProject();
   if (!current?.projectId || current.isSample) return;
   const id = String(current.projectId);
+  const storageError = getLocalSnapshotWriteError();
+  const errorKey = storageError ? id + ':' + storageError.at : '';
+  if (storageError && !storageErrorWarningShown.has(errorKey)) {
+    storageErrorWarningShown.add(errorKey);
+    storageWarningShown.add(id);
+    openModal(STORAGE_MODAL_ID);
+    void refreshStorageUsage();
+    return;
+  }
   if (storageWarningShown.has(id) || Date.now() - storageWarningCheckAt < 60000) return;
   storageWarningCheckAt = Date.now();
-  let warn = Boolean(getLocalSnapshotWriteError());
+  let warn = false;
   try {
     const local = measureLocalStorage();
     warn ||= local.totalBytes >= STORAGE_LOCAL_WARNING_BYTES;
