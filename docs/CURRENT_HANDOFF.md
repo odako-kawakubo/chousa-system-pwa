@@ -22,6 +22,14 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【単体カメラ：v68.0正式版候補の準備】2026-12-10／develop CI合格・本番公開未承認
+- **承認範囲**：単体カメラ v67.1.9 の正式版移行準備を提案し、ユーザー「68.0にしていいよ」により正式版番号をv68.0に指定。今回の承認は版番号の統一と最終自動テスト・候補提示までとし、mainへの本番公開は個別承認待ち。新機能の追加・保存形式変更・実案件への書込は対象外。
+- **対象と実装**：カメラrepo `odako-kawakubo/electronic-board-camera` developのv67.1.9 `ae3f39af300d0d54cfa9d8b0e52f72b272ea676b` を基準に、`version.json`、`js/app-version.js`、`service-worker.js`（キャッシュ名・版コメント）のみをv68.0に統一。最終候補 `8078a885d172b4473f950bf0ab5fae939082e29c`。3コミット、変更3ファイルだけで、業務ロジック・IndexedDB・写真・OneDrive送信の処理変更なし。
+- **テスト**：[カメラ develop Actions 48497069748](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48497069748) のNode22/24両方success。JS構文、シェル参照、版整合、案件整理、PWAライフサイクル、network-first/圏外キャッシュ、PWA更新回帰の全ステップsuccess。中間コミット`7b79659a`では3ファイルの版番号が一時不一致となりCI failure、最終候補では修正・合格。実機の圏外起動、既存写真保持、OneDrive実通信、本番配信後の版表示は未検証。
+- **公開と残件**：確認時 mainはv67.1 `f08e3c82281ebd19e193f05c34b29cf2153b861c`、review/v65.1はv67.1.9 `ae3f39af300d0d54cfa9d8b0e52f72b272ea676b`。mainへのpushで`.github/workflows/pages.yml`がGitHub Pages本番配信を自動起動するため**本番公開の個別承認前にはmainを更新しない**。正式公開時は事前にmainとdevelopの差分・最新SHAを再確認し、対象コミットを固定して承認を得る。写真個別削除は再現しないため別課題として保留。
+
+
+
 ### 【単体カメラ：更新処理の既存コード置換】v67.1.9（2026-12-10／develop CI合格・レビュー公開成功・実機未確認）
 - **承認範囲**：ユーザーはしらべとカメラの現行PWA更新方式比較を受けて「そうだねそれでいこうか」と承認。オンライン時は配信資材を優先、圏外時はキャッシュで起動、Worker切替が不確定でも通常reloadと再起動後の版照合で検証し、写真・案件・OneDrive送信状態は削除しない。ユーザーの追加確認「新モジュールはよいが、古い処理を残して新コードを継ぎ足していないか」について、旧処理の置換と不要ロジック削除を実施。前回までの全コードに重複がないことを保証する意味ではない。ユーザー「レビュー公開しよう」でv67.1.9のレビュー公開を個別承認。本番公開の承認は未取得。
 - **解析**：しらべの `src/js/app-update.js`、`src/js/pwa/pwa-controller.js`、`src/service-worker.js` とカメラ `js/pwa-controller.js`、`service-worker.js` をdevelop上で比較。カメラはJS等をcache-firstにする分岐があり、更新準備不成立を明示エラーで中断。しらべは同一オリジン資材をnetwork-firstとし、Worker切替を確認できなくても一度reloadして再起動後に実行版を照合。カメラ実機のv65.33表示と更新準備エラーの直接原因・ネットワークログは未取得。
