@@ -440,3 +440,5 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 - **安全性・対象外**：既存SnapshotとFirestore/OneDrive/IndexedDB/未送信キューは読み取り専用。データ項目削除、疎保存の端末適用、移行、同期ロジック、レビュー・本番公開は対象外。「空欄容量」は削除可能量とは断定しない。
 - **検証・完了条件**：モックRecordで項目別容量合計がJSON実サイズと一致、計測時に元Recordを変えない、フィールド値漏えい防止、空欄計数、既存一括回帰をNode22/24で合格させる。実機の端末容量測定、実Firestore/OneDriveは未実施。
 - **develop実装末尾**：`9363c6e3600ad3d0ef547815649113254bba3b7c`（コード・テスト）。開発CI確認中。review/current・mainには未反映。公開はユーザーの個別承認が必要。
+
+- **v0.2.2.3 レビュー公開完了（2026-12-10）**：ユーザー「うんおねがい」（直前のレビュー公開確認への承認）。対象 `09700802a9820c9e17aa8bd8cae7811302c8cde6` は公開前develop最新と一致、develop CI [48492694612](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48492694612) Node22/24 success。review/currentを旧 `66db35c7e3d4fcd34ae661cb19984055bba89690` からforceなし・expected_sha一致Fast-forwardで対象SHAに移動。レビュー公開Actions [48493231551](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48493231551) でNode22/24とdeploy-reviewすべてsuccess、Firebase CLI `Deploy complete!`、Hosting URL `https://odako-shirabe-review.web.app/app.html`、firebase-review status successを確認。mainは未変更。PCでのv0.2.2.3写真Record項目別実測は未確認。次は端末で診断結果を確認し、削減策を別途解析・承認。
