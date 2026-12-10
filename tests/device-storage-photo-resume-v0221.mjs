@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { measureLocalStorage } from '../src/js/projects/device-storage-usage.js';
+import { measureLocalStorage, measurePhotoRecordFields } from '../src/js/projects/device-storage-usage.js';
 
 const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
 function compile(path,exports,deps){
@@ -30,6 +30,7 @@ function compile(path,exports,deps){
   assert.equal(measured.projects.length,2);
   assert.ok(measured.totalBytes>measured.entries[0].bytes);
   assert.equal(measured.projects.find(x=>x.projectId==='P2').photoCount,1);
+  assert.equal(measured.projects.find(x=>x.projectId==='P2').photoDetail.recordCount,1);
   const breakdown=measured.projects.find(x=>x.projectId==='P1');
   assert.ok(breakdown.parts.finish > 0);
   assert.ok(breakdown.parts.project > 0);
@@ -170,4 +171,25 @@ function compile(path,exports,deps){
   assert.match(ui,/maybeShowStorageWarning/);
   assert.match(ui,/data-action="open-device-storage"/);
   console.log('Settings device storage entry and automatic quota warning retained PASS');
+}
+
+{
+  const records = [
+    { photoId: 'SECRET-PHOTO-ID', photoType: 'visual', oneDriveDriveId: 'SECRET-DRIVE', boardDate: '', fieldEditedAt: { name: 123 }, deleted: false },
+    { photoId: 'P2', photoType: 'sampling', originalPath: 'SECRET-PATH', systemMemo: '', sampleNo: '', unknownLegacyField: 'SECRET-UNKNOWN' }
+  ];
+  const original = JSON.stringify(records);
+  const result = measurePhotoRecordFields(records);
+  assert.equal(JSON.stringify(records), original, 'diagnostics must not mutate photo records');
+  assert.equal(result.bytes, 2 * original.length);
+  assert.equal(result.bytes, result.structuralBytes + result.categories.reduce((sum, row) => sum + row.bytes, 0));
+  assert.ok(result.fields.find(x => x.name === 'fieldEditedAt')?.bytes > 0);
+  assert.ok(result.categories.find(x => x.name === 'OneDrive参照')?.bytes > 0);
+  assert.ok(result.emptyFieldBytes > 0 && result.emptyFieldCount >= 3);
+  const safeOutput = JSON.stringify(result);
+  for (const sensitive of ['SECRET-PHOTO-ID', 'SECRET-DRIVE', 'SECRET-PATH', 'SECRET-UNKNOWN']) {
+    assert.ok(!safeOutput.includes(sensitive), 'personal data must not appear in diagnostics');
+  }
+  assert.deepEqual(measurePhotoRecordFields([]).bytes, 4);
+  console.log('Photo field/group byte accounting, empties and value privacy PASS');
 }
