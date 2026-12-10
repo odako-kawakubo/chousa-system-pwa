@@ -22,6 +22,14 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【単体カメラ：更新処理の既存コード置換】v67.1.9（2026-12-10／develop CI合格・レビュー公開承認待ち）
+- **承認範囲**：ユーザーはしらべとカメラの現行PWA更新方式比較を受けて「そうだねそれでいこうか」と承認。オンライン時は配信資材を優先、圏外時はキャッシュで起動、Worker切替が不確定でも通常reloadと再起動後の版照合で検証し、写真・案件・OneDrive送信状態は削除しない。ユーザーの追加確認「新モジュールはよいが、古い処理を残して新コードを継ぎ足していないか」について、旧処理の置換と不要ロジック削除を実施。前回までの全コードに重複がないことを保証する意味ではない。今回のレビュー公開・本番公開の承認は未取得。
+- **解析**：しらべの `src/js/app-update.js`、`src/js/pwa/pwa-controller.js`、`src/service-worker.js` とカメラ `js/pwa-controller.js`、`service-worker.js` をdevelop上で比較。カメラはJS等をcache-firstにする分岐があり、更新準備不成立を明示エラーで中断。しらべは同一オリジン資材をnetwork-firstとし、Worker切替を確認できなくても一度reloadして再起動後に実行版を照合。カメラ実機のv65.33表示と更新準備エラーの直接原因・ネットワークログは未取得。
+- **実装**：カメラrepo `odako-kawakubo/electronic-board-camera` develop `ae3f39af300d0d54cfa9d8b0e52f72b272ea676b`、v67.1.9。既存 `js/pwa-controller.js` の更新フローを全面整理・置換し、Worker切替を確認できなくても一度reload後のversion照合で判定、失敗時は警告のみ・自動再試行ループ禁止。既存 `service-worker.js` から `shouldUseNetworkFirst` と `cacheFirstAppRequest` を削除し、同一オリジンのnetwork-firstと圏外キャッシュfallbackへ統一。写真・IndexedDB・localStorageの破棄やSWの一括解除なし。版番号 `version.json`、`js/app-version.js`、SWを整合。
+- **変更ファイル・テスト**：`js/pwa-controller.js`、`service-worker.js`、`version.json`、`js/app-version.js`、`tests/pwa-update-lifecycle.mjs`（更新待機、既にactive、切替遅延・worker不在時の一度だけreloadと未成功警告を検証）、新規 `tests/sw-cache-strategy.mjs`（通信優先・圏外キャッシュ復帰・外部originを介入しない）、`.github/workflows/develop-checks.yml`（古いキャッシュ優先関数の削除を検証）。GitHub Actions [48492559900](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48492559900) の Node22/24とも構文、版番号、案件整理、PWA更新、ネットワーク優先オフライン復帰の全ステップsuccess。実機更新・オフライン起動・iPhone既存キャッシュからの脱出は未検証。
+- **公開・次**：カメラ `develop` のみ変更。カメラ `review/v65.1` はv67.1.8 `89b60c28ba4f1edf1458a1ee10fb247b50b25720`、`main` はv67.1 `f08e3c82281ebd19e193f05c34b29cf2153b861c` のまま。次はレビュー公開の個別承認を得てから対象SHAへ非強制fast-forwardし、Pages配信・iPhone実機・既存写真の保持を確認。既存データ削除・再インストールは行わない。
+
+
 ### 【単体カメラ：過去案件の端末内一括整理】v67.1.8（2026-12-10／develop CI合格・レビュー公開成功・実機未確認）
 - **承認範囲**：単体カメラの過去案件一括削除をしらべの容量整理方式（最終変更日優先、複数選択、削除直前再検査、現在案件・未送信保護、端末のみ削除）に揃える。ユーザー「うんそれでいいとおもう」で承認。写真単体の削除不具合は正式版・レビュー版で再現せず保留。OneDriveファイル・フォルダ削除、本番公開は未承認。ユーザー「うんおねがい」でv67.1.8のレビュー公開を個別承認。
 - **現状・実装**：カメラrepo `odako-kawakubo/electronic-board-camera` develop 最終コミット `89b60c28ba4f1edf1458a1ee10fb247b50b25720`（実装 `f8eeb063b996e0c3c01d6879088bbbd5b24e82cf`、キャッシュ番号修正 `89b60c28`）。設定画面「過去案件を端末から整理」から、最終撮影等の古い順、案件ID・写真枚数・概算容量・削除可否を一覧表示し、複数選択と最終確認後に端末内の写真／OneDrive送信メタデータ／案件セッション／看板入力／採取箇所履歴を整理。現在案件、案件セッション不明、OneDrive未送信・参照ID未確認・処理中、チュートリアル、caseIdを持たない旧写真は保護。OneDrive送信ルーチンには端末整理用の排他ロックを追加。削除直前再検査、部分失敗時は残り案件・写真を保護し結果表示。案件採番カウンタ、OneDrive上のデータ、本番mainは変更なし。
