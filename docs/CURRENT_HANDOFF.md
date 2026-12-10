@@ -489,3 +489,13 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 
 - **v0.2.2.6 レビュー公開完了（2026-12-11）**：ユーザー「テスト合格したら公開しよう」でNode22/24全合格を条件にv0.2.2.6常設レビュー公開を個別承認。develop最新 `2d6ff44c472df2af165b1b6008619f0040eb94da` の [CI 48674454807](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48674454807) Node22/24 successを確認。review/current旧 `8b359d6819beab18aa315e0603e97552dd7c5cf3` と対象SHAを照合し、ahead12/behind0を確認後、expected_sha付き・force:falseでFast-forward成功。公開 [Actions 48675252511](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48675252511) はNode22/24およびdeploy-reviewの全ジョブsuccess、review/currentは対象SHA一致、review上の`src/version.json`はv0.2.2.6。常設レビューURL `https://odako-shirabe-review.web.app/app.html`。main本番未変更。実端末での画面表示・1件/最大10件差分比較・SW更新・オフライン復元・Firestore/OneDrive実通信は未検証。次は「設定→同期システム→端末→端末の保存容量→IndexedDB差分保存を比較」で実測結果を確認する。検証DB以外への人工変更は行わない。
+
+
+### v0.2.2.7 IndexedDB Record保存基盤 A段階（2026-12-11／本スレッド担当）
+
+- **承認**：ユーザー「とりあえずやってみよう」は直前に提示したA段階の範囲（将来の通常保存向けIndexedDB保存・復元基盤を独立実装。Record追加/更新/削除、再起動復元、失敗時の整合性検証。既存保存・未送信キュー・Firestore/OneDriveへは接続しない）を対象とする。レビュー公開・本番公開は未承認。
+- **事前確認**：developのAGENTS.md→DEVELOPMENT_RULES.md→CLAUDE.md→CURRENT_HANDOFF.md→TECHNICAL_OPERATIONS.md確認。GitHub pull/push/admin権限・Actions結果取得可能。developのCI成功。developへのpushは自動テストのみ、review/currentへのpushが自動レビュー公開、mainへのpushが本番公開という起動条件を確認した。
+- **実装**：`src/js/projects/record-persistence-idb.js`を新設（独立DB `chousa-record-persistence-v1`。比較用`chousa-snapshot-delta-test-v1`とは分離）。明示的な`createRecordPersistence({idbFactory})`からだけ使用。3 Record（finish/material/photo）をID・配列順で保持し、案件情報と同期メタ情報を含む単一IndexedDB readwrite transactionで初期化または差分更新。追加・更新・削除・並び順変更に対応。初期登録済み案件への再初期化は禁止。expectedRevisionが不一致なら変更拒否。1案件を再オープンして全件復元可能。保存失敗時はトランザクションを中断し一部確定を防止。ID欠損・重複・不正な並び順を検証。実行入口はアプリに組み込まず、通常保存・同期経路に触れていない。
+- **ファイル**：新規`src/js/projects/record-persistence-idb.js`、`tests/record-persistence-idb-v0227.mjs`、変更`tests/run-regression.sh`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`（新モジュールをオフラインキャッシュ追加）、`tests/material-r-number-v0206.mjs`（版番号整合）。バージョンv0.2.2.7。
+- **検証結果**：developコミット`2430a63bdc5820f88b67e7883aa1afb798bfc79e`、GitHub Actions [48677217892](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48677217892) Node.js 22・24ともにsuccess。モックで初期化と再登録拒否、1件更新、複数Record変更・削除・並び替え、写真削除、案件・同期メタの保存、別インスタンスからの復元、古いrevisionの拒否、不正入力拒否、書込み失敗時のロールバック、他案件分離、旧localStorageや未送信キューに触れないことを検証。実ブラウザのIndexedDB・実案件の運用確認ではない。
+- **未実施**：通常の端末保存／復元への接続、旧localStorage正本の切替・削除、未送信キュー統合、Firestore・OneDrive変更、実機ブラウザ復元、複数タブ競合試験、圏外復元、review/current更新、main更新。次は独立基盤と旧Snapshotの並行比較（B段階）の変更点提示と承認後に実装。現状では通常保存負荷の削減はまだ発生しない。
