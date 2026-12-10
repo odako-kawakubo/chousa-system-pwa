@@ -265,6 +265,19 @@ export function updateProjectSyncMeta(projectId, patch = {}) {
   return updateProjectSyncMetaWithStatus(projectId, patch).syncMeta;
 }
 
+/** 容量整理用。案件Snapshotの削除保存に失敗したら元に戻す。 */
+export function removeProjectWithStatus(projectId) {
+  const id = String(projectId || '');
+  if (!id || id === sampleProject.projectId) return { removed: false, persisted: false };
+  const original = projects.get(id);
+  if (!original) return { removed: false, persisted: false };
+  projects.delete(id);
+  const persisted = persistLocalProjects('storage-cleanup-project-remove');
+  if (!persisted) projects.set(id, original);
+  notify();
+  return { removed: persisted, persisted };
+}
+
 export function removeProject(projectId) {
   const id = String(projectId || '');
   if (!id || id === sampleProject.projectId) return false;
