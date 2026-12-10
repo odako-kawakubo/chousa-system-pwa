@@ -10,6 +10,7 @@ import { getSyncStatus, subscribeSyncStatus } from '../sync/sync-status.js';
 import { getCurrentProject, getLocalSnapshotWriteError, subscribe as subscribeProjects } from '../projects/project-store.js';
 import { measureDeviceStorage, measureLocalStorage } from '../projects/device-storage-usage.js';
 import { compareSnapshotMirror } from '../projects/snapshot-mirror-comparison.js';
+import { measureSnapshotDeltaExperiment } from '../projects/snapshot-delta-benchmark.js';
 import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
@@ -107,6 +108,7 @@ function ensureStorageUsageControls() {
         <pre id="deviceStorageUsageResult" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24vh;overflow-y:auto">計測前</pre>
         <div class="hint">容量は推定値です。候補は最終変更日が古い順です。未送信のデータがある案件は削除できません。</div>
         <div style="margin-top:12px"><button class="btn" id="compareSnapshotMirrorButton" type="button">IndexedDBへ比較用に複製</button><div class="hint">既存Snapshotは変更しません。複製は復元・同期には使用しません。</div><div id="snapshotMirrorFeedback" role="status" style="margin-top:6px"></div></div>
+        <div style="margin-top:12px"><button class="btn" id="compareSnapshotDeltaButton" type="button">IndexedDB差分保存を比較</button><div class="hint">現在の端末Snapshotを読み取って、検証専用DBで1件・最大10件の人工変更を比較します。元データ・同期には反映しません。</div><div id="snapshotDeltaFeedback" role="status" style="margin-top:6px;white-space:pre-wrap"></div></div>
         <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
         <div id="deviceStorageCleanupFeedback" role="status" style="margin-top:8px"></div>
         <button class="btn" id="deleteStorageCandidatesButton" type="button" disabled style="margin-top:10px">選択した案件を端末から削除</button>
@@ -203,6 +205,35 @@ async function runSnapshotMirrorComparison() {
     console.warn('Snapshot比較用複製失敗', error?.name || 'UnknownError');
   } finally {
     snapshotMirrorRunning = false;
+    button.disabled = false;
+  }
+}
+
+let snapshotDeltaRunning = false;
+async function runSnapshotDeltaComparison() {
+  if (snapshotDeltaRunning) return;
+  const button = document.getElementById('compareSnapshotDeltaButton');
+  const result = document.getElementById('snapshotDeltaFeedback');
+  if (!button || !result) return;
+  snapshotDeltaRunning = true;
+  button.disabled = true;
+  result.textContent = '差分保存と復元を検証しています…';
+  try {
+    const report = await measureSnapshotDeltaExperiment();
+    const details = report.reports.map(row =>
+      row.edited + '件変更：差分書込・読戻し・比較 ' + row.deltaMs +
+      'ms／書込Record ' + row.recordWrites + '件（検証DB初期化 ' + row.initMs + 'ms）');
+    result.textContent = [
+      '差分保存・復元一致：案件' + report.projectCount + '件／Record' + report.recordCount + '件',
+      '元JSON ' + readableBytes(report.originalBytes),
+      ...details,
+      '元データは変更していません。検証専用DBは計測後に空にしています。'
+    ].join('\\n');
+  } catch (error) {
+    result.textContent = '差分保存の比較に失敗しました。検証結果は採用しないでください。元Snapshotへの書込は行っていません。';
+    console.warn('差分保存比較失敗', error?.name || 'UnknownError');
+  } finally {
+    snapshotDeltaRunning = false;
     button.disabled = false;
   }
 }
@@ -527,6 +558,7 @@ export function bindSyncStatusUi() {
     document.getElementById('closeStorageUsageButton')?.addEventListener('click', () => closeModal(STORAGE_MODAL_ID));
     document.getElementById('refreshStorageUsageButton')?.addEventListener('click', () => void refreshStorageUsage());
     document.getElementById('compareSnapshotMirrorButton')?.addEventListener('click', () => void runSnapshotMirrorComparison());
+    document.getElementById('compareSnapshotDeltaButton')?.addEventListener('click', () => void runSnapshotDeltaComparison());
     document.getElementById('deleteStorageCandidatesButton')?.addEventListener('click', () => void deleteSelectedStorageCandidates());
     void maybeShowStorageWarning();
   }
