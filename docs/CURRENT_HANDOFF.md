@@ -486,3 +486,6 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 - **安全条件**：旧localStorageへの書込、未送信キュー・写真Blob・Firestore・OneDrive・通常保存・復元への接続はなし。元Snapshotが計測途中で変化した場合は不一致扱い。実案件の内容や写真パスは結果表示しない。検証用DBへの複製は端末内に一時的に保存される。
 - **開発末尾**：`c8d2ff582d2cf5431c5c2f03d22452c04182d336`。共通CI run [48674378089](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48674378089) は記録時点でpending、合否未確認。Node22/24合格を確認するまでレビュー公開不可。
 - **未確認・次工程**：実ブラウザでの比較速度、再起動・圏外、複数端末、保存切替時の同期整合性は未確認。review/current・mainは変更しない。CI合格後にレビュー公開の個別承認を求める。
+
+
+- **v0.2.2.6 レビュー公開完了（2026-12-11）**：ユーザー「テスト合格したら公開しよう」でNode22/24全合格を条件にv0.2.2.6常設レビュー公開を個別承認。develop最新 `2d6ff44c472df2af165b1b6008619f0040eb94da` の [CI 48674454807](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48674454807) Node22/24 successを確認。review/current旧 `8b359d6819beab18aa315e0603e97552dd7c5cf3` と対象SHAを照合し、ahead12/behind0を確認後、expected_sha付き・force:falseでFast-forward成功。公開 [Actions 48675252511](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48675252511) はNode22/24およびdeploy-reviewの全ジョブsuccess、review/currentは対象SHA一致、review上の`src/version.json`はv0.2.2.6。常設レビューURL `https://odako-shirabe-review.web.app/app.html`。main本番未変更。実端末での画面表示・1件/最大10件差分比較・SW更新・オフライン復元・Firestore/OneDrive実通信は未検証。次は「設定→同期システム→端末→端末の保存容量→IndexedDB差分保存を比較」で実測結果を確認する。検証DB以外への人工変更は行わない。
