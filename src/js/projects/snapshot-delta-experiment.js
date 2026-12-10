@@ -187,3 +187,19 @@ export async function compareDeltaSave(before, after, { idbFactory = indexedDB }
     db.close();
   }
 }
+
+/** 検証専用DBのRecordを全削除。アプリの保存データには触れない。 */
+export async function clearDeltaExperiment({ idbFactory = indexedDB } = {}) {
+  const db = await openDb(idbFactory);
+  try {
+    const existing = await read(db);
+    await transact(db, {
+      projectPuts: [],
+      projectDeletes: existing.projects.map(row => row.projectId),
+      recordPuts: [],
+      recordDeletes: existing.records.map(row => row.key)
+    });
+  } finally {
+    db.close();
+  }
+}
