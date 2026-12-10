@@ -30,6 +30,11 @@ function compile(path,exports,deps){
   assert.equal(measured.projects.length,2);
   assert.ok(measured.totalBytes>measured.entries[0].bytes);
   assert.equal(measured.projects.find(x=>x.projectId==='P2').photoCount,1);
+  const breakdown=measured.projects.find(x=>x.projectId==='P1');
+  assert.ok(breakdown.parts.finish > 0);
+  assert.ok(breakdown.parts.project > 0);
+  assert.equal(Object.values(breakdown.parts).reduce((sum,n)=>sum+n,0),breakdown.bytes);
+  assert.ok(breakdown.sparse && breakdown.sparse.potentialSavings>=0);
   delete globalThis.localStorage;
   console.log('Storage read-only per-project and unsent/log breakdown PASS');
 }
