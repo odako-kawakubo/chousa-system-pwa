@@ -7,7 +7,7 @@
  *   バッチ失敗時は自動継続せず、再送するか閉じるかをユーザーへ返す。
  */
 import { getSyncStatus, subscribeSyncStatus } from '../sync/sync-status.js';
-import { getCurrentProject, subscribe as subscribeProjects } from '../projects/project-store.js';
+import { getCurrentProject, getLocalSnapshotWriteError, subscribe as subscribeProjects } from '../projects/project-store.js';
 import { measureDeviceStorage } from '../projects/device-storage-usage.js';
 import {
   retryUnsentForProject,
@@ -104,6 +104,7 @@ function ensureStorageUsageControls() {
     <div class="shared-project-card" data-modal-stop>
       <div class="shared-project-head"><b>端末の保存容量（読み取り専用）</b></div>
       <div class="manual-offline-message" style="padding:16px">
+        <div id="deviceStorageWriteWarning" role="alert" hidden style="margin-bottom:10px;font-weight:600"></div>
         <pre id="deviceStorageUsageResult" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow-y:auto">計測前</pre>
         <div class="hint">容量は推定値です。データの削除・送信は行いません。</div>
       </div>
@@ -124,6 +125,14 @@ async function refreshStorageUsage() {
   const result = document.getElementById('deviceStorageUsageResult');
   if (!result) return;
   result.textContent = '端末の保存容量を調べています…';
+  const warning = document.getElementById('deviceStorageWriteWarning');
+  const storageError = getLocalSnapshotWriteError();
+  if (warning) {
+    warning.hidden = !storageError;
+    warning.textContent = storageError
+      ? '端末への保存に失敗しました。未送信写真が残っている可能性があります。アプリの削除・データ消去をせず、送信状況を確認した上で不要な過去案件を整理してください。'
+      : '';
+  }
   const report = await measureDeviceStorage();
   const lines = [
     `localStorage全体: ${readableBytes(report.local.totalBytes)}`,
@@ -148,6 +157,14 @@ function render(status) {
   const label = document.getElementById('firebasePill');
   const toggle = document.getElementById('headerOfflineToggle');
   const bulkButton = ensureBulkSyncButton();
+  const storageButton = document.getElementById('headerStorageUsageButton');
+  if (storageButton) {
+    const storageError = getLocalSnapshotWriteError();
+    storageButton.textContent = storageError ? '端末保存エラー' : '端末容量';
+    storageButton.title = storageError
+      ? '端末への保存に失敗しました。アプリの削除・データ消去をしないでください。'
+      : '端末の保存容量を確認';
+  }
 
   if (dot) {
     dot.className = `connection-dot ${status.lamp}${status.blinking ? ' blinking' : ''}`;
