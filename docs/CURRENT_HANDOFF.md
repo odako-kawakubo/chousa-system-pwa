@@ -22,6 +22,14 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【単体カメラ：過去案件の端末内一括整理】v67.1.8（2026-12-10／develop CI合格・レビュー公開承認待ち）
+- **承認範囲**：単体カメラの過去案件一括削除をしらべの容量整理方式（最終変更日優先、複数選択、削除直前再検査、現在案件・未送信保護、端末のみ削除）に揃える。ユーザー「うんそれでいいとおもう」で承認。写真単体の削除不具合は正式版・レビュー版で再現せず保留。OneDriveファイル・フォルダ削除、本番・レビュー公開は未承認。
+- **現状・実装**：カメラrepo `odako-kawakubo/electronic-board-camera` develop 最終コミット `89b60c28ba4f1edf1458a1ee10fb247b50b25720`（実装 `f8eeb063b996e0c3c01d6879088bbbd5b24e82cf`、キャッシュ番号修正 `89b60c28`）。設定画面「過去案件を端末から整理」から、最終撮影等の古い順、案件ID・写真枚数・概算容量・削除可否を一覧表示し、複数選択と最終確認後に端末内の写真／OneDrive送信メタデータ／案件セッション／看板入力／採取箇所履歴を整理。現在案件、案件セッション不明、OneDrive未送信・参照ID未確認・処理中、チュートリアル、caseIdを持たない旧写真は保護。OneDrive送信ルーチンには端末整理用の排他ロックを追加。削除直前再検査、部分失敗時は残り案件・写真を保護し結果表示。案件採番カウンタ、OneDrive上のデータ、本番mainは変更なし。
+- **変更ファイル**：カメラ `js/case-cleanup.js`（新規）、`js/photo-onedrive-sync.js`、`index.html`、`styles/app.css`、`service-worker.js`、`js/app-version.js`、`version.json`、`tests/case-cleanup.mjs`（新規）、`.github/workflows/develop-checks.yml`。写真形式・DBスキーマ・通常の個別写真削除は変更なし。版番号は `67.1.8` に整合。
+- **テスト**：初回 Actions [48487607031](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48487607031) はSWキャッシュ文字列の旧版残留で版番号整合チェック失敗、コード修正済み。最終 [48487678366](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48487678366) の Node 22/24 とも構文、参照、版整合、新規案件整理の削除ガード・失敗・レガシー安全性、PWA更新回帰が全てsuccess（job結果を確認）。iPhone実機の画面・タップ・保存容量解放量、OneDrive実通信、再起動後の写真削除状態は未確認。
+- **公開・次**：カメラdevelopのみ更新。review `review/v65.1` はv67.1.7 `d79e87d514f9ee040fb0cb1704f8b4529b7111d9`、mainはv67.1 `f08e3c82281ebd19e193f05c34b29cf2153b861c` のまま。レビュー公開は最終CI済み `89b60c28` へのfast-forwardを**個別承認待ち**。現行レビューPWA実機では旧データを消さず、可能なら独立したテスト案件だけで削除を確認する。実案件を使った試験削除はしない。
+
+
 ### 【単体カメラ：PWA更新状態の判定改善】v67.1.7（2026-12-10／レビュー公開成功・実機未確認）
 - **承認範囲**：v67.1.6レビュー版で「アップデート」を押した後に汎用「通信状態を確認して」エラーが出る。GitHub v67.1.3以降のPWA更新フロー解析を提示、ユーザー「うんそれですすめていこう」でv67.1.7の更新状態判定・失敗理由表示・写真等を消さない再試行を承認。ユーザー「うんお願い」によりレビュー公開を個別承認。本番公開は未承認。
 - **解析と実装**：カメラrepo `odako-kawakubo/electronic-board-camera` develop `68d02e28887cd9676012eef50bdf2f90beddfde4`。対象 `js/pwa-controller.js` でwaiting / installing / controllerchangeに加え200msごとの制御状態再確認を実施。既にactiveに遷移した場合、元のcontrollerとの相違を要求し、更新後のページ再読み込みと版照合で確定。activationの欠落イベント・タイムアウトを保守的に判定し、失敗時の原因文字列を表示。更新中の写真、IndexedDB、localStorage、Cache Storageの一括消去・Service Worker解除はしない。版番号 `67.1.7` とキャッシュ名を `version.json` / `js/app-version.js` / `service-worker.js` で整合。
