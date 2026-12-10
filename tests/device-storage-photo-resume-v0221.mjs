@@ -62,7 +62,7 @@ function compile(path,exports,deps){
   });
   assert.equal(recovered.persisted,true);
   assert.equal(projects.getLocalSnapshotWriteError(),null);
-  console.log('Quota failure stays blocked until a real successful snapshot commit PASS');
+  console.log('Quota error persists until a successful snapshot save PASS');
 }
 {
   let currentProject={projectId:'P1'},writes=0,checks=0,failReference=true;
@@ -119,7 +119,6 @@ function compile(path,exports,deps){
       return {ok:true};
     },
     isManualOffline:()=>false,
-    markError:()=>{},
     subscribeSyncStatus:()=>()=>{},
     touchFieldEditedAt:(old)=>old||{},
     syncDiagnosticLog:()=>{},
@@ -134,7 +133,7 @@ function compile(path,exports,deps){
   assert.equal(receipts.length,1,'verified OneDrive receipt is saved before metadata retry');
   assert.equal(blob.uploadStatus,'pending','metadata failure must keep photo pending');
   failReference=false;
-  const resumed=await api.uploadOneVariant(currentProject,deps.getProjectSyncMeta().oneDriveBinding,{...blob});
+  const resumed=await api.runCurrentProjectPhotoSync();
   assert.equal(resumed.ok,true);
   assert.equal(writes,1,'metadata retry must never reupload');
   assert.equal(blob.uploadStatus,'uploaded');
