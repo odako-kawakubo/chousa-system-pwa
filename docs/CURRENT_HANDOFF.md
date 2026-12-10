@@ -22,13 +22,12 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：左側1項目入力モード】v67.1.5（2026-12-10／develop CI合格・レビュー未公開）
-
-- **承認範囲・背景**：ユーザーのiPhone画像で看板編集左フォームの入力中にキーボードで画面が塞がり、カーソルを動かすと一覧が飛ぶとの報告。看板プレビューは入力中も見たいという要望から、「入力中だけ左側を1項目表示にして中央のプレビューを維持する」案を提示し、ユーザー「まあ一回やってみようかそれで」で試作を承認。今回は入力欄のUIだけ。撮影画面左操作ボタン当たり判定、写真削除、OneDrive、写真保存データ、レビュー／本番公開は対象外。
-- **実装**：カメラrepo `odako-kawakubo/electronic-board-camera` の `develop` に `94a00f7d8af45d76de2f11d4ec444987b24985d2`（左フォーム1項目表示・入力完了ボタン・初回オートフォーカス抑止）と `d9caff4369c20daaa60f53720eceeb50df2f8db3`（v67.1.5版整合、プレビュー縦横比維持）を反映。対象ファイルは `index.html` `js/board.js` `styles/app.css` `version.json` `js/app-version.js` `service-worker.js`。フォームの入力イベントから既存Canvas再描画・保存用ドラフト更新へ連動し、入力中は未選択項目を非表示、入力完了で復帰。v67.1.4の採取箇所履歴ボタンは保持。データ保存方式は変更なし。
-- **検証結果**：develop push後の Actions [Develop checks 48474132146](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48474132146) でNode.js 22/24両方の既存静的回帰（構文・アプリ参照・版整合・PWA）success。UI自動操作テストやiPhone実機キーボード／カーソル・写真プレビュー表示確認は未実施で、操作性は未確定。
-- **公開・残課題**：review/v65.1とmainは変更していない（最新レビュー版はv67.1.4、正式版はv67.1）。次回レビュー公開にはv67.1.5対象SHA確認とユーザーの個別承認が必要。左操作ボタンのタップ判定は解析済みだが改善未着手。新UIの「入力完了」・項目選択・日本語変換・履歴ボタン・キーボード表示中のプレビューをiPhoneで検証し、問題があれば原因分析し同承認範囲で修正。
-
+### 【単体カメラ：看板編集1項目入力＋撮影左ボタン改善】v67.1.5（2026-12-10／レビュー公開）
+- **承認と対象**：ユーザー「まあ一回やってみようかそれで」で、入力中だけ左の看板編集フォームを1項目表示にし中央の看板プレビューを維持する案を承認。続いて「うんおねがい」で撮影画面左「場所・検体・看板」ボタン間隔と展開後▲▼の操作性調整を承認。ユーザー「うんこうかいしよう」でv67.1.5のレビュー公開を承認。本番公開、写真保存データ・OneDrive・削除処理は対象外。
+- **実装**：単体カメラrepo `odako-kawakubo/electronic-board-camera` developの `94a00f7d8af45d76de2f11d4ec444987b24985d2`（左側1項目入力）、`d9caff4369c20daaa60f53720eceeb50df2f8db3`（v67.1.5版整合）、最終 `87bbfb7fa8b3e57afb86f439adb780d12c3fb5e8`（メイン間隔8→12px、展開操作間隔3→6px、左側スクロールの連鎖抑制）。変更ファイル `index.html`、`js/board.js`、`styles/app.css`、`version.json`、`js/app-version.js`、`service-worker.js`。写真の保存形式変更なし。
+- **開発テスト**：[Develop checks 48474476741](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48474476741) Node22/24とも成功（静的回帰）。iPhone実機のキーボード・カーソル・看板プレビュー維持・タップ判定・履歴ボタンは未検証。
+- **レビュー公開**：カメラrepoではレビュー公開ブランチが共通ルール例の `review/current` ではなく `review/v65.1`。review `0bd1962f4d82e92009cea9d1cb454f7a63a5ee4b` から最終SHAへ、ahead3 / behind0を照合して非強制fast-forward完了。GitHub Pages [Deploy review site to Pages 48475104712](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48475104712) を検証対象。レビューURL `https://odako-kawakubo.github.io/electronic-board-camera/review/`。main正式版 `f08e3c82281ebd19e193f05c34b29cf2153b861c`（v67.1）は無変更。
+- **残課題**：レビュー実機で入力欄が隠れないか、1項目入力中の文字カーソル操作と中央プレビュー、入力完了後の一覧復帰、採取箇所履歴、撮影画面左ボタンのタップ範囲を確認。実際の座標ずれ原因は未確定。
 
 
 ### 【単体カメラ：採取箇所名履歴ボタン】2026-12-10／v67.1.4 レビュー公開完了・実機未確認
