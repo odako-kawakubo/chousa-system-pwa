@@ -208,6 +208,10 @@ export function renderSettingsTab(root, viewModel) {
               <label><span>端末名</span><input value="${escapeHtml(viewModel.device.name)}" data-setting-device-name></label>
               <button type="button" class="btn" data-action="save-device-name">変更</button>
             </div>
+            <div class="settings-device-storage" style="margin-top:12px">
+              <button type="button" class="btn" data-action="open-device-storage">端末の保存容量</button>
+              <div class="hint">使用量の確認・過去案件の整理</div>
+            </div>
           </section>
 
           <section class="settings-card">
