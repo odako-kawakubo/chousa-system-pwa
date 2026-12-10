@@ -22,11 +22,11 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：PWA更新状態の判定改善】v67.1.7（2026-12-10／develop CI合格・レビュー公開処理中）
+### 【単体カメラ：PWA更新状態の判定改善】v67.1.7（2026-12-10／レビュー公開成功・実機未確認）
 - **承認範囲**：v67.1.6レビュー版で「アップデート」を押した後に汎用「通信状態を確認して」エラーが出る。GitHub v67.1.3以降のPWA更新フロー解析を提示、ユーザー「うんそれですすめていこう」でv67.1.7の更新状態判定・失敗理由表示・写真等を消さない再試行を承認。ユーザー「うんお願い」によりレビュー公開を個別承認。本番公開は未承認。
 - **解析と実装**：カメラrepo `odako-kawakubo/electronic-board-camera` develop `68d02e28887cd9676012eef50bdf2f90beddfde4`。対象 `js/pwa-controller.js` でwaiting / installing / controllerchangeに加え200msごとの制御状態再確認を実施。既にactiveに遷移した場合、元のcontrollerとの相違を要求し、更新後のページ再読み込みと版照合で確定。activationの欠落イベント・タイムアウトを保守的に判定し、失敗時の原因文字列を表示。更新中の写真、IndexedDB、localStorage、Cache Storageの一括消去・Service Worker解除はしない。版番号 `67.1.7` とキャッシュ名を `version.json` / `js/app-version.js` / `service-worker.js` で整合。
 - **動作回帰テスト**：develop `d79e87d514f9ee040fb0cb1704f8b4529b7111d9` に `tests/pwa-update-lifecycle.mjs` を追加し、`.github/workflows/develop-checks.yml` のNode22/24ジョブで実行。待機中workerの切替成功、既にactiveのケース、切替不成立の失敗表示・リロード抑止・検証キー消去をVMモックで検証。[Actions 48479247117](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48479247117) Node22/24ともsuccess。先行コミットの[Actions 48479190356](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48479190356) もsuccess。
-- **公開と残課題**：review `review/v65.1` をv67.1.6 `d3eeadfb47cabc215bac02e9aa381031ded3b060` から対象SHA `d79e87d514f9ee040fb0cb1704f8b4529b7111d9` に非強制fast-forward成功。Pages [run 48479487003](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48479487003) の公開結果を確認中。main v67.1は変更なし。実機の原因ログ・実配信経路のSW制御変化は未検証。既存v67.1.6の古い更新コードからv67.1.7への初回移行時に旧不具合が残る可能性があるため、SafariのレビューURL直接開き直しで端末データを保持した状態の復旧確認が必要。
+- **公開と残課題**：review `review/v65.1` をv67.1.6 `d3eeadfb47cabc215bac02e9aa381031ded3b060` から対象SHA `d79e87d514f9ee040fb0cb1704f8b4529b7111d9` に非強制fast-forward成功。Pages [run 48479487003](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48479487003) はdeployジョブを含めsuccess。レビューURL `https://odako-kawakubo.github.io/electronic-board-camera/review/`。main v67.1は変更なし。実機の原因ログ・実配信経路のSW制御変化は未検証。既存v67.1.6の古い更新コードからv67.1.7への初回移行時に旧不具合が残る可能性があるため、SafariのレビューURL直接開き直しで端末データを保持した状態の復旧確認が必要。
 
 ### 【単体カメラ：看板編集ヘッダー折返し修正】v67.1.6（2026-12-10／レビュー公開完了・実機未確認）
 - **承認範囲**：ユーザーの実機画像で看板編集左ヘッダー「看板編集」「入力完了」が折り返す不具合。ユーザー「いや文字小さくしていいよ／入力完了に関しては完了でいいよ」の指示に従い、横並びのまま縮小しラベル変更。文字入力本体・看板プレビュー・写真保存・OneDrive・本番公開は対象外。
