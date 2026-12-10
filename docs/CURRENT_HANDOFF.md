@@ -22,6 +22,12 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【単体カメラ：看板編集ヘッダー折返し修正】v67.1.6（2026-12-10／developテスト確認中）
+- **承認範囲**：ユーザーの実機画像で看板編集左ヘッダー「看板編集」「入力完了」が折り返す不具合。ユーザー「いや文字小さくしていいよ／入力完了に関しては完了でいいよ」の指示に従い、横並びのまま縮小しラベル変更。文字入力本体・看板プレビュー・写真保存・OneDrive・本番公開は対象外。
+- **実装**：単体カメラrepo `odako-kawakubo/electronic-board-camera` develop `d3eeadfb47cabc215bac02e9aa381031ded3b060`。ヘッダー間隔8→6px、タイトル18→15px・折返し禁止、入力完了→完了（14→13px・折返し禁止）、入力時のモードバッジ幅・余白・フォントを縮小。PWAキャッシュ更新を確実にするため版番号・SWをv67.1.6に整合。変更ファイル `index.html` `styles/app.css` `version.json` `js/app-version.js` `service-worker.js`。保存データ仕様変更なし。
+- **テスト**：develop Actions [48476466693](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48476466693) を確認対象。静的CIはiPhoneでの文字の折返し表示までは保証しない。実機再確認待ち。
+- **公開**：レビュー `review/v65.1` はv67.1.5（コミット `87bbfb7fa8b3e57afb86f439adb780d12c3fb5e8`）のまま。v67.1.6レビュー公開は個別承認が必要。main正式版v67.1は変更しない。
+
 ### 【単体カメラ：看板編集1項目入力＋撮影左ボタン改善】v67.1.5（2026-12-10／レビュー公開）
 - **承認と対象**：ユーザー「まあ一回やってみようかそれで」で、入力中だけ左の看板編集フォームを1項目表示にし中央の看板プレビューを維持する案を承認。続いて「うんおねがい」で撮影画面左「場所・検体・看板」ボタン間隔と展開後▲▼の操作性調整を承認。ユーザー「うんこうかいしよう」でv67.1.5のレビュー公開を承認。本番公開、写真保存データ・OneDrive・削除処理は対象外。
 - **実装**：単体カメラrepo `odako-kawakubo/electronic-board-camera` developの `94a00f7d8af45d76de2f11d4ec444987b24985d2`（左側1項目入力）、`d9caff4369c20daaa60f53720eceeb50df2f8db3`（v67.1.5版整合）、最終 `87bbfb7fa8b3e57afb86f439adb780d12c3fb5e8`（メイン間隔8→12px、展開操作間隔3→6px、左側スクロールの連鎖抑制）。変更ファイル `index.html`、`js/board.js`、`styles/app.css`、`version.json`、`js/app-version.js`、`service-worker.js`。写真の保存形式変更なし。
