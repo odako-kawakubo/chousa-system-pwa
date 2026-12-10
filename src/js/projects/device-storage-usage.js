@@ -3,6 +3,8 @@
  * localStorage is estimated in UTF-16 bytes; IndexedDB records use Blob.size.
  * navigator.storage.estimate() is an origin-level estimate, not a breakdown.
  */
+import { sparseFinishRecordsFromFull } from '../sync/finish-sparse-structure.js';
+
 const PROJECTS_KEY = 'chousa-local-projects-v0161b';
 const PHOTO_DB = 'chousa-system-pwa';
 
@@ -25,12 +27,35 @@ export function measureLocalStorage() {
         if (Array.isArray(saved)) {
           saved.forEach((item) => {
             if (!item?.project?.projectId) return;
+            const parts = {
+              project: utf16Bytes(JSON.stringify(item.project ?? null)),
+              finish: utf16Bytes(JSON.stringify(item.finishRecords ?? [])),
+              material: utf16Bytes(JSON.stringify(item.materialRecords ?? [])),
+              photo: utf16Bytes(JSON.stringify(item.photoRecords ?? [])),
+              sync: utf16Bytes(JSON.stringify(item.syncMeta ?? {}))
+            };
+            const bytes = utf16Bytes(JSON.stringify(item));
+            const finishRecords = Array.isArray(item.finishRecords) ? item.finishRecords : [];
+            let sparse = null;
+            try {
+              const kept = sparseFinishRecordsFromFull(finishRecords);
+              const sparseBytes = utf16Bytes(JSON.stringify(kept));
+              sparse = {
+                recordCount: kept.length,
+                bytes: sparseBytes,
+                potentialSavings: Math.max(0, parts.finish - sparseBytes)
+              };
+            } catch {
+              // Unknown historical data: do not claim safe savings.
+            }
             projectRows.push({
               projectId: String(item.project.projectId),
-              bytes: utf16Bytes(JSON.stringify(item)),
-              finishCount: item.finishRecords?.length || 0,
+              bytes,
+              finishCount: finishRecords.length,
               materialCount: item.materialRecords?.length || 0,
-              photoCount: item.photoRecords?.length || 0
+              photoCount: item.photoRecords?.length || 0,
+              parts: { ...parts, other: Math.max(0, bytes - Object.values(parts).reduce((sum, n) => sum + n, 0)) },
+              sparse
             });
           });
         }
