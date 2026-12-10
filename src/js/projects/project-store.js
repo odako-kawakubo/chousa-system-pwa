@@ -72,17 +72,9 @@ function persistLocalProjects(source = 'unspecified') {
   }
 }
 
-/** Fail closed for photo uploads when the shared offline snapshot cannot be saved. */
+/** The last local snapshot error, used by the storage warning UI. */
 export function getLocalSnapshotWriteError() {
   return localSnapshotWriteError ? { ...localSnapshotWriteError } : null;
-}
-
-/** Check the real localStorage write before crossing the OneDrive upload boundary. */
-export function canPersistLocalProjectSnapshot() {
-  // A smaller, stale snapshot may still fit after a larger authoritative
-  // snapshot failed. Only a real successful project save can clear that state.
-  if (localSnapshotWriteError) return false;
-  return persistLocalProjects('photo-upload-preflight');
 }
 
 function notify() {
