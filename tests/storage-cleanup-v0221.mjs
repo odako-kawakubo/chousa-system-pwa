@@ -26,7 +26,7 @@ for (const [id, day, size] of [
   entries.set(id, {
     project:{projectId:id,projectNo:id,projectName:'案件'+id, environment:id==='TEST'?'test':'production'},
     finishRecords:[{updatedAt:day, fieldEditedAt:{}}],
-    materialRecords:[],photoRecords:[{photoId:'PHOTO-'+id}],
+    materialRecords:[],photoRecords:[{photoId:'PHOTO-'+id,completedItemId:'CLOUD-'+id}],
     syncMeta:id==='NOSYNC'?{}:{hasSyncedOnce:true},
     bytes:size
   });
@@ -65,6 +65,7 @@ await api.cleanLocalProject('OLD');
 assert.deepEqual(deletions,['OLD']);
 assert.equal(photoDeletes,1);
 assert.ok(!entries.has('OLD'));
+assert.equal(sorted.find(x=>x.projectId==='OLD').unverifiedPhotoCount,0);
 assert.equal(api.projectLastChangedAt({
   project:{},
   finishRecords:[{updatedAt:'2026-09-01T00:00:00Z',fieldEditedAt:{name:Date.parse('2026-12-02T00:00:00Z')}}]
