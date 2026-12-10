@@ -225,6 +225,8 @@ async function deleteSelectedStorageCandidates() {
   if (!window.confirm('選択した' + ids.length + '件をこの端末から削除します。Firestore・OneDriveのデータは残ります。端末の元画像・完成画像は削除されます。よろしいですか？')) return;
 
   storageCleanupRunning = true;
+  const deleteButton = document.getElementById('deleteStorageCandidatesButton');
+  if (deleteButton) deleteButton.disabled = true;
   showCleanupFeedback('削除前に未送信状態を再確認しています…');
   try {
     const failures = [];
@@ -237,6 +239,7 @@ async function deleteSelectedStorageCandidates() {
         failures.push(id + ': ' + (error?.message || '削除できませんでした'));
       }
     }
+    storageCleanupRunning = false;
     await refreshStorageUsage();
     showCleanupFeedback('端末から整理: ' + deleted + '件' +
       (failures.length ? '／削除できなかった案件: ' + failures.join('、') : ''));
