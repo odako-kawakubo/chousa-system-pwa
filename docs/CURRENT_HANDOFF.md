@@ -22,11 +22,11 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：看板編集ヘッダー折返し修正】v67.1.6（2026-12-10／レビュー公開ブランチ反映済み・Pages検証中）
+### 【単体カメラ：看板編集ヘッダー折返し修正】v67.1.6（2026-12-10／レビュー公開完了・実機未確認）
 - **承認範囲**：ユーザーの実機画像で看板編集左ヘッダー「看板編集」「入力完了」が折り返す不具合。ユーザー「いや文字小さくしていいよ／入力完了に関しては完了でいいよ」の指示に従い、横並びのまま縮小しラベル変更。文字入力本体・看板プレビュー・写真保存・OneDrive・本番公開は対象外。
 - **実装**：単体カメラrepo `odako-kawakubo/electronic-board-camera` develop `d3eeadfb47cabc215bac02e9aa381031ded3b060`。ヘッダー間隔8→6px、タイトル18→15px・折返し禁止、入力完了→完了（14→13px・折返し禁止）、入力時のモードバッジ幅・余白・フォントを縮小。PWAキャッシュ更新を確実にするため版番号・SWをv67.1.6に整合。変更ファイル `index.html` `styles/app.css` `version.json` `js/app-version.js` `service-worker.js`。保存データ仕様変更なし。
 - **テスト**：develop Actions [48476466693](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48476466693) のNode.js 22・24ともsuccess。静的CIはiPhoneでの文字の折返し表示までは保証しない。実機再確認待ち。
-- **公開**：ユーザー「おけ公開して」によりレビュー公開承認。レビュー `review/v65.1` を `87bbfb7fa8b3e57afb86f439adb780d12c3fb5e8` から最終 `d3eeadfb47cabc215bac02e9aa381031ded3b060` へ、ahead1 / behind0を照合して非強制fast-forward成功。Pages [Deploy review site to Pages 48477476614](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48477476614) の完了確認待ち。レビューURL `https://odako-kawakubo.github.io/electronic-board-camera/review/`。main正式版v67.1は変更なし。
+- **公開**：ユーザー「おけ公開して」によりレビュー公開承認。レビュー `review/v65.1` を `87bbfb7fa8b3e57afb86f439adb780d12c3fb5e8` から最終 `d3eeadfb47cabc215bac02e9aa381031ded3b060` へ、ahead1 / behind0を照合して非強制fast-forward成功。Pages [Deploy review site to Pages 48477476614](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48477476614) はdeployジョブを含めsuccess。レビューURL `https://odako-kawakubo.github.io/electronic-board-camera/review/`。main正式版v67.1は変更なし。
 
 ### 【単体カメラ：看板編集1項目入力＋撮影左ボタン改善】v67.1.5（2026-12-10／レビュー公開）
 - **承認と対象**：ユーザー「まあ一回やってみようかそれで」で、入力中だけ左の看板編集フォームを1項目表示にし中央の看板プレビューを維持する案を承認。続いて「うんおねがい」で撮影画面左「場所・検体・看板」ボタン間隔と展開後▲▼の操作性調整を承認。ユーザー「うんこうかいしよう」でv67.1.5のレビュー公開を承認。本番公開、写真保存データ・OneDrive・削除処理は対象外。
