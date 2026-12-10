@@ -423,3 +423,12 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 - **再テスト・開発完了**：版番号期待値が旧v0.2.2.1のままのためCI run 48487328642 はNode22/24とも失敗。`tests/material-r-number-v0206.mjs`の版番号期待値のみv0.2.2.2へ更新した修正コミット `87716e074c8a09d93c304b085a9f0cbba82a1de7` で [CI run 48487888608](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48487888608) のNode.js 22/24両方successをジョブ結果で確認。レビュー公開未承認、実機未検証。次はレビュー公開の個別承認待ち。
 
 - **レビュー公開完了（2026-12-10）**：ユーザー「うん公開していいよ」により、承認済みSHA `66db35c7e3d4fcd34ae661cb19984055bba89690` を旧review/current `321dfcfe6bbfebf11242354d35f32c52b808bcdf` からforceなし、expected_sha照合付きFast-forwardで反映。公開前develop CI [48487984980](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48487984980) Node22/24 success。review Actions [48489279397](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48489279397) Node22/24およびdeploy-review全ジョブsuccess、Firebase CLI `Deploy complete!`、公開URL `https://odako-shirabe-review.web.app/app.html`、GitHub `firebase-review` status success確認。レビュー版v0.2.2.2。実機の新規表示・実端末測定は未検証。mainは未変更。次は実機で「設定→同期システム→端末→端末の保存容量」の内訳・疎保存試算を確認し、データを変更せず測定結果に基づき保存設計を検討。
+
+
+### v0.2.2.3 写真Record項目別容量診断（2026-12-10／本スレッド担当）
+
+- **承認・目的**：PC実測で案件260824074の写真Record176件が0.76 MB（Snapshot全体1.28 MBの約59%）。ユーザー「うんおねがい」は直前の「写真Recordの項目別容量を測定する」を対象とした承認。目的は肥大化の内訳を計測することであり、削除・圧縮・移行の実装許可ではない。
+- **変更範囲**：`src/js/projects/device-storage-usage.js`で写真Record配列を読み取り、UTF-16換算の用途別カテゴリ容量、項目別上位10件、空欄文字列・null・空配列・空オブジェクト数と容量を計算。JSON構造分も計上して合計と一致させる。`src/js/ui/sync-ui.js`の「設定→同期システム→端末→端末の保存容量」に表示。写真ID、ファイル名、パス、その他の個別値は表示せず、未知の項目名も「その他の項目」に集約。v0.2.2.3へ版番号、SWキャッシュ、固定版番号テストを整合。
+- **安全性・対象外**：既存SnapshotとFirestore/OneDrive/IndexedDB/未送信キューは読み取り専用。データ項目削除、疎保存の端末適用、移行、同期ロジック、レビュー・本番公開は対象外。「空欄容量」は削除可能量とは断定しない。
+- **検証・完了条件**：モックRecordで項目別容量合計がJSON実サイズと一致、計測時に元Recordを変えない、フィールド値漏えい防止、空欄計数、既存一括回帰をNode22/24で合格させる。実機の端末容量測定、実Firestore/OneDriveは未実施。
+- **develop実装末尾**：`9363c6e3600ad3d0ef547815649113254bba3b7c`（コード・テスト）。開発CI確認中。review/current・mainには未反映。公開はユーザーの個別承認が必要。
