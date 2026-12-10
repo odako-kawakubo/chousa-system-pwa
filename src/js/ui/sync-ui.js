@@ -9,6 +9,7 @@
 import { getSyncStatus, subscribeSyncStatus } from '../sync/sync-status.js';
 import { getCurrentProject, getLocalSnapshotWriteError, subscribe as subscribeProjects } from '../projects/project-store.js';
 import { measureDeviceStorage, measureLocalStorage } from '../projects/device-storage-usage.js';
+import { compareSnapshotMirror } from '../projects/snapshot-mirror-comparison.js';
 import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
@@ -105,6 +106,7 @@ function ensureStorageUsageControls() {
         <div id="deviceStorageWriteWarning" role="alert" hidden style="margin-bottom:10px;font-weight:600"></div>
         <pre id="deviceStorageUsageResult" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24vh;overflow-y:auto">計測前</pre>
         <div class="hint">容量は推定値です。候補は最終変更日が古い順です。未送信のデータがある案件は削除できません。</div>
+        <div style="margin-top:12px"><button class="btn" id="compareSnapshotMirrorButton" type="button">IndexedDBへ比較用に複製</button><div class="hint">既存Snapshotは変更しません。複製は復元・同期には使用しません。</div><div id="snapshotMirrorFeedback" role="status" style="margin-top:6px"></div></div>
         <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
         <div id="deviceStorageCleanupFeedback" role="status" style="margin-top:8px"></div>
         <button class="btn" id="deleteStorageCandidatesButton" type="button" disabled style="margin-top:10px">選択した案件を端末から削除</button>
@@ -180,6 +182,30 @@ async function refreshStorageUsage() {
   }
 }
 
+
+let snapshotMirrorRunning = false;
+async function runSnapshotMirrorComparison() {
+  if (snapshotMirrorRunning) return;
+  const button = document.getElementById('compareSnapshotMirrorButton');
+  const result = document.getElementById('snapshotMirrorFeedback');
+  if (!button || !result) return;
+  snapshotMirrorRunning = true;
+  button.disabled = true;
+  result.textContent = '比較用IndexedDBへ複製・読戻し中…';
+  try {
+    const report = await compareSnapshotMirror();
+    result.textContent = report.equal
+      ? `比較一致：案件${report.projectCount}件／Record${report.recordCount}件／元JSON ${readableBytes(report.originalBytes)}／所要${report.elapsedMs}ms。元データはそのままです。`
+      : '不一致：複製したデータが元Snapshotと一致しません。移行は行わないでください。';
+  } catch (error) {
+    // 個別Record値・OneDrive参照・認証情報は結果欄に出さない。
+    result.textContent = '複製または比較に失敗しました。元のSnapshotは変更していません。';
+    console.warn('Snapshot比較用複製失敗', error?.name || 'UnknownError');
+  } finally {
+    snapshotMirrorRunning = false;
+    button.disabled = false;
+  }
+}
 
 function showCleanupFeedback(message) {
   const target = document.getElementById('deviceStorageCleanupFeedback');
@@ -500,6 +526,7 @@ export function bindSyncStatusUi() {
     });
     document.getElementById('closeStorageUsageButton')?.addEventListener('click', () => closeModal(STORAGE_MODAL_ID));
     document.getElementById('refreshStorageUsageButton')?.addEventListener('click', () => void refreshStorageUsage());
+    document.getElementById('compareSnapshotMirrorButton')?.addEventListener('click', () => void runSnapshotMirrorComparison());
     document.getElementById('deleteStorageCandidatesButton')?.addEventListener('click', () => void deleteSelectedStorageCandidates());
     void maybeShowStorageWarning();
   }
