@@ -463,3 +463,14 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 - **制限・次の判断**：現段階は全Recordを比較用DBへ複製するだけで、通常の書き込み負荷はまだ減らない。Record単位の差分更新・端末起動時の復元・未送信キューとの一括確定・旧localStorage削除は対象外。実機試験前に個別レビュー公開承認が必要。main未変更。
 
 - **v0.2.2.4 レビュー公開完了（2026-12-11）**：ユーザー「とりあえずやってみようか」は直前のv0.2.2.4常設レビュー公開確認への個別承認。公開対象 `b28b69f6999d5a6ab342a327bf27ce350192405c` は公開前develop最新と一致。develop CI [48670140087](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48670140087) Node.js 22/24 successを確認し、review/currentを旧 `09700802a9820c9e17aa8bd8cae7811302c8cde6` からforceなし・expected_sha照合で対象SHAへFast-forward。レビュー公開CI [48671164679](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48671164679) Node.js 22/24およびdeploy-reviewすべてsuccess。Firebase CLI `Deploy complete!`・Hosting URL `https://odako-shirabe-review.web.app/app.html`・GitHub `firebase-review` status successを確認。mainは未変更。次はPC実機で手動複製して比較結果を確認する。比較用IndexedDBは既存データの復元・同期には不使用。実機結果はまだ未確認。
+
+
+### v0.2.2.5 IndexedDB差分保存の独立検証（2026-12-11／本スレッド担当）
+
+- **承認**：ユーザー「うんすすめていこう」は、前回提示の「v0.2.2.5差分保存エンジンの検証版：比較用データでRecordの追加・更新・削除・複数件変更・復元を試す。旧localStorage正本、通常保存・Firestore同期・OneDrive・未送信キューへの接続は行わない」という開発範囲の承認。レビュー・本番公開は未承認。
+- **前提確認**：PC実機でv0.2.2.4の手動複製は案件1件／852 Record／1.28 MB、複製・読戻し・比較46.8msで一致（ユーザー提供結果）。また現行`finish-record.js`ではfinishIdは「位置を表す可変ID」。途中行挿入等でIDが変更された場合は、旧ID削除＋新ID追加として検知する。任意の構造編集が必ず1Record書込みで済むとは扱わない。
+- **実装**：`src/js/projects/snapshot-delta-experiment.js`を新設。通常の復元・同期経路から参照しない別DB `chousa-snapshot-delta-test-v1` に案件メタ情報（Recordの元配列順を含む）と、finishId/materialId/photoIdキーのRecordを分離して格納。前後Snapshotから追加・更新・削除だけを計算し、単一IndexedDB transactionで差分を適用。適用前後に全件復元し、JSON一致を確認。不正な重複ID／欠損IDは拒否。初期化用の独立した全件投入関数あり。旧`snapshot-mirror-comparison.js`は従来どおり保持。新機能の画面UIは追加しない。
+- **変更ファイル**：新規`src/js/projects/snapshot-delta-experiment.js`、`tests/snapshot-delta-v0225.mjs`、変更`tests/run-regression.sh`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`、`tests/material-r-number-v0206.mjs`（版期待値のみ）。レビュー候補の版番号はv0.2.2.5。不要な旧処理の追加・置換なし（従来の比較用検証を維持）。
+- **検証結果**：develop対象コミット`b819f039eb3d49756f597b91ed8042ebaeb637e0`、GitHub Actions [48672718937](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48672718937) のNode 22/24両方success。差分0件、1件変更、途中挿入、複数種類変更・削除、前提不一致拒否、保存トランザクション中断後の再試行、Record欠損拒否、元Snapshot非変更をモックテスト。既存共通回帰も成功。
+- **未検証・対象外**：実ブラウザでのv0.2.2.5検証、圏外実機・実データ差分保存性能、Firestore・OneDrive実通信、未送信キューとの原子的な保存、通常保存の切替、旧localStorage削除、review/currentとmain更新は未実施。現時点で通常の書込み負荷は改善しない。
+- **次の判断**：本エンジンは独立の検証APIであり、画面操作用ボタンはない。レビュー公開しても通常UIから実機の差分保存試験を開始できない。実機試験用UIを作るか、次の保存切替設計へ進むかを別途範囲提示し承認を得る。レビュー公開も個別承認が必要。
