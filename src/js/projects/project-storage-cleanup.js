@@ -51,7 +51,8 @@ export async function inspectCleanupCandidate(projectId, sizes = {}) {
   // 未送信キューの読込失敗は例外として扱い、削除させない。
   const unsent = listUnsent({ projectId: project.projectId });
   if (unsent.length) blocked.push('未送信レコードあり');
-  const photoState = await inspectProjectPhotoBlobs(project.projectId);
+  const recordPhotoIds = (entry.photoRecords || []).map(p => String(p?.photoId || '')).filter(Boolean);
+  const photoState = await inspectProjectPhotoBlobs(project.projectId, recordPhotoIds);
   if (photoState.pendingCount) blocked.push('未送信写真あり');
   const knownPhotoIds = new Set((entry.photoRecords || []).map(p => String(p?.photoId || '')).filter(Boolean));
   for (const photoId of photoState.photoIds) knownPhotoIds.add(photoId);
