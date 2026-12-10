@@ -134,19 +134,16 @@ function compile(path,exports,deps){
   const api=compile('src/js/photos/photo-onedrive-sync.js',
     ['uploadOneVariant','runCurrentProjectPhotoSync','uploadWithoutOverwriting'],deps);
   preflightOK=false;
-  let blocked=await api.runCurrentProjectPhotoSync();
-  assert.equal(blocked.reason,'local-storage-unavailable');
-  assert.equal(writes,0);
+  const firstUnderQuota=await api.runCurrentProjectPhotoSync();
+  assert.equal(firstUnderQuota.ok,true,'photo upload may proceed while project snapshot is over quota');
+  assert.equal(writes,1,'photo backup must not be blocked by unrelated localStorage failures');
+  assert.equal(receipts.length,1,'verified OneDrive receipt is saved before metadata retry');
+  assert.equal(blob.uploadStatus,'pending','metadata failure must keep photo pending');
   preflightOK=true;
-  const first=await api.uploadOneVariant(currentProject,deps.getProjectSyncMeta().oneDriveBinding,{...blob});
-  assert.equal(first.ok,false);
-  assert.equal(writes,1);
-  assert.equal(receipts.length,1);
-  assert.equal(blob.uploadStatus,'pending');
   failReference=false;
-  const second=await api.uploadOneVariant(currentProject,deps.getProjectSyncMeta().oneDriveBinding,{...blob});
-  assert.equal(second.ok,true);
-  assert.equal(writes,1,'reference retry must never reupload');
+  const resumed=await api.uploadOneVariant(currentProject,deps.getProjectSyncMeta().oneDriveBinding,{...blob});
+  assert.equal(resumed.ok,true);
+  assert.equal(writes,1,'metadata retry must never reupload');
   assert.equal(blob.uploadStatus,'uploaded');
   assert.ok(checks>=2);
   // Another device may have created an unknown identical filename. Do not
@@ -161,5 +158,5 @@ function compile(path,exports,deps){
     /自動再送を停止/
   );
   assert.equal(collisions,1,'unknown 409 must not trigger an alternate upload');
-  console.log('Quota gate, verified receipt retry and unknown collision fail-closed PASS');
+  console.log('Quota-safe photo backup, verified receipt retry and unknown collision fail-closed PASS');
 }
