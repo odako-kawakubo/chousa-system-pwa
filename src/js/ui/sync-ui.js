@@ -117,6 +117,13 @@ function ensureStorageUsageControls() {
   document.body.appendChild(modal);
 }
 
+function readableDetailBytes(bytes) {
+  if (bytes == null || !Number.isFinite(Number(bytes))) return '計測不可';
+  if (bytes >= 1024 * 1024) return readableBytes(bytes);
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
 function readableBytes(bytes) {
   if (bytes == null || !Number.isFinite(Number(bytes))) return '計測不可';
   return `${(Number(bytes) / (1024 * 1024)).toFixed(2)} MB`;
@@ -146,7 +153,15 @@ async function refreshStorageUsage() {
       entry.sparse
         ? `    仕上表の疎保存試算: ${entry.finishCount}件 → ${entry.sparse.recordCount}件、${readableBytes(entry.parts.finish)} → ${readableBytes(entry.sparse.bytes)}（削減見込み ${readableBytes(entry.sparse.potentialSavings)}）`
         : '    仕上表の疎保存試算: 計算不可',
-      '    ※試算は既存のFirestore疎保存ルールを使用。端末Snapshotの復元安全性は未検証。'
+      '    ※試算は既存のFirestore疎保存ルールを使用。端末Snapshotの復元安全性は未検証。',
+      `    写真Record項目別分析 (${entry.photoDetail.recordCount}件):`,
+      ...entry.photoDetail.categories.map((part) => `      ${part.name}: ${readableDetailBytes(part.bytes)}`),
+      `      JSON構造: ${readableDetailBytes(entry.photoDetail.structuralBytes)}`,
+      `      容量上位の項目 (値は表示しません):`,
+      ...entry.photoDetail.fields.slice(0, 10).map((part) => `        ${part.name}: ${readableDetailBytes(part.bytes)}`),
+      `      空欄・空配列等: ${entry.photoDetail.emptyFieldCount}項目 / ${readableDetailBytes(entry.photoDetail.emptyFieldBytes)}`,
+      '      ※空欄項目の省略可能性・復元の安全性は未検証。'
+
     ]),
     `IndexedDB写真Blob: ${readableBytes(report.photos.blobBytes)} / ${report.photos.count}件`,
     ...((report.photos.projects || []).slice(0, 20).map((entry) =>
