@@ -579,6 +579,34 @@ export async function updateCameraPhotoRecord(record) {
   await saveCameraPhotoRecord(record);
 }
 
+/** 容量整理の判定用。Blob本体を返さず、案件の写真送信状況とIDを確認する。 */
+export async function inspectProjectPhotoBlobs(projectId) {
+  const id = String(projectId || '');
+  if (!id) return { photoIds: [], pendingCount: 0, count: 0 };
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(BLOB_STORE, 'readonly');
+    const photoIds = new Set();
+    let pendingCount = 0;
+    let count = 0;
+    const cursor = tx.objectStore(BLOB_STORE).openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return;
+      const item = row.value || {};
+      if (String(item.projectId || '') === id) {
+        count += 1;
+        if (item.photoId) photoIds.add(String(item.photoId));
+        if (item.uploadStatus !== 'uploaded') pendingCount += 1;
+      }
+      row.continue();
+    };
+    tx.oncomplete = () => resolve({ photoIds: [...photoIds], pendingCount, count });
+    tx.onerror = () => reject(tx.error || new Error('写真の送信状態を確認できませんでした。'));
+    tx.onabort = () => reject(tx.error || new Error('写真の送信状態を確認できませんでした。'));
+  });
+}
+
 /**
  * 案件を端末から削除するとき、指定photoId群の画像Blobとカメラ写真Recordを消す。
  * photoRecord自体は案件Store/Firestore側で管理するため、ここではIndexedDBだけを担当する。
