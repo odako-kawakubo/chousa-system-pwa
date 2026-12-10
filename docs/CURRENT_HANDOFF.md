@@ -22,8 +22,8 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：更新処理の既存コード置換】v67.1.9（2026-12-10／develop CI合格・レビュー公開承認待ち）
-- **承認範囲**：ユーザーはしらべとカメラの現行PWA更新方式比較を受けて「そうだねそれでいこうか」と承認。オンライン時は配信資材を優先、圏外時はキャッシュで起動、Worker切替が不確定でも通常reloadと再起動後の版照合で検証し、写真・案件・OneDrive送信状態は削除しない。ユーザーの追加確認「新モジュールはよいが、古い処理を残して新コードを継ぎ足していないか」について、旧処理の置換と不要ロジック削除を実施。前回までの全コードに重複がないことを保証する意味ではない。今回のレビュー公開・本番公開の承認は未取得。
+### 【単体カメラ：更新処理の既存コード置換】v67.1.9（2026-12-10／develop CI合格・レビュー公開成功・実機未確認）
+- **承認範囲**：ユーザーはしらべとカメラの現行PWA更新方式比較を受けて「そうだねそれでいこうか」と承認。オンライン時は配信資材を優先、圏外時はキャッシュで起動、Worker切替が不確定でも通常reloadと再起動後の版照合で検証し、写真・案件・OneDrive送信状態は削除しない。ユーザーの追加確認「新モジュールはよいが、古い処理を残して新コードを継ぎ足していないか」について、旧処理の置換と不要ロジック削除を実施。前回までの全コードに重複がないことを保証する意味ではない。ユーザー「レビュー公開しよう」でv67.1.9のレビュー公開を個別承認。本番公開の承認は未取得。
 - **解析**：しらべの `src/js/app-update.js`、`src/js/pwa/pwa-controller.js`、`src/service-worker.js` とカメラ `js/pwa-controller.js`、`service-worker.js` をdevelop上で比較。カメラはJS等をcache-firstにする分岐があり、更新準備不成立を明示エラーで中断。しらべは同一オリジン資材をnetwork-firstとし、Worker切替を確認できなくても一度reloadして再起動後に実行版を照合。カメラ実機のv65.33表示と更新準備エラーの直接原因・ネットワークログは未取得。
 - **実装**：カメラrepo `odako-kawakubo/electronic-board-camera` develop `ae3f39af300d0d54cfa9d8b0e52f72b272ea676b`、v67.1.9。既存 `js/pwa-controller.js` の更新フローを全面整理・置換し、Worker切替を確認できなくても一度reload後のversion照合で判定、失敗時は警告のみ・自動再試行ループ禁止。既存 `service-worker.js` から `shouldUseNetworkFirst` と `cacheFirstAppRequest` を削除し、同一オリジンのnetwork-firstと圏外キャッシュfallbackへ統一。写真・IndexedDB・localStorageの破棄やSWの一括解除なし。版番号 `version.json`、`js/app-version.js`、SWを整合。
 - **変更ファイル・テスト**：`js/pwa-controller.js`、`service-worker.js`、`version.json`、`js/app-version.js`、`tests/pwa-update-lifecycle.mjs`（更新待機、既にactive、切替遅延・worker不在時の一度だけreloadと未成功警告を検証）、新規 `tests/sw-cache-strategy.mjs`（通信優先・圏外キャッシュ復帰・外部originを介入しない）、`.github/workflows/develop-checks.yml`（古いキャッシュ優先関数の削除を検証）。GitHub Actions [48492559900](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48492559900) の Node22/24とも構文、版番号、案件整理、PWA更新、ネットワーク優先オフライン復帰の全ステップsuccess。実機更新・オフライン起動・iPhone既存キャッシュからの脱出は未検証。
