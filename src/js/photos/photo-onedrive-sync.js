@@ -27,13 +27,12 @@ import { PHOTO_TYPES } from '../records/photo-record.js';
 import {
   getCurrentProject,
   getProjectSyncMeta,
-  canPersistLocalProjectSnapshot,
   subscribe as subscribeProjects
 } from '../projects/project-store.js';
 import { getCurrentOneDriveState, subscribeOneDriveState } from '../onedrive/onedrive-project.js';
 import { getDriveItem, uploadDriveFile } from '../onedrive/onedrive-client.js';
 import { persistPhotoForProject } from '../sync/project-record-persistence.js';
-import { isManualOffline, markError, subscribeSyncStatus } from '../sync/sync-status.js';
+import { isManualOffline, subscribeSyncStatus } from '../sync/sync-status.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 
@@ -358,13 +357,6 @@ async function runCurrentProjectPhotoSync() {
       reason: 'manual-offline'
     });
     return { ok: false, reason: 'manual-offline' };
-  }
-
-  // A localStorage failure must not be followed by irreversible OneDrive writes.
-  if (!canPersistLocalProjectSnapshot()) {
-    markError(new Error('端末の保存容量不足のため写真の自動送信を停止しました。'));
-    syncDiagnosticLog('PHOTO_SYNC_STORAGE_BLOCKED', { projectId: project.projectId, reason: 'local-snapshot-save-failed' });
-    return { ok: false, reason: 'local-storage-unavailable' };
   }
 
   syncDiagnosticLog('PHOTO_SYNC_START', { projectId: project.projectId });
