@@ -8,7 +8,8 @@
  */
 import { getSyncStatus, subscribeSyncStatus } from '../sync/sync-status.js';
 import { getCurrentProject, getLocalSnapshotWriteError, subscribe as subscribeProjects } from '../projects/project-store.js';
-import { measureDeviceStorage } from '../projects/device-storage-usage.js';
+import { measureDeviceStorage, measureLocalStorage } from '../projects/device-storage-usage.js';
+import { listCleanupCandidates, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
   PROJECT_BULK_SYNC_BATCH_SIZE
@@ -22,6 +23,11 @@ let unsubscribe = null;
 let unsubscribeProject = null;
 let pendingManualOffline = null;
 let bulkSyncRunning = false;
+let storageCleanupRunning = false;
+let storageWarningCheckAt = 0;
+const storageWarningShown = new Set();
+const STORAGE_LOCAL_WARNING_BYTES = 3 * 1024 * 1024;
+const STORAGE_ORIGIN_WARNING_RATIO = 0.8;
 
 function communicationLabel(status) {
   if (status.networkOnline === false) return 'エラー';
@@ -102,11 +108,14 @@ function ensureStorageUsageControls() {
   modal.dataset.modalTarget = STORAGE_MODAL_ID;
   modal.innerHTML = `
     <div class="shared-project-card" data-modal-stop>
-      <div class="shared-project-head"><b>端末の保存容量（読み取り専用）</b></div>
+      <div class="shared-project-head"><b>端末の保存容量・過去案件の整理</b></div>
       <div class="manual-offline-message" style="padding:16px">
         <div id="deviceStorageWriteWarning" role="alert" hidden style="margin-bottom:10px;font-weight:600"></div>
         <pre id="deviceStorageUsageResult" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow-y:auto">計測前</pre>
-        <div class="hint">容量は推定値です。データの削除・送信は行いません。</div>
+        <div class="hint">容量は推定値です。候補は最終変更日が古い順です。未送信のデータがある案件は削除できません。</div>
+        <div id="deviceStorageCleanupCandidates" style="margin-top:12px"></div>
+        <div id="deviceStorageCleanupFeedback" role="status" style="margin-top:8px"></div>
+        <button class="btn" id="deleteStorageCandidatesButton" type="button" disabled style="margin-top:10px">選択した案件を端末から削除</button>
       </div>
       <div class="new-project-actions">
         <button class="btn" id="closeStorageUsageButton" type="button">閉じる</button>
@@ -148,6 +157,115 @@ async function refreshStorageUsage() {
   if (report.local.error) lines.push(`localStorage計測エラー: ${report.local.error}`);
   if (report.photos.reason) lines.push(`写真計測: ${report.photos.reason}`);
   result.textContent = lines.join('\n');
+  try {
+    const candidates = await listCleanupCandidates(report);
+    renderCleanupCandidates(candidates);
+  } catch (error) {
+    renderCleanupCandidates([]);
+    showCleanupFeedback('削除候補を確認できませんでした。' + (error?.message || ''));
+  }
+}
+
+
+function showCleanupFeedback(message) {
+  const target = document.getElementById('deviceStorageCleanupFeedback');
+  if (target) target.textContent = message || '';
+}
+
+function renderCleanupCandidates(candidates) {
+  const target = document.getElementById('deviceStorageCleanupCandidates');
+  const deleteButton = document.getElementById('deleteStorageCandidatesButton');
+  if (!target || !deleteButton) return;
+  target.replaceChildren();
+  const heading = document.createElement('b');
+  heading.textContent = '削除候補（最終変更日が古い順）';
+  target.appendChild(heading);
+  if (!candidates.length) {
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = 'この端末に整理できる案件がありません。';
+    target.appendChild(hint);
+  }
+  candidates.forEach((candidate) => {
+    const row = document.createElement('label');
+    row.style.cssText = 'display:flex;gap:10px;align-items:flex-start;border-bottom:1px solid var(--border,#ddd);padding:10px 0';
+    const choice = document.createElement('input');
+    choice.type = 'checkbox';
+    choice.dataset.cleanupProjectId = candidate.projectId;
+    choice.disabled = !candidate.canDelete || storageCleanupRunning;
+    choice.addEventListener('change', () => {
+      deleteButton.disabled = storageCleanupRunning || !target.querySelector('input[data-cleanup-project-id]:checked');
+    });
+    const detail = document.createElement('span');
+    detail.style.cssText = 'display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere';
+    const name = document.createElement('strong');
+    name.textContent = candidate.label;
+    const edited = document.createElement('small');
+    edited.textContent = candidate.lastChangedAt
+      ? '最終変更: ' + new Date(candidate.lastChangedAt).toLocaleString('ja-JP')
+      : '最終変更日: 不明';
+    const size = document.createElement('small');
+    size.textContent = '端末使用量: ' + readableBytes(candidate.bytes);
+    const state = document.createElement('small');
+    state.textContent = candidate.canDelete ? '送信済み・端末削除可能' : candidate.blocked.join('／');
+    if (!candidate.canDelete) state.style.color = 'var(--danger,#b3261e)';
+    detail.append(name, edited, size, state);
+    row.append(choice, detail);
+    target.appendChild(row);
+  });
+  deleteButton.disabled = true;
+}
+
+async function deleteSelectedStorageCandidates() {
+  if (storageCleanupRunning) return;
+  const target = document.getElementById('deviceStorageCleanupCandidates');
+  const ids = [...(target?.querySelectorAll('input[data-cleanup-project-id]:checked') || [])]
+    .map(input => input.dataset.cleanupProjectId);
+  if (!ids.length) return;
+  if (!window.confirm('選択した' + ids.length + '件をこの端末から削除します。Firestore・OneDriveのデータは残ります。端末の元画像・完成画像は削除されます。よろしいですか？')) return;
+
+  storageCleanupRunning = true;
+  showCleanupFeedback('削除前に未送信状態を再確認しています…');
+  try {
+    const failures = [];
+    let deleted = 0;
+    for (const id of ids) {
+      try {
+        await cleanLocalProject(id);
+        deleted += 1;
+      } catch (error) {
+        failures.push(id + ': ' + (error?.message || '削除できませんでした'));
+      }
+    }
+    await refreshStorageUsage();
+    showCleanupFeedback('端末から整理: ' + deleted + '件' +
+      (failures.length ? '／削除できなかった案件: ' + failures.join('、') : ''));
+  } finally {
+    storageCleanupRunning = false;
+  }
+}
+
+async function maybeShowStorageWarning() {
+  const current = getCurrentProject();
+  if (!current?.projectId || current.isSample) return;
+  const id = String(current.projectId);
+  if (storageWarningShown.has(id) || Date.now() - storageWarningCheckAt < 60000) return;
+  storageWarningCheckAt = Date.now();
+  let warn = Boolean(getLocalSnapshotWriteError());
+  try {
+    const local = measureLocalStorage();
+    warn ||= local.totalBytes >= STORAGE_LOCAL_WARNING_BYTES;
+    if (!warn && navigator.storage?.estimate) {
+      const estimate = await navigator.storage.estimate();
+      if (estimate.quota > 0) warn = estimate.usage / estimate.quota >= STORAGE_ORIGIN_WARNING_RATIO;
+    }
+  } catch {
+    // 計測不能なら勝手に安全判定やデータ削除を行わない。
+  }
+  if (!warn || getCurrentProject()?.projectId !== id) return;
+  storageWarningShown.add(id);
+  openModal(STORAGE_MODAL_ID);
+  void refreshStorageUsage();
 }
 
 function render(status) {
@@ -318,7 +436,10 @@ export function bindSyncStatusUi() {
   if (unsubscribe) unsubscribe();
   if (unsubscribeProject) unsubscribeProject();
   unsubscribe = subscribeSyncStatus(render);
-  unsubscribeProject = subscribeProjects(() => render(getSyncStatus()));
+  unsubscribeProject = subscribeProjects(() => {
+    render(getSyncStatus());
+    void maybeShowStorageWarning();
+  });
 
   if (document.documentElement.dataset.syncOfflineUiBound !== '1') {
     document.documentElement.dataset.syncOfflineUiBound = '1';
@@ -330,5 +451,7 @@ export function bindSyncStatusUi() {
     });
     document.getElementById('closeStorageUsageButton')?.addEventListener('click', () => closeModal(STORAGE_MODAL_ID));
     document.getElementById('refreshStorageUsageButton')?.addEventListener('click', () => void refreshStorageUsage());
+    document.getElementById('deleteStorageCandidatesButton')?.addEventListener('click', () => void deleteSelectedStorageCandidates());
+    void maybeShowStorageWarning();
   }
 }
