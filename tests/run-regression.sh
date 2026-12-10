@@ -32,6 +32,7 @@ node --check tests/output-11J.mjs
 node --check tests/output-sampling-number-hotfix.mjs
 node --check tests/device-storage-photo-resume-v0221.mjs
 node --check tests/snapshot-mirror-v0224.mjs
+node --check tests/snapshot-delta-v0225.mjs
 node --check tests/storage-cleanup-v0221.mjs
 node --check tests/storage-failure-matrix-v0221.mjs
 node --check tests/photo-upload-failure-matrix-v0221.mjs
@@ -114,6 +115,7 @@ node tests/output-11J.mjs
 node tests/output-sampling-number-hotfix.mjs
 node tests/device-storage-photo-resume-v0221.mjs
 node tests/snapshot-mirror-v0224.mjs
+node tests/snapshot-delta-v0225.mjs
 node tests/storage-cleanup-v0221.mjs
 node tests/storage-failure-matrix-v0221.mjs
 node tests/photo-upload-failure-matrix-v0221.mjs
