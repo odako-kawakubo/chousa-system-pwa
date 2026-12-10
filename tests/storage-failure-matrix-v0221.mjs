@@ -16,7 +16,7 @@ const entry = (id, changes = {}) => ({
   project: { projectId: id, projectNo: id, projectName: '案件' + id, environment: 'production', ...changes.project },
   finishRecords: [{ updatedAt: BASE }],
   materialRecords: [],
-  photoRecords: [{ photoId: id + '-PHOTO' }],
+  photoRecords: [{ photoId: id + '-PHOTO', completedItemId: 'REMOTE-' + id }],
   syncMeta: { hasSyncedOnce: true, ...changes.syncMeta }
 });
 
@@ -151,6 +151,35 @@ function harness(options = {}) {
   assert.deepEqual(test.events,['snapshot-remove:P','photo-delete:P-PHOTO','board-clear:P']);
   assert.ok(!test.entries.has('P'));
   console.log('Read errors fail closed and successful cleanup uses only local stores PASS');
+}
+
+{
+  const test = harness();
+  // A cloud item ID may be missing even when local upload status says uploaded.
+  // It is a warning, not an automatic hard stop, and requires explicit consent.
+  delete test.entries.get('P').photoRecords[0].completedItemId;
+  const candidate = await test.api.inspectCleanupCandidate('P');
+  assert.equal(candidate.canDelete, true);
+  assert.equal(candidate.unverifiedPhotoCount, 1);
+  await assert.rejects(test.api.cleanLocalProject('P'), /注意事項の確認/);
+  assert.deepEqual(test.events, []);
+  await test.api.cleanLocalProject('P', {allowUnverifiedPhotos:true});
+  assert.deepEqual(test.events,
+    ['snapshot-remove:P','photo-delete:P-PHOTO','board-clear:P']);
+  console.log('Missing cloud photo ID requires explicit user consent, not a hard block PASS');
+}
+
+{
+  const test = harness();
+  delete test.entries.get('P').photoRecords[0].completedItemId;
+  test.setPending(1);
+  await assert.rejects(test.api.cleanLocalProject('P', {allowUnverifiedPhotos:true}), /未送信写真/);
+  assert.deepEqual(test.events, []);
+  test.setPending(0);
+  test.setUnsent(1);
+  await assert.rejects(test.api.cleanLocalProject('P', {allowUnverifiedPhotos:true}), /未送信レコード/);
+  assert.deepEqual(test.events, []);
+  console.log('Consent never bypasses known pending photos or record queue PASS');
 }
 
 {
