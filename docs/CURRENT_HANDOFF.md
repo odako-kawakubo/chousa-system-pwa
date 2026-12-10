@@ -452,3 +452,12 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 - **develop実装末尾**：`9363c6e3600ad3d0ef547815649113254bba3b7c`（コード・テスト）。開発CI確認中。review/current・mainには未反映。公開はユーザーの個別承認が必要。
 
 - **v0.2.2.3 レビュー公開完了（2026-12-10）**：ユーザー「うんおねがい」（直前のレビュー公開確認への承認）。対象 `09700802a9820c9e17aa8bd8cae7811302c8cde6` は公開前develop最新と一致、develop CI [48492694612](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48492694612) Node22/24 success。review/currentを旧 `66db35c7e3d4fcd34ae661cb19984055bba89690` からforceなし・expected_sha一致Fast-forwardで対象SHAに移動。レビュー公開Actions [48493231551](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48493231551) でNode22/24とdeploy-reviewすべてsuccess、Firebase CLI `Deploy complete!`、Hosting URL `https://odako-shirabe-review.web.app/app.html`、firebase-review status successを確認。mainは未変更。PCでのv0.2.2.3写真Record項目別実測は未確認。次は端末で診断結果を確認し、削減策を別途解析・承認。
+
+
+### v0.2.2.4 IndexedDB比較用複製（2026-12-11／本スレッド担当）
+
+- **承認範囲**：前スレッドで提示した「第1段階：既存端末SnapshotをIndexedDBに比較用複製し、新旧Record・復元内容を照合。通常保存の切替は行わない」に対してユーザー「おはよう 続きからやっていこう 複製する感じなんだね」。本段階の実装とdevelopでのモックテストのみ。レビュー公開・本番公開は未承認。
+- **実装内容**：`src/js/projects/snapshot-mirror-comparison.js`に手動起動の複製機能を追加。旧`chousa-local-projects-v0161b`を読み取るのみで、別DB `chousa-snapshot-comparison-v1` の `projects` / `records` に案件情報・3Record配列を保存し、読み戻して配列順・空Record・項目データのJSON一致を比較。比較中に元Snapshotが更新された場合は成功扱いしない。比較用DBはアプリ復元・同期に一切使用しない。操作は`設定→同期システム→端末→端末の保存容量`に追加した手動ボタンだけ。元のlocalStorage・未送信キュー・既存写真IndexedDB・Firestore・OneDriveへの書込・削除なし。モーダルでは結果件数・元JSON容量推定・処理時間・一致/不一致のみ表示。
+- **対象ファイル**：新規`src/js/projects/snapshot-mirror-comparison.js`、`tests/snapshot-mirror-v0224.mjs`。変更`src/js/ui/sync-ui.js`、`tests/run-regression.sh`、版番号関連3ファイル（`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`）及び固定版番号テスト。レビュー候補`v0.2.2.4`。
+- **検証**：初回CI run 48669856576 は新規モックの`structuredClone`呼出方法不備で22/24失敗、修正後run 48669966164 は失敗時メッセージのテスト期待値不一致で失敗。修正後のdevelopコミット`82f4ea5e821e411b297546f5f9ee1775a7c66236`、CI [48670038810](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48670038810) Node.js 22・24両方success。モックでの複製・復元・空欄保持・元データ非変更・IndexedDBオープン失敗を検証。実機ブラウザIndexedDB・実案件の複製・圏外起動と所要時間は未検証。
+- **制限・次の判断**：現段階は全Recordを比較用DBへ複製するだけで、通常の書き込み負荷はまだ減らない。Record単位の差分更新・端末起動時の復元・未送信キューとの一括確定・旧localStorage削除は対象外。実機試験前に個別レビュー公開承認が必要。main未変更。
