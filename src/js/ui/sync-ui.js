@@ -92,15 +92,6 @@ function ensureBulkRetryModal() {
 }
 
 function ensureStorageUsageControls() {
-  const group = document.querySelector('.header-sync-group');
-  if (group && !document.getElementById('headerStorageUsageButton')) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = 'headerStorageUsageButton';
-    button.className = 'header-offline-toggle';
-    button.textContent = '端末容量';
-    group.appendChild(button);
-  }
   if (document.getElementById(STORAGE_MODAL_ID)) return;
   const modal = document.createElement('div');
   modal.id = STORAGE_MODAL_ID;
@@ -310,10 +301,10 @@ function render(status) {
   const label = document.getElementById('firebasePill');
   const toggle = document.getElementById('headerOfflineToggle');
   const bulkButton = ensureBulkSyncButton();
-  const storageButton = document.getElementById('headerStorageUsageButton');
+  const storageButton = document.querySelector('[data-action="open-device-storage"]');
   if (storageButton) {
     const storageError = getLocalSnapshotWriteError();
-    storageButton.textContent = storageError ? '端末保存エラー' : '端末容量';
+    storageButton.textContent = storageError ? '端末保存エラー' : '端末の保存容量';
     storageButton.title = storageError
       ? '端末への保存に失敗しました。アプリの削除・データ消去をしないでください。'
       : '端末の保存容量を確認';
@@ -480,7 +471,8 @@ export function bindSyncStatusUi() {
     document.documentElement.dataset.syncOfflineUiBound = '1';
     bindManualOfflineControls();
     bindBulkSyncControls();
-    document.getElementById('headerStorageUsageButton')?.addEventListener('click', () => {
+    document.getElementById('settings')?.addEventListener('click', (event) => {
+      if (!event.target.closest('[data-action="open-device-storage"]')) return;
       openModal(STORAGE_MODAL_ID);
       void refreshStorageUsage();
     });
