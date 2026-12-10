@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { measureSnapshotDeltaExperiment } from '../src/js/projects/snapshot-delta-benchmark.js';
 import {
   planSnapshotDelta, restoreDeltaSnapshot, initializeDeltaMirror, compareDeltaSave
 } from '../src/js/projects/snapshot-delta-experiment.js';
@@ -135,3 +137,39 @@ const malformed = { projects: [{ projectId: 'X', index: 0, fields: ['finishRecor
 assert.throws(() => restoreDeltaSnapshot(malformed), /必要なRecord/);
 assert.deepEqual(first[0].finishRecords[0].roomName, '');
 console.log('Isolated IndexedDB delta insert/update/delete, order, rollback and roundtrip PASS');
+
+const sourceRaw = JSON.stringify(first);
+const storage = {
+  getItem(key) {
+    assert.equal(key, 'chousa-local-projects-v0161b');
+    return sourceRaw;
+  },
+  setItem() { throw new Error('Source snapshot must not be written'); },
+  removeItem() { throw new Error('Source snapshot must not be removed'); }
+};
+const benchDb = fakeIDB();
+const bench = await measureSnapshotDeltaExperiment({ storage, idbFactory: benchDb, clock: () => 100 });
+assert.equal(bench.equal, true);
+assert.equal(bench.projectCount, 1);
+assert.equal(bench.recordCount, 4);
+assert.deepEqual(bench.reports.map(row => row.edited), [1, 4]);
+assert.deepEqual(bench.reports.map(row => row.recordWrites), [1, 4]);
+assert.deepEqual(bench.reports.map(row => row.projectWrites), [0, 0]);
+assert.equal(sourceRaw, JSON.stringify(first));
+await initializeDeltaMirror(first, { idbFactory: benchDb });
+await assert.rejects(compareDeltaSave([], first, { idbFactory: benchDb }), /一致しません/);
+const modifiedDuringRun = {
+  getItem(key) {
+    assert.equal(key, 'chousa-local-projects-v0161b');
+    return JSON.stringify(first) + ' ';
+  },
+  setItem() { throw new Error('No source writes allowed'); }
+};
+await assert.rejects(measureSnapshotDeltaExperiment({ storage: modifiedDuringRun, idbFactory: fakeIDB() }), /Snapshot|JSON|Unexpected/);
+const uiSource = readFileSync(new URL('../src/js/ui/sync-ui.js', import.meta.url), 'utf8');
+assert.match(uiSource, /id="compareSnapshotDeltaButton"/);
+assert.match(uiSource, /id="snapshotDeltaFeedback"/);
+assert.match(uiSource, /compareSnapshotDeltaButton.*addEventListener/);
+assert.match(uiSource, /measureSnapshotDeltaExperiment\(\)/);
+assert.ok(!uiSource.includes('await cleanLocalProject(id, { allowUnverifiedPhotos });\n    await measureSnapshotDeltaExperiment'));
+console.log('v0.2.2.6 isolated UI benchmark, read-only source and cleanup PASS');
