@@ -53,7 +53,7 @@ function fakeIndexedDB() {
               getAll() {
                 const q = {};
                 queueMicrotask(() => {
-                  q.result = [...store.values.values()].map(structuredClone);
+                  q.result = [...store.values.values()].map((row) => structuredClone(row));
                   q.onsuccess?.();
                 });
                 return q;
