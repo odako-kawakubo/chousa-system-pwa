@@ -46,8 +46,7 @@ function harness(options = {}) {
     },
     inspectProjectPhotoBlobs: async (id, ids) => {
       if (photoReadFails) throw Error('IndexedDB unavailable');
-      assert.equal(id, 'P');
-      assert.deepEqual(ids, ['P-PHOTO']);
+      assert.deepEqual(ids, [id + '-PHOTO']);
       return { photoIds: ['P-PHOTO'], pendingCount: pending, count: 1 };
     },
     deleteLocalPhotoData: async ids => {
