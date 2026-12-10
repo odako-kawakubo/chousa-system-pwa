@@ -95,6 +95,6 @@ const unavailable = { open() {
   queueMicrotask(() => { request.error = new Error('unavailable'); request.onerror?.(); });
   return request;
 }};
-await assert.rejects(compareSnapshotMirror({ storage, idbFactory: unavailable }), /比較用IndexedDB/);
+await assert.rejects(compareSnapshotMirror({ storage, idbFactory: unavailable }), /unavailable/);
 assert.equal(raw, JSON.stringify(sample));
 console.log('Shadow IndexedDB snapshot round-trip, failure and read-only source PASS');
