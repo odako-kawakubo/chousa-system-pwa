@@ -111,9 +111,9 @@ function ensureStorageUsageControls() {
       <div class="shared-project-head"><b>端末の保存容量・過去案件の整理</b></div>
       <div class="manual-offline-message" style="padding:16px">
         <div id="deviceStorageWriteWarning" role="alert" hidden style="margin-bottom:10px;font-weight:600"></div>
-        <pre id="deviceStorageUsageResult" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow-y:auto">計測前</pre>
+        <pre id="deviceStorageUsageResult" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24vh;overflow-y:auto">計測前</pre>
         <div class="hint">容量は推定値です。候補は最終変更日が古い順です。未送信のデータがある案件は削除できません。</div>
-        <div id="deviceStorageCleanupCandidates" style="margin-top:12px"></div>
+        <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
         <div id="deviceStorageCleanupFeedback" role="status" style="margin-top:8px"></div>
         <button class="btn" id="deleteStorageCandidatesButton" type="button" disabled style="margin-top:10px">選択した案件を端末から削除</button>
       </div>
