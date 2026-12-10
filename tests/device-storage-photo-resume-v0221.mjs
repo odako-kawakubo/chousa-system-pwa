@@ -152,3 +152,17 @@ function compile(path,exports,deps){
   assert.equal(collisions,1,'unknown 409 must not trigger an alternate upload');
   console.log('Quota-safe photo backup, verified receipt retry and unknown collision fail-closed PASS');
 }
+
+{
+  const renderer=read('src/js/settings/settings-renderer.js');
+  const ui=read('src/js/ui/sync-ui.js');
+  const deviceCard=renderer.match(/<h3>端末<\/h3>[\s\S]*?<\/section>/)?.[0] || '';
+  assert.match(deviceCard,/data-setting-device-name/);
+  assert.match(deviceCard,/data-action="open-device-storage"/);
+  assert.ok(deviceCard.indexOf('data-action="open-device-storage"') > deviceCard.indexOf('data-setting-device-name'));
+  assert.doesNotMatch(ui,/headerStorageUsageButton/);
+  assert.match(ui,/document\.getElementById\('settings'\)\?\.addEventListener\('click'/);
+  assert.match(ui,/maybeShowStorageWarning/);
+  assert.match(ui,/data-action="open-device-storage"/);
+  console.log('Settings device storage entry and automatic quota warning retained PASS');
+}
