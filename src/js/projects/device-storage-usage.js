@@ -10,6 +10,77 @@ const PHOTO_DB = 'chousa-system-pwa';
 
 function utf16Bytes(value) { return 2 * String(value || '').length; }
 
+
+const PHOTO_FIELD_GROUPS = Object.freeze({
+  photoId: '識別・所属', photoType: '識別・所属', buildingId: '識別・所属',
+  areaCode: '識別・所属', roomPosition: '識別・所属', partSlot: '識別・所属',
+  roomNo: '識別・所属', part: '識別・所属', materialId: '識別・所属',
+  samplingPlace: '識別・所属', samplingBranch: '識別・所属',
+  sampleNo: '識別・所属', sampleBaseNo: '識別・所属', shootingType: '識別・所属',
+  fileName: 'OneDrive参照', oneDrivePath: 'OneDrive参照',
+  oneDriveDriveId: 'OneDrive参照', originalItemId: 'OneDrive参照',
+  completedItemId: 'OneDrive参照', originalPath: 'OneDrive参照',
+  completedPath: 'OneDrive参照',
+  capturedAt: '撮影・編集履歴', capturedDevice: '撮影・編集履歴',
+  lastEditedAt: '撮影・編集履歴', lastEditedDevice: '撮影・編集履歴',
+  updatedAt: '撮影・編集履歴', fieldEditedAt: '撮影・編集履歴',
+  boardDate: '看板情報', boardPosition: '看板情報', boardSize: '看板情報',
+  isRepresentative: '状態・管理', deleted: '状態・管理',
+  isEdited: '状態・管理', syncStatus: '状態・管理',
+  localOriginalStatus: '状態・管理', localCompletedStatus: '状態・管理',
+  systemMemo: '備考'
+});
+
+/**
+ * Calculate UTF-16 bytes attributable to photoRecord JSON properties without
+ * returning any field values. Includes object/array delimiters and commas so
+ * the sum of group bytes equals JSON.stringify(records) exactly.
+ * Empty-field bytes are observations, not a safe-to-delete recommendation.
+ */
+export function measurePhotoRecordFields(records = []) {
+  const rows = Array.isArray(records) ? records : [];
+  const byGroup = new Map();
+  const byField = new Map();
+  let emptyFieldBytes = 0;
+  let emptyFieldCount = 0;
+  let structuralBytes = utf16Bytes('[]');
+  rows.forEach((record, recordIndex) => {
+    if (recordIndex > 0) structuralBytes += utf16Bytes(',');
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      structuralBytes += utf16Bytes(JSON.stringify(record) ?? 'null');
+      return;
+    }
+    structuralBytes += utf16Bytes('{}');
+    let fieldIndex = 0;
+    Object.entries(record).forEach(([key, value]) => {
+      const encodedValue = JSON.stringify(value);
+      if (encodedValue === undefined) return;
+      const bytes = utf16Bytes(JSON.stringify(key) + ':' + encodedValue + (fieldIndex ? ',' : ''));
+      fieldIndex += 1;
+      const groupName = PHOTO_FIELD_GROUPS[key] || 'その他の項目';
+      byGroup.set(groupName, (byGroup.get(groupName) || 0) + bytes);
+      // Unknown legacy fields are grouped rather than exposing arbitrary keys.
+      const fieldName = PHOTO_FIELD_GROUPS[key] ? key : 'その他の項目';
+      byField.set(fieldName, (byField.get(fieldName) || 0) + bytes);
+      if (value === '' || value === null || (typeof value === 'object' && value && !Object.keys(value).length)) {
+        emptyFieldBytes += bytes;
+        emptyFieldCount += 1;
+      }
+    });
+  });
+  const categories = [...byGroup].map(([name, bytes]) => ({ name, bytes })).sort((a, b) => b.bytes - a.bytes);
+  const fields = [...byField].map(([name, bytes]) => ({ name, bytes })).sort((a, b) => b.bytes - a.bytes);
+  return {
+    recordCount: rows.length,
+    bytes: utf16Bytes(JSON.stringify(rows)),
+    categories,
+    fields,
+    structuralBytes,
+    emptyFieldBytes,
+    emptyFieldCount
+  };
+}
+
 export function measureLocalStorage() {
   const entries = [];
   let totalBytes = 0;
@@ -55,7 +126,8 @@ export function measureLocalStorage() {
               materialCount: item.materialRecords?.length || 0,
               photoCount: item.photoRecords?.length || 0,
               parts: { ...parts, other: Math.max(0, bytes - Object.values(parts).reduce((sum, n) => sum + n, 0)) },
-              sparse
+              sparse,
+              photoDetail: measurePhotoRecordFields(item.photoRecords)
             });
           });
         }
