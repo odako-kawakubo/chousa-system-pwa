@@ -9,7 +9,7 @@
 import { getSyncStatus, subscribeSyncStatus } from '../sync/sync-status.js';
 import { getCurrentProject, getLocalSnapshotWriteError, subscribe as subscribeProjects } from '../projects/project-store.js';
 import { measureDeviceStorage, measureLocalStorage } from '../projects/device-storage-usage.js';
-import { listCleanupCandidates, cleanLocalProject } from '../projects/project-storage-cleanup.js';
+import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
   PROJECT_BULK_SYNC_BATCH_SIZE
@@ -208,7 +208,11 @@ function renderCleanupCandidates(candidates) {
     const size = document.createElement('small');
     size.textContent = '端末使用量: ' + readableBytes(candidate.bytes);
     const state = document.createElement('small');
-    state.textContent = candidate.canDelete ? '送信済み・端末削除可能' : candidate.blocked.join('／');
+    state.textContent = !candidate.canDelete
+      ? candidate.blocked.join('／')
+      : candidate.unverifiedPhotoCount
+        ? '未送信なし・OneDrive保存先未確認の写真 ' + candidate.unverifiedPhotoCount + '件（削除前に警告）'
+        : '未送信なし・端末削除可能';
     if (!candidate.canDelete) state.style.color = 'var(--danger,#b3261e)';
     detail.append(name, edited, size, state);
     row.append(choice, detail);
@@ -234,7 +238,25 @@ async function deleteSelectedStorageCandidates() {
     let deleted = 0;
     for (const id of ids) {
       try {
-        await cleanLocalProject(id);
+        // The candidate list can be stale. Recheck the live record/Blob state
+        // and ask separately when cloud references remain unverifiable.
+        const candidate = await inspectCleanupCandidate(id);
+        if (!candidate?.canDelete) {
+          throw new Error(candidate?.blocked.join('／') || '削除条件を確認できませんでした。');
+        }
+        let allowUnverifiedPhotos = false;
+        if (candidate.unverifiedPhotoCount) {
+          allowUnverifiedPhotos = window.confirm(
+            candidate.label + '\\n\\nOneDriveへの保存を確認できない写真が' +
+            candidate.unverifiedPhotoCount + '件あります。端末から削除すると復元できなくなる可能性があります。' +
+            '\\n\\nそれでもこの案件を端末から削除しますか？'
+          );
+          if (!allowUnverifiedPhotos) {
+            failures.push(id + ': 注意事項の確認で削除を取り消しました');
+            continue;
+          }
+        }
+        await cleanLocalProject(id, { allowUnverifiedPhotos });
         deleted += 1;
       } catch (error) {
         failures.push(id + ': ' + (error?.message || '削除できませんでした'));
