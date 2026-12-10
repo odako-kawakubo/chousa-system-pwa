@@ -56,6 +56,12 @@ export async function inspectCleanupCandidate(projectId, sizes = {}) {
   if (photoState.pendingCount) blocked.push('未送信写真あり');
   const knownPhotoIds = new Set((entry.photoRecords || []).map(p => String(p?.photoId || '')).filter(Boolean));
   for (const photoId of photoState.photoIds) knownPhotoIds.add(photoId);
+  // A missing cloud reference is not proof of an unsent photo. Warn rather than
+  // blocking cleanup; confirmed pending Blob/Record states remain hard blockers.
+  const unverifiedPhotoCount = (entry.photoRecords || []).filter(record =>
+    record?.photoId && !record.deleted
+    && !record.originalItemId && !record.completedItemId
+  ).length;
   const photoSize = Number(sizes.photoBytes || 0);
   const recordSize = Number(sizes.recordBytes || 0);
   return {
@@ -64,15 +70,19 @@ export async function inspectCleanupCandidate(projectId, sizes = {}) {
     lastChangedAt: projectLastChangedAt(entry),
     bytes: photoSize + recordSize,
     photoBytes: photoSize, recordBytes: recordSize,
-    blocked, canDelete: blocked.length === 0, photoIds: [...knownPhotoIds]
+    blocked, canDelete: blocked.length === 0, unverifiedPhotoCount,
+    photoIds: [...knownPhotoIds]
   };
 }
 
 /** 削除直前に必ず再検査。削除対象はこの端末のSnapshotと写真キャッシュのみ。 */
-export async function cleanLocalProject(projectId) {
+export async function cleanLocalProject(projectId, { allowUnverifiedPhotos = false } = {}) {
   const candidate = await inspectCleanupCandidate(projectId);
   if (!candidate || !candidate.canDelete) {
     throw new Error(candidate?.blocked.join('／') || '案件の削除条件を確認できません。');
+  }
+  if (candidate.unverifiedPhotoCount && !allowUnverifiedPhotos) {
+    throw new Error('OneDriveへの保存先を確認できない写真があります。削除前に注意事項の確認が必要です。');
   }
   const result = removeProjectWithStatus(projectId);
   if (!result.persisted) throw new Error('案件一覧の端末保存に失敗しました。写真は削除していません。');
