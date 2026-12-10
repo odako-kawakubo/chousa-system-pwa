@@ -580,9 +580,10 @@ export async function updateCameraPhotoRecord(record) {
 }
 
 /** 容量整理の判定用。Blob本体を返さず、案件の写真送信状況とIDを確認する。 */
-export async function inspectProjectPhotoBlobs(projectId) {
+export async function inspectProjectPhotoBlobs(projectId, referencePhotoIds = []) {
   const id = String(projectId || '');
   if (!id) return { photoIds: [], pendingCount: 0, count: 0 };
+  const referenceIds = new Set(referencePhotoIds.map(value => String(value || '')).filter(Boolean));
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(BLOB_STORE, 'readonly');
@@ -594,7 +595,7 @@ export async function inspectProjectPhotoBlobs(projectId) {
       const row = cursor.result;
       if (!row) return;
       const item = row.value || {};
-      if (String(item.projectId || '') === id) {
+      if (String(item.projectId || '') === id || (!item.projectId && referenceIds.has(String(item.photoId || '')))) {
         count += 1;
         if (item.photoId) photoIds.add(String(item.photoId));
         if (item.uploadStatus !== 'uploaded') pendingCount += 1;
