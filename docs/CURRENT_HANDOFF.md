@@ -22,13 +22,15 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：v68.0正式版候補の準備】2026-12-10／develop CI合格・本番公開未承認
+### 【単体カメラ：v68.0正式版候補の準備】2026-12-10／本番公開成功・実機未確認
 - **承認範囲**：単体カメラ v67.1.9 の正式版移行準備を提案し、ユーザー「68.0にしていいよ」により正式版番号をv68.0に指定。今回の承認は版番号の統一と最終自動テスト・候補提示までとし、mainへの本番公開は個別承認待ち。新機能の追加・保存形式変更・実案件への書込は対象外。
 - **対象と実装**：カメラrepo `odako-kawakubo/electronic-board-camera` developのv67.1.9 `ae3f39af300d0d54cfa9d8b0e52f72b272ea676b` を基準に、`version.json`、`js/app-version.js`、`service-worker.js`（キャッシュ名・版コメント）のみをv68.0に統一。最終候補 `8078a885d172b4473f950bf0ab5fae939082e29c`。3コミット、変更3ファイルだけで、業務ロジック・IndexedDB・写真・OneDrive送信の処理変更なし。
 - **テスト**：[カメラ develop Actions 48497069748](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48497069748) のNode22/24両方success。JS構文、シェル参照、版整合、案件整理、PWAライフサイクル、network-first/圏外キャッシュ、PWA更新回帰の全ステップsuccess。中間コミット`7b79659a`では3ファイルの版番号が一時不一致となりCI failure、最終候補では修正・合格。実機の圏外起動、既存写真保持、OneDrive実通信、本番配信後の版表示は未検証。
 - **公開と残件**：確認時 mainはv67.1 `f08e3c82281ebd19e193f05c34b29cf2153b861c`、review/v65.1はv67.1.9 `ae3f39af300d0d54cfa9d8b0e52f72b272ea676b`。mainへのpushで`.github/workflows/pages.yml`がGitHub Pages本番配信を自動起動するため**本番公開の個別承認前にはmainを更新しない**。正式公開時は事前にmainとdevelopの差分・最新SHAを再確認し、対象コミットを固定して承認を得る。写真個別削除は再現しないため別課題として保留。
 
 
+
+- **正式公開（2026-12-10・ユーザー個別承認）**：最終候補 `8078a885d172b4473f950bf0ab5fae939082e29c` のCI成功とmainとの差分ahead14/behind0（13ファイル）を提示し、ユーザー「うんお願い」でv68.0本番公開を個別承認。公開直前にカメラmain旧SHA `f08e3c82281ebd19e193f05c34b29cf2153b861c`、develop対象SHA、review/v65.1 `ae3f39af`、main pushがGitHub Pages公開を起動する `.github/workflows/pages.yml`、書き込み権限を再照合。expected_shaを指定しforce:falseでmainを対象SHAへfast-forward成功。mainの対象SHA再取得確認。[本番Actions 48497857508](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/48497857508) のDeploy to GitHub Pagesステップはsuccess。正式URL `https://odako-kawakubo.github.io/electronic-board-camera/`。レビュー版v67.1.9は維持。実機の版切替・オフライン起動・写真保存・OneDrive送信の今回検証は未実施。次のBlob保存方式移行は別開発とし、未承認・未実装。
 
 ### 【単体カメラ：更新処理の既存コード置換】v67.1.9（2026-12-10／develop CI合格・レビュー公開成功・実機未確認）
 - **承認範囲**：ユーザーはしらべとカメラの現行PWA更新方式比較を受けて「そうだねそれでいこうか」と承認。オンライン時は配信資材を優先、圏外時はキャッシュで起動、Worker切替が不確定でも通常reloadと再起動後の版照合で検証し、写真・案件・OneDrive送信状態は削除しない。ユーザーの追加確認「新モジュールはよいが、古い処理を残して新コードを継ぎ足していないか」について、旧処理の置換と不要ロジック削除を実施。前回までの全コードに重複がないことを保証する意味ではない。ユーザー「レビュー公開しよう」でv67.1.9のレビュー公開を個別承認。本番公開の承認は未取得。
