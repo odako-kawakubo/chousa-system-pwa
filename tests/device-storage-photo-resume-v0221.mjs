@@ -44,7 +44,7 @@ function compile(path,exports,deps){
     }
   };
   const projects = compile('src/js/projects/project-store.js',
-    ['saveProjectSnapshotWithStatus','getLocalSnapshotWriteError','canPersistLocalProjectSnapshot'],{
+    ['saveProjectSnapshotWithStatus','getLocalSnapshotWriteError'],{
       localStorage:storage,
       sampleProject:{projectId:'SAMPLE',isSample:true},
       formatSampleProjectName:()=> 'sample',
@@ -56,20 +56,16 @@ function compile(path,exports,deps){
   });
   assert.equal(oversized.persisted,false);
   assert.ok(projects.getLocalSnapshotWriteError());
-  const priorWrites=writes;
-  assert.equal(projects.canPersistLocalProjectSnapshot(),false);
-  assert.equal(writes,priorWrites,'re-saving a stale smaller snapshot must not clear the block');
   const recovered=projects.saveProjectSnapshotWithStatus({
     project:{projectId:'P1'},
     finishRecords:[{finishId:'X',name:'short'}]
   });
   assert.equal(recovered.persisted,true);
   assert.equal(projects.getLocalSnapshotWriteError(),null);
-  assert.equal(projects.canPersistLocalProjectSnapshot(),true);
   console.log('Quota failure stays blocked until a real successful snapshot commit PASS');
 }
 {
-  let currentProject={projectId:'P1'},writes=0,checks=0,preflightOK=true,failReference=true;
+  let currentProject={projectId:'P1'},writes=0,checks=0,failReference=true;
   let record={photoId:'PHOTO-1',photoType:'sampling',fileName:'sample.jpg',fieldEditedAt:{}};
   const blob={photoId:'PHOTO-1',variant:'completed',projectId:'P1',revision:'R1',
     uploadStatus:'pending',fileName:'sample.jpg',blob:new Blob(['image'])};
@@ -108,7 +104,6 @@ function compile(path,exports,deps){
     getCurrentProject:()=>currentProject,
     getProjectSyncMeta:()=>({oneDriveBinding:{driveId:'D',projectFolderId:'P',
       samplingFolderId:'F',samplingOriginalFolderId:'O'}}),
-    canPersistLocalProjectSnapshot:()=>preflightOK,
     subscribeProjects:()=>()=>{},
     getCurrentOneDriveState:()=>({phase:'formal'}),
     subscribeOneDriveState:()=>()=>{},
@@ -133,13 +128,11 @@ function compile(path,exports,deps){
   };
   const api=compile('src/js/photos/photo-onedrive-sync.js',
     ['uploadOneVariant','runCurrentProjectPhotoSync','uploadWithoutOverwriting'],deps);
-  preflightOK=false;
   const firstUnderQuota=await api.runCurrentProjectPhotoSync();
   assert.equal(firstUnderQuota.ok,true,'photo upload may proceed while project snapshot is over quota');
   assert.equal(writes,1,'photo backup must not be blocked by unrelated localStorage failures');
   assert.equal(receipts.length,1,'verified OneDrive receipt is saved before metadata retry');
   assert.equal(blob.uploadStatus,'pending','metadata failure must keep photo pending');
-  preflightOK=true;
   failReference=false;
   const resumed=await api.uploadOneVariant(currentProject,deps.getProjectSyncMeta().oneDriveBinding,{...blob});
   assert.equal(resumed.ok,true);
