@@ -158,14 +158,15 @@ assert.deepEqual(bench.reports.map(row => row.projectWrites), [0, 0]);
 assert.equal(sourceRaw, JSON.stringify(first));
 await initializeDeltaMirror(first, { idbFactory: benchDb });
 await assert.rejects(compareDeltaSave([], first, { idbFactory: benchDb }), /一致しません/);
+let sourceReads = 0;
 const modifiedDuringRun = {
   getItem(key) {
     assert.equal(key, 'chousa-local-projects-v0161b');
-    return JSON.stringify(first) + ' ';
+    return JSON.stringify(first) + (sourceReads++ > 0 ? ' ' : '');
   },
   setItem() { throw new Error('No source writes allowed'); }
 };
-await assert.rejects(measureSnapshotDeltaExperiment({ storage: modifiedDuringRun, idbFactory: fakeIDB() }), /Snapshot|JSON|Unexpected/);
+await assert.rejects(measureSnapshotDeltaExperiment({ storage: modifiedDuringRun, idbFactory: fakeIDB() }), /更新されました/);
 const uiSource = readFileSync(new URL('../src/js/ui/sync-ui.js', import.meta.url), 'utf8');
 assert.match(uiSource, /id="compareSnapshotDeltaButton"/);
 assert.match(uiSource, /id="snapshotDeltaFeedback"/);
