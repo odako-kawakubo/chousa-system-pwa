@@ -139,8 +139,15 @@ async function refreshStorageUsage() {
     `localStorage全体: ${readableBytes(report.local.totalBytes)}`,
     ...report.local.entries.slice(0, 12).map((entry) => `  ${entry.key}: ${readableBytes(entry.bytes)}`),
     `案件Snapshotの内訳 (${report.local.projects.length}件):`,
-    ...report.local.projects.slice(0, 20).map((entry) =>
-      `  ${entry.projectId}: ${readableBytes(entry.bytes)} (仕上${entry.finishCount}・建材${entry.materialCount}・写真${entry.photoCount})`),
+    ...report.local.projects.slice(0, 20).flatMap((entry) => [
+      `  ${entry.projectId}: ${readableBytes(entry.bytes)} (仕上${entry.finishCount}・建材${entry.materialCount}・写真${entry.photoCount})`,
+      `    案件情報: ${readableBytes(entry.parts.project)} / 仕上表: ${readableBytes(entry.parts.finish)} / 建材: ${readableBytes(entry.parts.material)}`,
+      `    写真Record: ${readableBytes(entry.parts.photo)} / 同期情報: ${readableBytes(entry.parts.sync)} / その他・JSON構造: ${readableBytes(entry.parts.other)}`,
+      entry.sparse
+        ? `    仕上表の疎保存試算: ${entry.finishCount}件 → ${entry.sparse.recordCount}件、${readableBytes(entry.parts.finish)} → ${readableBytes(entry.sparse.bytes)}（削減見込み ${readableBytes(entry.sparse.potentialSavings)}）`
+        : '    仕上表の疎保存試算: 計算不可',
+      '    ※試算は既存のFirestore疎保存ルールを使用。端末Snapshotの復元安全性は未検証。'
+    ]),
     `IndexedDB写真Blob: ${readableBytes(report.photos.blobBytes)} / ${report.photos.count}件`,
     ...((report.photos.projects || []).slice(0, 20).map((entry) =>
       `  ${entry.projectId}: ${readableBytes(entry.bytes)} / ${entry.count}件`)),
