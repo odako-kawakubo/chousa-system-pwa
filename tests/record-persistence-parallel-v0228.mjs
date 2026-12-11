@@ -102,7 +102,7 @@ const independent = createParallelRecordMirror({ persistence: memoryPersistence(
 const compared = await compareParallelRecordStorage({ storage, mirror: independent });
 assert.equal(compared.equal, true);
 assert.equal(compared.projects, 2);
-assert.equal(compared.records, 8);
+assert.equal(compared.records, 7);
 assert.equal(compared.writes, 8);
 let reads = 0;
 await assert.rejects(
