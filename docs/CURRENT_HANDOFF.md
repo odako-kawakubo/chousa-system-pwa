@@ -545,3 +545,15 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 
 - **v0.2.2.7 スクロール修正版レビュー再公開完了（2026-12-11／本スレッド担当）**：ユーザー「うんおねがい」で、直前に提示した保存容量モーダルのスクロール修正版v0.2.2.7の常設レビュー公開を個別承認。公開対象はdevelopコミット `d9373679b82b5a03d1e9c05da67f9b0d9418abb2`（GitHub Actions [48708716123](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48708716123) Node22/24 success）。review/current旧 `d0ad78ebacb3381dc7e5d860c3566928078e2eb4` からの比較はahead12/behind0、対象SHA・expected_sha照合のうえforce:falseでfast-forward成功。公開用Actions [48709206720](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48709206720) のtest (22)、test (24)、deploy-reviewはいずれもsuccess。review/currentのSHAと`src/version.json`のv0.2.2.7一致を確認。常設レビューURL `https://odako-shirabe-review.web.app/app.html`。mainへの変更なし。developには公開承認対象より新しい別作業の引継ぎ文書コミットが存在するが、公開対象へは含めず保持。実機のモーダル内スクロール・背景固定、A段階保存・再起動・圏外復元は未確認。次にユーザー実機確認。
+
+
+### v0.2.2.8 B段階 IndexedDB並行保存と実機検証UI（2026-12-11／本スレッド担当）
+
+- **承認**：A段階の実機ログ（通常復元・オフライン保存／復元一致、専用1案件4Record、revision2）を受け、ユーザー「おけすすめていこう」を、直前に示したB段階（旧localStorage正本のままIndexedDB Record差分を並行保存し、両方の内容を実機で確認。B段階も検証ボタンまで含める）の実装・自動テストの承認として適用。レビュー公開・本番公開は未承認。
+- **現行原因／方針**：`project-store.js`の`persistLocalProjects`は全案件SnapshotをlocalStorageへ同期的に保存し、同期カーソル等の成否判定はその成功に依存。`record-persistence-idb.js`はA段階で独立しており未接続。B段階ではlocalStorage保存成功後のみ非同期で影のIndexedDBへ反映し、ローカル正本・未送信キュー・同期ACKの挙動を変更しない。B段階は通常保存処理の負荷削減を目的とせず、差分書込件数・整合性・失敗時の安全性を検証する。
+- **実装**：新`src/js/projects/record-persistence-parallel.js`に`createParallelRecordMirror`／`scheduleParallelRecordMirror`／`compareParallelRecordStorage`を追加。各案件の3 RecordでIDごとに追加・更新・削除と配列順を比較し、案件情報・同期メタ情報を旧localStorageに合わせて`record-persistence-idb.js`へ初期反映／差分適用。保存後のIndexedDB復元一致を確認、失敗時は「不一致・反映失敗」とし、次回の再実行で回復可能。非同期処理を直列化し順序を維持。新規の自動起動経路は`project-store.js`の既存localStorage成功直後のみ（影の失敗が旧保存の成功扱いを取り消さないよう防御）。A段階テストIDは独立して保持。
+- **実機UI**：`src/js/ui/sync-ui.js`「端末の保存容量」へ「IndexedDB並行保存 B段階 実機比較」「並行保存・復元一致を確認」「比較結果をコピー」を追加。現在のlocalStorage Snapshotを読み取って影のIndexedDBへ初期/差分反映し、案件・Record数・書込件数・所要時間・不一致件数を表示。個別の建材や案件内容、写真パス等は表示しない。再起動・圏外での同じ比較手順も表示。Sourceは書き換えない。
+- **対象外**：IndexedDB正本への切替、旧localStorage削除、Firestore/OneDriveの実通信・未送信キュー／同期カーソルの保存先変更、複数端末間の保存整合性保証、写真Blobの移行、本番案件への人工変更。影のコピーのみ追加し、B段階の段階的検証に限定。
+- **ファイル**：新規`src/js/projects/record-persistence-parallel.js`、`tests/record-persistence-parallel-v0228.mjs`、変更`src/js/projects/project-store.js`、`src/js/ui/sync-ui.js`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`（新モジュールをオフラインキャッシュ）、`tests/material-r-number-v0206.mjs`、`tests/run-regression.sh`。レビュー候補v0.2.2.8。
+- **検証結果**：初期反映、無変更0件、1件変更、追加・削除・並び替え、同期メタ更新、連続変更の直列化、影の障害後の再試行、不一致検出、元localStorageの更新競合検出、旧localStorage失敗時は並行保存を呼ばないこと、UIボタンとキャッシュを共通回帰で検証。初回CIで旧単独テストに並行関数が存在せず失敗し、影の呼び出しを旧保存成功判定から防御的に分離して修正。次のCIでテスト上のRecord件数期待値を誤って7件にして失敗（追加1件・削除1件で計8件が正しい）、正しい期待値へ修正。最新コードコミット`c06f8c6cd7783f04f171b78c041a1862c5f2aa58`、GitHub Actions [48710959706](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48710959706) Node.js 22・24ともにsuccess。旧回帰を無効化・緩和せずに修正。
+- **未実施**：実機でv0.2.2.8の画面表示・実案件の読み取りからの一致・再起動／圏外再比較、実際の保存時間測定、review/current・main更新は未実施。実機テストが完了するまでB段階全体の合格・保存切替は宣言しない。全CI合格済みの対象SHAを示してレビュー公開の個別承認を得る。
