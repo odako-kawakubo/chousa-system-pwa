@@ -11,6 +11,7 @@ import { getCurrentProject, getLocalSnapshotWriteError, subscribe as subscribePr
 import { measureDeviceStorage, measureLocalStorage } from '../projects/device-storage-usage.js';
 import { compareSnapshotMirror } from '../projects/snapshot-mirror-comparison.js';
 import { measureSnapshotDeltaExperiment } from '../projects/snapshot-delta-benchmark.js';
+import { runAStageDeviceTest, verifyAStageDeviceTest } from '../projects/record-persistence-device-check.js';
 import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
@@ -109,6 +110,17 @@ function ensureStorageUsageControls() {
         <div class="hint">容量は推定値です。候補は最終変更日が古い順です。未送信のデータがある案件は削除できません。</div>
         <div style="margin-top:12px"><button class="btn" id="compareSnapshotMirrorButton" type="button">IndexedDBへ比較用に複製</button><div class="hint">既存Snapshotは変更しません。複製は復元・同期には使用しません。</div><div id="snapshotMirrorFeedback" role="status" style="margin-top:6px"></div></div>
         <div style="margin-top:12px"><button class="btn" id="compareSnapshotDeltaButton" type="button">IndexedDB差分保存を比較</button><div class="hint">現在の端末Snapshotを読み取って、検証専用DBで1件・最大10件の人工変更を比較します。元データ・同期には反映しません。</div><div id="snapshotDeltaFeedback" role="status" style="margin-top:6px;white-space:pre-wrap"></div></div>
+        <section style="margin-top:16px;padding:12px;border:1px solid var(--border,#ddd);border-radius:8px">
+          <b>IndexedDB保存基盤 A段階 実機テスト</b>
+          <div class="hint">専用の固定テスト案件だけを使用。通常の案件・localStorage・Firestore・OneDriveは変更しません。テスト結果はIndexedDB内に残り、再起動後も確認できます。</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+            <button class="btn" id="runRecordPersistenceDeviceTestButton" type="button">保存・更新・削除をテスト</button>
+            <button class="btn" id="verifyRecordPersistenceDeviceTestButton" type="button">再起動後の復元を確認</button>
+            <button class="btn" id="copyRecordPersistenceDeviceTestButton" type="button">結果をコピー</button>
+          </div>
+          <div class="hint" style="margin-top:6px">圏外確認は、オンラインで最初のテストを実施した後、端末の通信を切り、レビューアプリを再起動して「再起動後の復元を確認」を押してください。画面を再起動できない場合はオフライン起動未確認として扱います。</div>
+          <div id="recordPersistenceDeviceTestFeedback" role="status" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        </section>
         <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
         <div id="deviceStorageCleanupFeedback" role="status" style="margin-top:8px"></div>
         <button class="btn" id="deleteStorageCandidatesButton" type="button" disabled style="margin-top:10px">選択した案件を端末から削除</button>
@@ -235,6 +247,47 @@ async function runSnapshotDeltaComparison() {
   } finally {
     snapshotDeltaRunning = false;
     button.disabled = false;
+  }
+}
+
+let recordPersistenceDeviceTestRunning = false;
+let recordPersistenceDeviceTestResult = '';
+function showRecordPersistenceDeviceTestResult(message) {
+  recordPersistenceDeviceTestResult = message;
+  const target = document.getElementById('recordPersistenceDeviceTestFeedback');
+  if (target) target.textContent = message;
+}
+async function runRecordPersistenceDeviceTest(verifyOnly = false) {
+  if (recordPersistenceDeviceTestRunning) return;
+  const buttons = [
+    document.getElementById('runRecordPersistenceDeviceTestButton'),
+    document.getElementById('verifyRecordPersistenceDeviceTestButton')
+  ];
+  recordPersistenceDeviceTestRunning = true;
+  buttons.forEach(button => { if (button) button.disabled = true; });
+  showRecordPersistenceDeviceTestResult('IndexedDBの専用データを確認しています…');
+  try {
+    const result = verifyOnly ? await verifyAStageDeviceTest() : await runAStageDeviceTest();
+    const label = result.state === 'already-completed' ? '既存テストデータ一致' :
+      verifyOnly ? '再読込データ一致' : '初期保存・変更・削除・復元一致';
+    showRecordPersistenceDeviceTestResult([
+      'A段階検証：合格（' + label + '）',
+      '専用案件 ' + result.projectCount + '件／Record ' + result.recordCount + '件',
+      'revision ' + result.revision + '／差分書込 ' + result.writeCount + '件',
+      '所要 ' + result.elapsedMs + 'ms',
+      '通信状態 ' + (result.networkOnline ? 'オンライン' : 'オフライン申告状態'),
+      '通常案件の保存・同期には一切反映していません。',
+      verifyOnly ? '※再起動・圏外での検証は端末操作の実施状況と合わせて判定してください。' :
+        '次にアプリを再起動して「再起動後の復元を確認」を押してください。'
+    ].join('\n'));
+  } catch (error) {
+    showRecordPersistenceDeviceTestResult(
+      'A段階検証：失敗（' + (error?.message || '不明なエラー') + '）\n' +
+      '通常案件の保存方式は変更していません。'
+    );
+  } finally {
+    recordPersistenceDeviceTestRunning = false;
+    buttons.forEach(button => { if (button) button.disabled = false; });
   }
 }
 
@@ -559,6 +612,12 @@ export function bindSyncStatusUi() {
     document.getElementById('refreshStorageUsageButton')?.addEventListener('click', () => void refreshStorageUsage());
     document.getElementById('compareSnapshotMirrorButton')?.addEventListener('click', () => void runSnapshotMirrorComparison());
     document.getElementById('compareSnapshotDeltaButton')?.addEventListener('click', () => void runSnapshotDeltaComparison());
+    document.getElementById('runRecordPersistenceDeviceTestButton')?.addEventListener('click', () => void runRecordPersistenceDeviceTest());
+    document.getElementById('verifyRecordPersistenceDeviceTestButton')?.addEventListener('click', () => void runRecordPersistenceDeviceTest(true));
+    document.getElementById('copyRecordPersistenceDeviceTestButton')?.addEventListener('click', () => {
+      if (!recordPersistenceDeviceTestResult) return;
+      void navigator.clipboard?.writeText(recordPersistenceDeviceTestResult);
+    });
     document.getElementById('deleteStorageCandidatesButton')?.addEventListener('click', () => void deleteSelectedStorageCandidates());
     void maybeShowStorageWarning();
   }
