@@ -12,6 +12,7 @@ import { measureDeviceStorage, measureLocalStorage } from '../projects/device-st
 import { compareSnapshotMirror } from '../projects/snapshot-mirror-comparison.js';
 import { measureSnapshotDeltaExperiment } from '../projects/snapshot-delta-benchmark.js';
 import { runAStageDeviceTest, verifyAStageDeviceTest } from '../projects/record-persistence-device-check.js';
+import { compareParallelRecordStorage, getParallelRecordMirrorStatus } from '../projects/record-persistence-parallel.js';
 import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
@@ -121,6 +122,14 @@ function ensureStorageUsageControls() {
           </div>
           <div class="hint" style="margin-top:6px">圏外確認は、オンラインで最初のテストを実施した後、端末の通信を切り、レビューアプリを再起動して「再起動後の復元を確認」を押してください。画面を再起動できない場合はオフライン起動未確認として扱います。</div>
           <div id="recordPersistenceDeviceTestFeedback" role="status" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        </section>
+        <section style="margin-top:16px;padding:12px;border:1px solid var(--border,#ddd);border-radius:8px">
+          <b>IndexedDB並行保存 B段階 実機比較</b>
+          <div class="hint">通常保存の正本は従来のlocalStorageのままです。保存成功後だけIndexedDBへRecord単位の差分を非同期反映します。失敗しても通常保存・同期には影響しません。</div>
+          <div style="margin-top:8px"><button class="btn" id="compareParallelRecordStorageButton" type="button">並行保存・復元一致を確認</button>
+          <button class="btn" id="copyParallelRecordStorageButton" type="button">比較結果をコピー</button></div>
+          <div class="hint">実際の案件は編集せず、現在の端末Snapshotを読み取り、IndexedDBへ反映して両方の内容を比較します。アプリを再起動した後も同じ確認ができます。</div>
+          <div id="parallelRecordStorageFeedback" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px"></div>
         </section>
         <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
         <div id="deviceStorageCleanupFeedback" role="status" style="margin-top:8px"></div>
@@ -289,6 +298,45 @@ async function runRecordPersistenceDeviceTest(verifyOnly = false) {
   } finally {
     recordPersistenceDeviceTestRunning = false;
     buttons.forEach(button => { if (button) button.disabled = false; });
+  }
+}
+
+let parallelRecordComparisonRunning = false;
+let parallelRecordComparisonResult = '';
+function showParallelRecordStorageResult(message) {
+  parallelRecordComparisonResult = message;
+  const target = document.getElementById('parallelRecordStorageFeedback');
+  if (target) target.textContent = message;
+}
+async function runParallelRecordStorageComparison() {
+  if (parallelRecordComparisonRunning) return;
+  const button = document.getElementById('compareParallelRecordStorageButton');
+  parallelRecordComparisonRunning = true;
+  if (button) button.disabled = true;
+  showParallelRecordStorageResult('従来の保存データとIndexedDBを比較しています…');
+  try {
+    const report = await compareParallelRecordStorage();
+    showParallelRecordStorageResult([
+      'B段階検証：一致',
+      '案件 ' + report.projects + '件／Record ' + report.records + '件',
+      'IndexedDB書込Record ' + report.writes + '件',
+      '並行反映所要 ' + report.elapsedMs + 'ms／不一致案件 ' + report.mismatches + '件',
+      '従来のlocalStorageが正本です。通常の保存・同期処理は変更していません。'
+    ].join('\n'));
+  } catch (error) {
+    showParallelRecordStorageResult('B段階検証：不一致・失敗（' +
+      (error?.message || 'IndexedDB比較に失敗しました。') + '）\nlocalStorageの正本は変更していません。');
+  } finally {
+    parallelRecordComparisonRunning = false;
+    if (button) button.disabled = false;
+  }
+}
+function showParallelRecordStorageStatus() {
+  const status = getParallelRecordMirrorStatus();
+  const target = document.getElementById('parallelRecordStorageFeedback');
+  if (target && !parallelRecordComparisonResult) {
+    target.textContent = '自動並行保存の直近状態：' + status.status +
+      '／IndexedDB書込Record ' + status.writes + '件';
   }
 }
 
@@ -607,6 +655,7 @@ export function bindSyncStatusUi() {
     document.getElementById('settings')?.addEventListener('click', (event) => {
       if (!event.target.closest('[data-action="open-device-storage"]')) return;
       openModal(STORAGE_MODAL_ID);
+      showParallelRecordStorageStatus();
       void refreshStorageUsage();
     });
     document.getElementById('closeStorageUsageButton')?.addEventListener('click', () => closeModal(STORAGE_MODAL_ID));
@@ -615,6 +664,10 @@ export function bindSyncStatusUi() {
     document.getElementById('compareSnapshotDeltaButton')?.addEventListener('click', () => void runSnapshotDeltaComparison());
     document.getElementById('runRecordPersistenceDeviceTestButton')?.addEventListener('click', () => void runRecordPersistenceDeviceTest());
     document.getElementById('verifyRecordPersistenceDeviceTestButton')?.addEventListener('click', () => void runRecordPersistenceDeviceTest(true));
+    document.getElementById('compareParallelRecordStorageButton')?.addEventListener('click', () => void runParallelRecordStorageComparison());
+    document.getElementById('copyParallelRecordStorageButton')?.addEventListener('click', () => {
+      if (parallelRecordComparisonResult) void navigator.clipboard?.writeText(parallelRecordComparisonResult);
+    });
     document.getElementById('copyRecordPersistenceDeviceTestButton')?.addEventListener('click', () => {
       if (!recordPersistenceDeviceTestResult) return;
       void navigator.clipboard?.writeText(recordPersistenceDeviceTestResult);
