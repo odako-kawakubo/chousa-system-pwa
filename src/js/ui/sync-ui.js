@@ -394,11 +394,11 @@ async function runSnapshotTransitionAssessment() {
         '件／不一致 ' + report.mismatched + '件／読込失敗 ' + report.unreadable + '件',
       report.reason,
       '通常の復元先はlocalStorageのまま。IndexedDB・同期処理は変更していません。'
-    ].join('\\n');
+    ].join('\n');
   } catch (error) {
     snapshotTransitionResult = 'C1復元安全確認：失敗（' +
       (error?.message || '読込時にエラーが発生しました。') +
-      '）\\n通常の復元先はlocalStorageのままです。';
+      '）\n通常の復元先はlocalStorageのままです。';
   } finally {
     if (target) target.textContent = snapshotTransitionResult;
     snapshotTransitionRunning = false;
