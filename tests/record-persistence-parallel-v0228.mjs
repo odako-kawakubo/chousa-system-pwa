@@ -115,10 +115,10 @@ await assert.rejects(mirror.queue([{ project: { projectId: 'B-P1' }, finishRecor
 const store = readFileSync(new URL('../src/js/projects/project-store.js', import.meta.url),'utf8');
 {
   const compile = source => {
-    const sanitized = source.replace(/^import[\\s\\S]*?from\\s+['"][^'"]+['"];?\\s*/gm, '').replace(/^export /gm, '');
+    const sanitized = source.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*/gm, '').replace(/^export /gm, '');
     return new Function('localStorage', 'sampleProject', 'formatSampleProjectName',
       'syncDiagnosticLog', 'scheduleParallelRecordMirror',
-      sanitized + '\\nreturn { saveProjectSnapshotWithStatus };');
+      sanitized + '\nreturn { saveProjectSnapshotWithStatus };');
   };
   const saved = [];
   let mirrorCalls = 0;
