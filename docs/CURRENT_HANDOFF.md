@@ -526,3 +526,11 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 
 - **v0.2.2.7 A段階レビュー公開完了（2026-12-11）**：ユーザー「うんおねがい」を直前提示のv0.2.2.7（IndexedDB保存基盤とA段階実機テストボタンを同版に含む）常設レビュー公開の個別承認として適用。develop対象 `d0ad78ebacb3381dc7e5d860c3566928078e2eb4` のCI [48678447343](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48678447343) Node22/24両方success確認。review/current旧 `2d6ff44c472df2af165b1b6008619f0040eb94da` との差分はahead17/behind0（Fast-forward可能）、`expected_sha`照合・`force:false`で対象へ反映成功。公開用 [Actions 48678823171](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48678823171) はNode22/24とdeploy-reviewがすべてsuccess。review/currentのSHA一致、`src/version.json`がv0.2.2.7と確認。常設レビューURL `https://odako-shirabe-review.web.app/app.html`。main本番未変更。実機ブラウザ・再起動・圏外検証は未実施。レビュー環境で「設定→同期システム→端末→端末の保存容量→保存・更新・削除をテスト→アプリ再起動→再起動後の復元を確認→圏外再起動後の復元確認→結果をコピー」の順にユーザーが検証する。今回の実測は将来の通常保存切替の保証とは扱わない。
+
+
+### v0.2.2.7 保存容量モーダルスクロール不具合の修正（2026-12-11／本スレッド担当）
+
+- **承認**：ユーザー「結果下までスクロールできない後ろが動いちゃう」に対して、現行原因と「v0.2.2.7のまま保存容量モーダル本文をスクロール可能にし背景を固定。ヘッダー・閉じる／再計測ボタンは保持。保存・同期のデータ処理に触れない」と5項目で変更点を提示し、ユーザー「うんお願い」で実装・自動テストを承認。レビュー・本番公開は未承認。
+- **原因・実装**：`src/css/layout.css`で`#deviceStorageUsageModal > .shared-project-card > .manual-offline-message`の本文をflex伸縮・min-height:0・overflow-y:auto・overscroll-behavior:contain・iOS慣性スクロールへ変更。従来の外枠`overflow:hidden`による本文下部の到達不能を修正。背景固定処理`src/js/ui/modal.js`は従来の案件モーダル固定機構を利用し、`src/js/ui/sync-ui.js`の保存容量モーダルのみ`data-lock-background-scroll`相当datasetでオプトイン。閉じた際に元のスクロール位置・body/htmlのstyleを復元。ほかのモーダルへの背景固定挙動を変更しない。
+- **テスト**：`tests/device-storage-dialog-scroll-v0227.mjs`新設、`tests/run-regression.sh`に追加。保存容量モーダルでの背景固定・二重open・close復元、従来案件モーダルと通常モーダルの動作互換、本文のスクロールCSSとA段階ボタンの保持を検証。初回 [Actions 48708488041](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48708488041) は既存integrationモックにdatasetがなく失敗。次の [48708565134](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48708565134) はモックにelement.idがなく既存案件モーダル固定を判定できず失敗。修正では既存modalIdによる案件モーダル判定を維持し、新しいオプトインのみoptional datasetに切り分けた。テスト削除・緩和なし。
+- **最終結果**：developコミット`3306f6c9f430a567091bc5741ddcc9dca6b10eaa`、[Actions 48708629706](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48708629706) Node.js 22・24ともにsuccess。レビュー版`review/current`は旧`d0ad78ebacb3381dc7e5d860c3566928078e2eb4`のまま、main変更なし。PC／iPhoneでの実スワイプはレビュー公開後に確認。A段階保存処理・Firestore・OneDrive・未送信キューは変更なし。
