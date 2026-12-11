@@ -33,7 +33,7 @@
  */
 const PROJECT_MODAL_ID = 'sharedProjectModal';
 let projectModalScrollState = null;
-const shouldLockBackground = modal => modal.id === PROJECT_MODAL_ID || modal.dataset?.lockBackgroundScroll === '1';
+const shouldLockBackground = (modalId, modal) => modalId === PROJECT_MODAL_ID || modal.dataset?.lockBackgroundScroll === '1';
 
 function lockProjectModalBackground() {
   if (projectModalScrollState) return;
@@ -71,7 +71,7 @@ function unlockProjectModalBackground() {
 export function openModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
-  if (shouldLockBackground(modal)) lockProjectModalBackground();
+  if (shouldLockBackground(modalId, modal)) lockProjectModalBackground();
   modal.classList.add('open');
 }
 
@@ -84,7 +84,7 @@ export function closeModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
   modal.classList.remove('open');
-  if (shouldLockBackground(modal)) unlockProjectModalBackground();
+  if (shouldLockBackground(modalId, modal)) unlockProjectModalBackground();
 }
 
 /**
