@@ -560,3 +560,13 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 
 - **v0.2.2.8 B段階レビュー公開完了（2026-12-11／本スレッド担当）**：ユーザー「うんお願い」を、直前提示のB段階並行保存・実機比較UIの常設レビュー公開に対する個別承認として扱う。公開対象develop `4f9d2e9acf22108aedaaa6bfbe8a7eaaa16c4b65` のGitHub Actions [48711041666](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48711041666) Node.js 22/24ともsuccess確認。review/current旧 `d9373679b82b5a03d1e9c05da67f9b0d9418abb2` に対しahead21/behind0、expected_sha照合・force:falseで承認済み対象へfast-forward成功。公開用 [Actions 48711629472](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48711629472) はtest(22)/test(24)/deploy-reviewすべてsuccess。review/currentの対象SHAと`src/version.json`の0.2.2.8を確認。mainは`e92e9659ca87414e7d04bf5f19f68c9a3bd8e579`のまま。レビューURL `https://odako-shirabe-review.web.app/app.html`。実機でのIndexedDB影の保存一致、再起動・圏外の動作は未確認。次は「設定→同期システム→端末→端末の保存容量→IndexedDB並行保存 B段階 実機比較→並行保存・復元一致を確認→比較結果をコピー」で実測。通常localStorageが正本のまま、Firestore/OneDriveの実通信試験・保存先切替は未実施。
+
+
+### v0.2.2.9 B段階 差分書込実機テスト追加（2026-12-11／本スレッド担当）
+- **承認**：ユーザー「うんおねがい」は直前に提示したB段階差分書込の実機検証機能（検証用に複製したRecordを1件・10件変更し、それぞれ1件・10件の差分書込、再読込一致、元Snapshotの不変を確認。実案件や通常保存・同期に触れない）の実装と自動テストの承認。レビュー公開・main本番公開は未承認。
+- **現状と分離**：v0.2.2.8の実機確認ではPC・iPadそれぞれでlocalStorageとIndexedDBの2案件の保存内容が一致。iPad初期2,021件保存後の無変更0件、PCも無変更0件。ただし変更1件／10件時の差分件数は実機では未確認。既存`record-persistence-parallel.js`の差分・復元APIをそのまま利用し、通常IndexedDB（`chousa-record-persistence-v1`）には触れない。
+- **実装**：新`src/js/projects/parallel-delta-device-check.js`。専用DB `chousa-b-delta-device-test-v0229` にのみIndexedDBのopenを転送する隔離factoryと、人工的な12件のfinishRecord・専用test projectを作成。初期12件を保存→1件人工変更／復元一致→元に戻す→10件人工変更／復元一致→元に戻す→無変更0件を検証。変更/書込件数・所要時間を返す。実行前とfinallyで専用DBを削除。localStorageのSnapshotを開始前／終了後に読み取り、不変でなければ失敗。実業務Record、Firestore、OneDrive、未送信キュー、既存B段階の鏡像DBには書込まない。
+- **UI**：`src/js/ui/sync-ui.js`「IndexedDB並行保存 B段階 実機比較」に「1件・10件の差分書込をテスト」を追加し、既存の表示欄とコピー機能を共用。並行比較ボタンと専用試験ボタンは動作中に両方無効化。結果には初期複製12件、1件／10件変更の書込件数・復元一致・所要時間・無変更時0件、元Snapshot不変、試験DB削除を表示。
+- **変更箇所**：新`src/js/projects/parallel-delta-device-check.js`、`tests/parallel-delta-device-check-v0229.mjs`。変更`src/js/ui/sync-ui.js`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`（検証moduleをoffline shell登録）、`tests/material-r-number-v0206.mjs`、`tests/run-regression.sh`。版番号はv0.2.2.9。
+- **検証**：独立のfixtureと既存B段階差分エンジンのmock persistenceで初期12件、1件・10件の差分更新、元への復帰、無変更0件、復元一致、localStorage不書込、失敗時も試験DBを削除、Snapshotが検証中に変更された場合の拒否、専用DB名へのopen転送、UI表示とオフラインキャッシュ登録を検証。developコードコミット`fe4a127dd8ea8664722831493e104bc676c06f59`、GitHub Actions [48713143735](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48713143735) Node22/24両方success。
+- **対象外・未実施**：端末・圏外でのv0.2.2.9専用試験は未実施。実際の2,021件の差分性能やC段階への本番保存切替は未検証。review/current・main未変更。CI合格済み対象コミットを確認のうえレビュー公開承認を別途求める。
