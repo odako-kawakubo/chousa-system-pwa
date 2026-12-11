@@ -101,6 +101,7 @@ function ensureStorageUsageControls() {
   modal.className = 'shared-project-modal';
   modal.dataset.modalClose = '';
   modal.dataset.modalTarget = STORAGE_MODAL_ID;
+  modal.dataset.lockBackgroundScroll = '1';
   modal.innerHTML = `
     <div class="shared-project-card" data-modal-stop>
       <div class="shared-project-head"><b>端末の保存容量・過去案件の整理</b></div>
