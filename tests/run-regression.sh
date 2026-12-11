@@ -38,6 +38,7 @@ node --check tests/record-persistence-device-check-v0227.mjs
 node --check tests/device-storage-dialog-scroll-v0227.mjs
 node --check tests/record-persistence-parallel-v0228.mjs
 node --check tests/parallel-delta-device-check-v0229.mjs
+node --check tests/project-snapshot-transition-v02210.mjs
 node --check tests/storage-cleanup-v0221.mjs
 node --check tests/storage-failure-matrix-v0221.mjs
 node --check tests/photo-upload-failure-matrix-v0221.mjs
@@ -125,6 +126,7 @@ node tests/record-persistence-idb-v0227.mjs
 node tests/record-persistence-device-check-v0227.mjs
 node tests/record-persistence-parallel-v0228.mjs
 node tests/parallel-delta-device-check-v0229.mjs
+node tests/project-snapshot-transition-v02210.mjs
 node tests/device-storage-dialog-scroll-v0227.mjs
 node tests/storage-cleanup-v0221.mjs
 node tests/storage-failure-matrix-v0221.mjs
