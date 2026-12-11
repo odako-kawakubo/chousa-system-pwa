@@ -13,6 +13,11 @@ const TYPE_IDS = Object.freeze({
 });
 const copy = value => JSON.parse(JSON.stringify(value));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function equalSnapshot(a, b) {
+  return a && b && same(a.project, b.project) &&
+    same(a.syncMeta || {}, b.syncMeta || {}) &&
+    Object.keys(TYPE_IDS).every(type => same(a[type], b[type]));
+}
 const count = snapshot => Object.keys(TYPE_IDS).reduce((n, key) => n + snapshot[key].length, 0);
 
 function validateEntry(entry) {
@@ -73,7 +78,7 @@ export async function assessSnapshotTransition({
     try {
       const restored = await persistence.restoreProject(snapshot.project.projectId);
       if (!restored?.snapshot) report.missing++;
-      else if (!same(restored.snapshot, snapshot)) report.mismatched++;
+      else if (!equalSnapshot(restored.snapshot, snapshot)) report.mismatched++;
       else report.matched++;
     } catch {
       report.unreadable++;
