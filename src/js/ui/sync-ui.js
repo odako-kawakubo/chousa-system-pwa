@@ -128,7 +128,7 @@ function ensureStorageUsageControls() {
           <div class="hint">通常保存の正本は従来のlocalStorageのままです。保存成功後だけIndexedDBへRecord単位の差分を非同期反映します。失敗しても通常保存・同期には影響しません。</div>
           <div style="margin-top:8px"><button class="btn" id="compareParallelRecordStorageButton" type="button">並行保存・復元一致を確認</button>
           <button class="btn" id="copyParallelRecordStorageButton" type="button">比較結果をコピー</button></div>
-          <div class="hint">実際の案件は編集せず、現在の端末Snapshotを読み取り、IndexedDBへ反映して両方の内容を比較します。アプリを再起動した後も同じ確認ができます。</div>
+          <div class="hint">実際の案件は編集せず、現在の端末Snapshotを読み取り、IndexedDBへ反映して両方の内容を比較します。アプリ再起動後、および通信を切った状態でアプリを再起動した後にも同じ比較を実行し、データ一致を確認してください。圏外起動そのものは実機操作で判定します。</div>
           <div id="parallelRecordStorageFeedback" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px"></div>
         </section>
         <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
