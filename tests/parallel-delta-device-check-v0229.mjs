@@ -142,5 +142,5 @@ assert.match(ui, /id="runBDeltaDeviceTestButton"/);
 assert.match(ui, /runBDeltaDeviceTest\(\)/);
 assert.match(ui, /copyParallelRecordStorageButton/);
 assert.match(sw, /\.\/js\/projects\/parallel-delta-device-check\.js/);
-assert.equal(JSON.parse(read('src/version.json')).version, '0.2.2.9');
+assert.equal(JSON.parse(read('src/version.json')).version, '0.2.2.10');
 console.log('v0.2.2.9 B-stage isolated 1/10-record delta writes, source integrity, cleanup and UI PASS');
