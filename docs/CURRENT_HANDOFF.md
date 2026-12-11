@@ -506,3 +506,13 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 - **ファイル**：新規`src/js/projects/record-persistence-idb.js`、`tests/record-persistence-idb-v0227.mjs`、変更`tests/run-regression.sh`、`src/config/app-config.js`、`src/version.json`、`src/service-worker.js`（新モジュールをオフラインキャッシュ追加）、`tests/material-r-number-v0206.mjs`（版番号整合）。バージョンv0.2.2.7。
 - **検証結果**：developコミット`2430a63bdc5820f88b67e7883aa1afb798bfc79e`、GitHub Actions [48677217892](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48677217892) Node.js 22・24ともにsuccess。モックで初期化と再登録拒否、1件更新、複数Record変更・削除・並び替え、写真削除、案件・同期メタの保存、別インスタンスからの復元、古いrevisionの拒否、不正入力拒否、書込み失敗時のロールバック、他案件分離、旧localStorageや未送信キューに触れないことを検証。実ブラウザのIndexedDB・実案件の運用確認ではない。
 - **未実施**：通常の端末保存／復元への接続、旧localStorage正本の切替・削除、未送信キュー統合、Firestore・OneDrive変更、実機ブラウザ復元、複数タブ競合試験、圏外復元、review/current更新、main更新。次は独立基盤と旧Snapshotの並行比較（B段階）の変更点提示と承認後に実装。現状では通常保存負荷の削減はまだ発生しない。
+
+
+### v0.2.2.7 A段階実機検証UIを同一バージョンへ統合（2026-12-11／本スレッド担当）
+
+- **承認**：ユーザー「うんそれでいこう」は「v0.2.2.7のままA段階の実機テスト機能（ボタン・再起動復元・圏外確認・結果コピー）を追加、CIを再実施、合格コミットについてレビュー公開の個別承認を求める」という直前提示範囲への承認。レビュー公開・本番公開は未承認。
+- **実装**：`src/js/projects/record-persistence-device-check.js`新設。専用固定ID `__SHIRABE_A_STAGE_TEST_V0227__` （環境test、isSample=true）に限定して、既存`record-persistence-idb.js`のAPIで初期保存、3Record種別の1件更新・追加・削除、構造順変更、project/syncMeta差分、書込後の復元内容を検証。途中の失敗から再実行可能、検証完了後の再実行は不一致を検出して追加変更しない。検証済みRecordをIndexedDBに残して再起動・圏外時の読み戻しに利用（テスト専用Recordのみ。業務Recordではない）。
+- **実機UI**：`src/js/ui/sync-ui.js` の既存「端末の保存容量」内に「IndexedDB保存基盤 A段階 実機テスト」を追加。「保存・更新・削除をテスト」「再起動後の復元を確認」「結果をコピー」ボタンと結果欄、圏外操作手順を追加。既存の全件複製・差分性能比較UIは維持。`src/service-worker.js`には新モジュールをapp shell登録（バージョン表記は既存v0.2.2.7を維持）。
+- **テスト**：`tests/record-persistence-device-check-v0227.mjs`新規、`tests/run-regression.sh`へ登録。専用データだけの保存、異常時の既存データ保護、再実行、復元・圏外モック、復元不一致拒否、ボタン配置・イベントを検証。developの最終コード変更 `2c703d173ce637978323edac78a2f352d87919c3` を包含する後続他作業ドキュメントコミット `5b4b11fac4535c824838207620effa508bb9c9db` のGitHub Actions [48678350699](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48678350699) Node22/24いずれもsuccess。コード変更後に別作業のHANDOFF更新が入り、上書きせず最新版から本ブロックだけを追記。
+- **実機試験手順**：レビュー公開後「設定→同期システム→端末→端末の保存容量→保存・更新・削除をテスト」を実行して合格結果を確認。アプリを完全に閉じ再起動後、「再起動後の復元を確認」を押して合格確認。さらに通信を切り、オフラインでアプリを再起動できた場合に同ボタンを押して合格確認し、「結果をコピー」で報告。navigator.onLineの表示だけでは圏外起動成功の証拠とはしない。
+- **対象外・未確認**：実ブラウザ上の保存・再起動・圏外起動は未検証。IndexedDB本体の通常保存・復元切替、Firestore・OneDrive通信、未送信キュー/カーソル移行、旧localStorage削除、B段階の並行保存は今回変更しない。review/current・mainは未変更。常設レビュー公開は個別承認後のみ。
