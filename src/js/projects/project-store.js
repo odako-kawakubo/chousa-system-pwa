@@ -8,6 +8,7 @@
 
 import { sampleProject, formatSampleProjectName } from '../demo/sample-project.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
+import { scheduleParallelRecordMirror } from './record-persistence-parallel.js';
 
 const LOCAL_PROJECTS_KEY = 'chousa-local-projects-v0161b';
 
@@ -55,6 +56,8 @@ function persistLocalProjects(source = 'unspecified') {
       .map(cloneEntry);
     localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(payload));
     localSnapshotWriteError = null;
+    // B段階の並行保存はlocalStorageの確定後にのみ非同期起動。ACK/同期の判定に利用しない。
+    void scheduleParallelRecordMirror(payload);
     syncDiagnosticLog('LOCAL_SNAPSHOT_PERSIST_OK', {
       source,
       projects: payload.map((entry) => ({
