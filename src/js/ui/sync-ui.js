@@ -13,6 +13,7 @@ import { compareSnapshotMirror } from '../projects/snapshot-mirror-comparison.js
 import { measureSnapshotDeltaExperiment } from '../projects/snapshot-delta-benchmark.js';
 import { runAStageDeviceTest, verifyAStageDeviceTest } from '../projects/record-persistence-device-check.js';
 import { compareParallelRecordStorage, getParallelRecordMirrorStatus } from '../projects/record-persistence-parallel.js';
+import { runBDeltaDeviceTest } from '../projects/parallel-delta-device-check.js';
 import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
@@ -127,8 +128,9 @@ function ensureStorageUsageControls() {
           <b>IndexedDB並行保存 B段階 実機比較</b>
           <div class="hint">通常保存の正本は従来のlocalStorageのままです。保存成功後だけIndexedDBへRecord単位の差分を非同期反映します。失敗しても通常保存・同期には影響しません。</div>
           <div style="margin-top:8px"><button class="btn" id="compareParallelRecordStorageButton" type="button">並行保存・復元一致を確認</button>
+          <button class="btn" id="runBDeltaDeviceTestButton" type="button">1件・10件の差分書込をテスト</button>
           <button class="btn" id="copyParallelRecordStorageButton" type="button">比較結果をコピー</button></div>
-          <div class="hint">実際の案件は編集せず、現在の端末Snapshotを読み取り、IndexedDBへ反映して両方の内容を比較します。アプリ再起動後、および通信を切った状態でアプリを再起動した後にも同じ比較を実行し、データ一致を確認してください。圏外起動そのものは実機操作で判定します。</div>
+          <div class="hint">実際の案件は編集せず、現在の端末Snapshotを読み取り、IndexedDBへ反映して両方の内容を比較します。アプリ再起動後、および通信を切った状態でアプリを再起動した後にも同じ比較を実行し、データ一致を確認してください。圏外起動そのものは実機操作で判定します。 1件・10件の差分テストは外部接続せず人工Record12件だけを専用IndexedDBで検証し、終了時に削除します。</div>
           <div id="parallelRecordStorageFeedback" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px"></div>
         </section>
         <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
@@ -308,11 +310,16 @@ function showParallelRecordStorageResult(message) {
   const target = document.getElementById('parallelRecordStorageFeedback');
   if (target) target.textContent = message;
 }
+function setParallelComparisonBusy(busy) {
+  parallelRecordComparisonRunning = busy;
+  for (const id of ['compareParallelRecordStorageButton', 'runBDeltaDeviceTestButton']) {
+    const button = document.getElementById(id);
+    if (button) button.disabled = busy;
+  }
+}
 async function runParallelRecordStorageComparison() {
   if (parallelRecordComparisonRunning) return;
-  const button = document.getElementById('compareParallelRecordStorageButton');
-  parallelRecordComparisonRunning = true;
-  if (button) button.disabled = true;
+  setParallelComparisonBusy(true);
   showParallelRecordStorageResult('従来の保存データとIndexedDBを比較しています…');
   try {
     const report = await compareParallelRecordStorage();
@@ -327,8 +334,29 @@ async function runParallelRecordStorageComparison() {
     showParallelRecordStorageResult('B段階検証：不一致・失敗（' +
       (error?.message || 'IndexedDB比較に失敗しました。') + '）\nlocalStorageの正本は変更していません。');
   } finally {
-    parallelRecordComparisonRunning = false;
-    if (button) button.disabled = false;
+    setParallelComparisonBusy(false);
+  }
+}
+async function runParallelDeltaDeviceTest() {
+  if (parallelRecordComparisonRunning) return;
+  setParallelComparisonBusy(true);
+  showParallelRecordStorageResult('専用データ12件で差分書き込みを検証しています…');
+  try {
+    const report = await runBDeltaDeviceTest();
+    showParallelRecordStorageResult([
+      'B段階差分検証：合格（復元一致）',
+      '検証専用Record 12件／初期複製 ' + report.initialWrites + '件',
+      ...report.reports.map(item =>
+        item.edited + '件変更 → ' + item.writes + '件書込／復元一致／' + item.elapsedMs + 'ms'),
+      '無変更時の書込 ' + report.unchangedWrites + '件',
+      '元のSnapshotは変更していません。検証専用IndexedDBは削除しました。',
+      '通常案件の保存・同期には一切反映していません。'
+    ].join('\n'));
+  } catch (error) {
+    showParallelRecordStorageResult('B段階差分検証：失敗（' +
+      (error?.message || '検証中にエラーが発生しました。') + '）\n通常案件は変更していません。');
+  } finally {
+    setParallelComparisonBusy(false);
   }
 }
 function showParallelRecordStorageStatus() {
@@ -665,6 +693,7 @@ export function bindSyncStatusUi() {
     document.getElementById('runRecordPersistenceDeviceTestButton')?.addEventListener('click', () => void runRecordPersistenceDeviceTest());
     document.getElementById('verifyRecordPersistenceDeviceTestButton')?.addEventListener('click', () => void runRecordPersistenceDeviceTest(true));
     document.getElementById('compareParallelRecordStorageButton')?.addEventListener('click', () => void runParallelRecordStorageComparison());
+    document.getElementById('runBDeltaDeviceTestButton')?.addEventListener('click', () => void runParallelDeltaDeviceTest());
     document.getElementById('copyParallelRecordStorageButton')?.addEventListener('click', () => {
       if (parallelRecordComparisonResult) void navigator.clipboard?.writeText(parallelRecordComparisonResult);
     });
