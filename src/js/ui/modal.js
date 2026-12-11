@@ -33,7 +33,7 @@
  */
 const PROJECT_MODAL_ID = 'sharedProjectModal';
 let projectModalScrollState = null;
-const shouldLockBackground = modal => modal.id === PROJECT_MODAL_ID || modal.dataset.lockBackgroundScroll === '1';
+const shouldLockBackground = modal => modal.id === PROJECT_MODAL_ID || modal.dataset?.lockBackgroundScroll === '1';
 
 function lockProjectModalBackground() {
   if (projectModalScrollState) return;
