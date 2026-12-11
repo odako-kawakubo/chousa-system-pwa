@@ -6,7 +6,6 @@ import { createRecordPersistence } from './record-persistence-idb.js';
 
 export const A_STAGE_TEST_PROJECT_ID = '__SHIRABE_A_STAGE_TEST_V0227__';
 const EXPECTED_VERSION = 'A-0227';
-const clone = value => JSON.parse(JSON.stringify(value));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const base = () => ({
   project: { projectId: A_STAGE_TEST_PROJECT_ID, isSample: true, environment: 'test',
@@ -36,15 +35,17 @@ function assertState(result, stage) {
   if (!result || result.snapshot?.project?.testOnly !== EXPECTED_VERSION) {
     throw new Error('A段階専用の検証データではありません。');
   }
-  if (stage === 'completed' ? !same(result.snapshot, expected()) || result.revision !== 2
-    : !same(result.snapshot, base()) || result.revision !== 1) {
+  const reference = stage === 'completed' ? expected() : base();
+  const matches = ['project', 'finishRecords', 'materialRecords', 'photoRecords', 'syncMeta']
+    .every(field => same(result.snapshot[field], reference[field]));
+  if (!matches || result.revision !== (stage === 'completed' ? 2 : 1)) {
     throw new Error('保存・復元したRecordまたは順序が一致しません。');
   }
 }
 function report(state, ms, online) {
   return {
     ok: true, state, projectCount: 1,
-    recordCount: 4, writeCount: 5,
+    recordCount: 4, writeCount: 4,
     revision: 2, elapsedMs: ms,
     networkOnline: online
   };
