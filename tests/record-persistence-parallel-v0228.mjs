@@ -113,6 +113,34 @@ await assert.rejects(
 await assert.rejects(mirror.queue([{ project: { projectId: 'B-P1' }, finishRecords: [{finishId:'F1'},{finishId:'F1'}], materialRecords:[], photoRecords:[] }])
   .then(x => { if (x.status !== '不一致・反映失敗') throw new Error('did not reject'); throw new Error(x.error); }), /重複/);
 const store = readFileSync(new URL('../src/js/projects/project-store.js', import.meta.url),'utf8');
+{
+  const compile = source => {
+    const sanitized = source.replace(/^import[\\s\\S]*?from\\s+['"][^'"]+['"];?\\s*/gm, '').replace(/^export /gm, '');
+    return new Function('localStorage', 'sampleProject', 'formatSampleProjectName',
+      'syncDiagnosticLog', 'scheduleParallelRecordMirror',
+      sanitized + '\\nreturn { saveProjectSnapshotWithStatus };');
+  };
+  const saved = [];
+  let mirrorCalls = 0;
+  let reject = true;
+  const storage = {
+    setItem(_key, value) { if (reject) throw new Error('quota'); saved.push(value); },
+    getItem() { return null; }
+  };
+  const projectStore = compile(store)(
+    storage, { projectId: 'SAMPLE', isSample: true }, () => '',
+    () => {}, () => { mirrorCalls++; }
+  );
+  let localResult = projectStore.saveProjectSnapshotWithStatus({ project: { projectId: 'B-P1' }, finishRecords: [] });
+  assert.equal(localResult.persisted, false);
+  assert.equal(mirrorCalls, 0, 'localStorage failure must not schedule a shadow write');
+  reject = false;
+  localResult = projectStore.saveProjectSnapshotWithStatus({ project: { projectId: 'B-P1' }, finishRecords: [] });
+  assert.equal(localResult.persisted, true);
+  assert.equal(mirrorCalls, 1, 'only after localStorage success should shadow be scheduled');
+  assert.equal(saved.length, 1);
+}
+
 const ui = readFileSync(new URL('../src/js/ui/sync-ui.js', import.meta.url),'utf8');
 assert.match(store,/void scheduleParallelRecordMirror\(payload\)/);
 assert.ok(store.indexOf('localStorage.setItem(LOCAL_PROJECTS_KEY') < store.indexOf('void scheduleParallelRecordMirror(payload)'));
