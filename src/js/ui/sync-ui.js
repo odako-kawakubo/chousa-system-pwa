@@ -14,6 +14,7 @@ import { measureSnapshotDeltaExperiment } from '../projects/snapshot-delta-bench
 import { runAStageDeviceTest, verifyAStageDeviceTest } from '../projects/record-persistence-device-check.js';
 import { compareParallelRecordStorage, getParallelRecordMirrorStatus } from '../projects/record-persistence-parallel.js';
 import { runBDeltaDeviceTest } from '../projects/parallel-delta-device-check.js';
+import { assessSnapshotTransition } from '../projects/project-snapshot-transition.js';
 import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
@@ -132,6 +133,13 @@ function ensureStorageUsageControls() {
           <button class="btn" id="copyParallelRecordStorageButton" type="button">比較結果をコピー</button></div>
           <div class="hint">実際の案件は編集せず、現在の端末Snapshotを読み取り、IndexedDBへ反映して両方の内容を比較します。アプリ再起動後、および通信を切った状態でアプリを再起動した後にも同じ比較を実行し、データ一致を確認してください。圏外起動そのものは実機操作で判定します。 1件・10件の差分テストは外部接続せず人工Record12件だけを専用IndexedDBで検証し、終了時に削除します。</div>
           <div id="parallelRecordStorageFeedback" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px"></div>
+        </section>
+        <section style="margin-top:16px;padding:12px;border:1px solid var(--border,#ddd);border-radius:8px">
+          <b>C1 移行前の復元安全確認</b>
+          <div class="hint">従来の端末SnapshotとIndexedDBの保存済みRecordを読み取り専用で照合します。不一致・欠損・読込失敗なら切替保留を表示し、修復・自動切替は行いません。Firestore／OneDrive／未送信キューも変更しません。</div>
+          <div style="margin-top:8px"><button class="btn" id="assessSnapshotTransitionButton" type="button">復元・移行準備を確認</button>
+          <button class="btn" id="copySnapshotTransitionButton" type="button">確認結果をコピー</button></div>
+          <div id="snapshotTransitionFeedback" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px"></div>
         </section>
         <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
         <div id="deviceStorageCleanupFeedback" role="status" style="margin-top:8px"></div>
@@ -365,6 +373,36 @@ function showParallelRecordStorageStatus() {
   if (target && !parallelRecordComparisonResult) {
     target.textContent = '自動並行保存の直近状態：' + status.status +
       '／IndexedDB書込Record ' + status.writes + '件';
+  }
+}
+
+let snapshotTransitionRunning = false;
+let snapshotTransitionResult = '';
+async function runSnapshotTransitionAssessment() {
+  if (snapshotTransitionRunning) return;
+  snapshotTransitionRunning = true;
+  const button = document.getElementById('assessSnapshotTransitionButton');
+  const target = document.getElementById('snapshotTransitionFeedback');
+  if (button) button.disabled = true;
+  if (target) target.textContent = '保存済みデータを読み取り、復元内容を照合しています…';
+  try {
+    const report = await assessSnapshotTransition();
+    snapshotTransitionResult = [
+      'C1復元安全確認：' + (report.status === 'ready' ? '一致（移行準備判定のみ）' : '切替保留'),
+      '案件 ' + report.projects + '件／Record ' + report.records + '件',
+      '一致案件 ' + report.matched + '件／欠損 ' + report.missing +
+        '件／不一致 ' + report.mismatched + '件／読込失敗 ' + report.unreadable + '件',
+      report.reason,
+      '通常の復元先はlocalStorageのまま。IndexedDB・同期処理は変更していません。'
+    ].join('\\n');
+  } catch (error) {
+    snapshotTransitionResult = 'C1復元安全確認：失敗（' +
+      (error?.message || '読込時にエラーが発生しました。') +
+      '）\\n通常の復元先はlocalStorageのままです。';
+  } finally {
+    if (target) target.textContent = snapshotTransitionResult;
+    snapshotTransitionRunning = false;
+    if (button) button.disabled = false;
   }
 }
 
@@ -694,6 +732,10 @@ export function bindSyncStatusUi() {
     document.getElementById('verifyRecordPersistenceDeviceTestButton')?.addEventListener('click', () => void runRecordPersistenceDeviceTest(true));
     document.getElementById('compareParallelRecordStorageButton')?.addEventListener('click', () => void runParallelRecordStorageComparison());
     document.getElementById('runBDeltaDeviceTestButton')?.addEventListener('click', () => void runParallelDeltaDeviceTest());
+    document.getElementById('assessSnapshotTransitionButton')?.addEventListener('click', () => void runSnapshotTransitionAssessment());
+    document.getElementById('copySnapshotTransitionButton')?.addEventListener('click', () => {
+      if (snapshotTransitionResult) void navigator.clipboard?.writeText(snapshotTransitionResult);
+    });
     document.getElementById('copyParallelRecordStorageButton')?.addEventListener('click', () => {
       if (parallelRecordComparisonResult) void navigator.clipboard?.writeText(parallelRecordComparisonResult);
     });
