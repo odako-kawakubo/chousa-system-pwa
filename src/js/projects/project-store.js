@@ -57,7 +57,13 @@ function persistLocalProjects(source = 'unspecified') {
     localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(payload));
     localSnapshotWriteError = null;
     // B段階の並行保存はlocalStorageの確定後にのみ非同期起動。ACK/同期の判定に利用しない。
-    void scheduleParallelRecordMirror(payload);
+    try {
+      if (typeof scheduleParallelRecordMirror === 'function') {
+        void scheduleParallelRecordMirror(payload);
+      }
+    } catch {
+      // 影の保存失敗で従来のlocalStorage保存成功を取り消してはならない。
+    }
     syncDiagnosticLog('LOCAL_SNAPSHOT_PERSIST_OK', {
       source,
       projects: payload.map((entry) => ({
