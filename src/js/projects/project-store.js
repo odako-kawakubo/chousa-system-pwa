@@ -197,11 +197,18 @@ export function saveProjectSnapshotWithStatus(options) {
 export function saveProjectSnapshotWithMirrorCheck(options) {
   const result = saveProjectSnapshotWithStatus(options);
   if (!result.persisted || options?.project?.isSample) return result;
-  void scheduleSnapshotMirrorAudit({
-    mirror: getSharedParallelRecordMirror(),
-    source: options.source || '',
-    log: syncDiagnosticLog
-  });
+  try {
+    void scheduleSnapshotMirrorAudit({
+      mirror: getSharedParallelRecordMirror(),
+      source: options.source || '',
+      log: syncDiagnosticLog
+    });
+  } catch (error) {
+    // IndexedDB非対応・初期化エラーでも、確定済みの旧Snapshotを失敗扱いにしない。
+    syncDiagnosticLog('C2_MIRROR_AUDIT_ERROR', {
+      source: options.source || '', message: error?.message || String(error)
+    });
+  }
   return result;
 }
 
