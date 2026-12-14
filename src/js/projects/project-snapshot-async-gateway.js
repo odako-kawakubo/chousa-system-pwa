@@ -1,10 +1,10 @@
 /**
  * C2前半: 非同期の保存完了・復元・削除を検証可能な共通入口。
- * 現行のproject-store / 同期ACK / 起動復元へは未接続。
+ * 通常保存との接続時にも、同期ACKや起動復元は旧経路を維持する。
  * 旧localStorageと未送信キューの切替・削除を行わず、C2後半のためのAPI契約を確立する。
  */
 import { createRecordPersistence } from './record-persistence-idb.js';
-import { createParallelRecordMirror } from './record-persistence-parallel.js';
+import { getSharedParallelRecordMirror } from './record-persistence-parallel.js';
 
 const TYPES = ['finishRecords', 'materialRecords', 'photoRecords'];
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -33,7 +33,7 @@ function checkedSnapshots(snapshots) {
 
 /**
  * 明示的に注入されたDBだけを使用。実アプリの自動保存とは別の入口。
- * 他の非同期書込との直列化はC2後半の統合作業で必須。
+ * 通常保存が使用するB段階の共有キューを指定し、独立した書込経路を作らない。
  */
 export function createProjectSnapshotAsyncGateway({ persistence, mirror } = {}) {
   if (!persistence || !mirror) throw new Error('保存APIと並行保存APIが必要です。');
@@ -106,11 +106,11 @@ export function createProjectSnapshotAsyncGateway({ persistence, mirror } = {}) 
   return { persistVerified, restoreVerified, removeVerified };
 }
 
-/** C2後半用factory。現段階では呼び出し元から明示実行しない限りDBを開かない。 */
+/** 通常保存と同じ影保存キューを共有するfactory。明示操作があるまでDBを開かない。 */
 export function createDefaultProjectSnapshotAsyncGateway() {
   const persistence = createRecordPersistence();
   return createProjectSnapshotAsyncGateway({
     persistence,
-    mirror: createParallelRecordMirror({ persistence })
+    mirror: getSharedParallelRecordMirror()
   });
 }
