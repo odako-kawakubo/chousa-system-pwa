@@ -88,7 +88,7 @@ await assert.rejects(gateway.persistVerified(original,{
   readSourceToken:()=>++calls===1?sourceToken:'newer-token'
 }),/保存確認中/);
 sourceToken='stable';
-await assert.rejects(gateway.removeVerified('C2-A',{expectedRevision:3}),/安全確認/);
+assert.throws(() => gateway.removeVerified('C2-A',{expectedRevision:3}),/安全確認/);
 await assert.rejects(gateway.removeVerified('C2-A',{
   expectedRevision:3,canRemove:async()=>false
 }),/拒否/);
