@@ -210,6 +210,32 @@ export function createRecordPersistence({ idbFactory = globalThis.indexedDB } = 
         });
       } finally { db.close(); }
     },
+    /**
+     * C2準備: 案件メタと所属Recordを一つのIndexedDB transactionで削除。
+     * 現在の案件削除操作には未接続。呼び出し元は実データと未送信を照合してから使う。
+     * revision不一致時は削除せず拒否し、他案件のRecordは保持する。
+     */
+    async removeProject(projectId, { expectedRevision } = {}) {
+      validProjectId(projectId);
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+        throw new Error('削除には確認済みのrevisionが必要です。');
+      }
+      const db = await openDb(idbFactory);
+      try {
+        return await inTransaction(db, 'readwrite', (projects, records, done, abort) => {
+          callGet(projects, projectId, current => {
+            if (!current) { done({ removed: false, recordDeletes: 0 }); return; }
+            if (current.revision !== expectedRevision) throw new Error('削除対象の保存revisionが一致しません。');
+            callAll(records, rows => {
+              const owned = rows.filter(row => Array.isArray(row.key) && row.key[0] === projectId);
+              owned.forEach(row => records.delete(row.key));
+              projects.delete(projectId);
+              done({ removed: true, recordDeletes: owned.length });
+            }, abort);
+          }, abort);
+        });
+      } finally { db.close(); }
+    },
     async restoreProject(projectId) {
       validProjectId(projectId);
       const db = await openDb(idbFactory);
