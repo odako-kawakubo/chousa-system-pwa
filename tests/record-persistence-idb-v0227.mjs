@@ -185,6 +185,24 @@ await assert.rejects(persistence.initializeProject({
   finishRecords: [{ finishId: 'F1' }, { finishId: 'F1' }]
 }), /重複/);
 
+// C2 preparation: project+Record removal must be revision-guarded and atomic.
+await assert.rejects(reopened.removeProject('MOCK-001', { expectedRevision: 3 }), /revision/);
+assert.equal((await reopened.restoreProject('MOCK-001')).revision, 4);
+factory.failNext();
+await assert.rejects(reopened.removeProject('MOCK-001', { expectedRevision: 4 }), /simulated storage failure/);
+assert.equal((await reopened.restoreProject('MOCK-001')).revision, 4);
+await assert.rejects(reopened.removeProject('MOCK-001'), /revision/);
+factory.takeWrites();
+const removal = await reopened.removeProject('MOCK-001', { expectedRevision: 4 });
+assert.equal(removal.removed, true);
+assert.equal(removal.recordDeletes, 5);
+assert.equal(await reopened.restoreProject('MOCK-001'), null);
+assert.deepEqual((await reopened.restoreProject('MOCK-002')).snapshot, second);
+const removedWrites = factory.takeWrites();
+assert.equal(removedWrites.filter(x => x.startsWith('delete:records')).length, 5);
+assert.equal(removedWrites.filter(x => x.startsWith('delete:projects')).length, 1);
+assert.deepEqual(await reopened.removeProject('MOCK-001', { expectedRevision: 4 }), { removed:false, recordDeletes:0 });
+
 // No automatic integration with current localStorage or sync.
 const code = readFileSync(new URL('../src/js/projects/record-persistence-idb.js', import.meta.url), 'utf8');
 assert.ok(!code.includes('localStorage.'));
