@@ -111,7 +111,8 @@ assert.throws(()=>gateway.persistVerified([],{expectedSourceToken:'a',readSource
 const source=readFileSync(new URL('../src/js/projects/project-snapshot-async-gateway.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/saveProjectSnapshotWithStatus|acknowledgeUnsentEntries|updateProjectSyncMetaWithStatus/);
 assert.match(source,/createRecordPersistence\(\)/);
-assert.match(source,/createParallelRecordMirror/);
+assert.match(source,/getSharedParallelRecordMirror/);
+assert.doesNotMatch(source,/createParallelRecordMirror\(/);
 const sw=readFileSync(new URL('../src/service-worker.js',import.meta.url),'utf8');
 assert.match(sw,/\.\/js\/projects\/project-snapshot-async-gateway\.js/);
 console.log('C2 async gateway: completion awaits verified restoration, stale source rejection, delete guards and isolation PASS');
