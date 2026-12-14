@@ -5,7 +5,7 @@
   */
 export const appConfig = {
   appName: '調査システムPWA',
-  version: '0.2.2.10',
+  version: '0.2.2.11',
   revision: '',
   mode: 'stable'
 };
