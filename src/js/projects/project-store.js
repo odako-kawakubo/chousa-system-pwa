@@ -9,6 +9,7 @@
 import { sampleProject, formatSampleProjectName } from '../demo/sample-project.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { scheduleParallelRecordMirror, getSharedParallelRecordMirror } from './record-persistence-parallel.js';
+import { scheduleSnapshotMirrorAudit } from './project-snapshot-mirror-audit.js';
 
 const LOCAL_PROJECTS_KEY = 'chousa-local-projects-v0161b';
 
@@ -196,30 +197,10 @@ export function saveProjectSnapshotWithStatus(options) {
 export function saveProjectSnapshotWithMirrorCheck(options) {
   const result = saveProjectSnapshotWithStatus(options);
   if (!result.persisted || options?.project?.isSample) return result;
-  let snapshotToken;
-  let frozen;
-  try {
-    snapshotToken = localStorage.getItem(LOCAL_PROJECTS_KEY);
-    if (snapshotToken === null) throw new Error('端末Snapshotがありません。');
-    frozen = JSON.parse(snapshotToken);
-    if (!Array.isArray(frozen)) throw new Error('端末Snapshotが案件配列ではありません。');
-  } catch (error) {
-    syncDiagnosticLog('C2_MIRROR_AUDIT_ERROR', { source: options.source || '', message: error?.message || String(error) });
-    return result;
-  }
-  void getSharedParallelRecordMirror().inspect(frozen).then(report => {
-    const unchanged = localStorage.getItem(LOCAL_PROJECTS_KEY) === snapshotToken;
-    syncDiagnosticLog('C2_MIRROR_AUDIT', {
-      source: options.source || '',
-      status: !unchanged ? 'stale' : report.equal ? 'matched' : 'mismatched',
-      projects: report.projects,
-      records: report.records,
-      mismatches: report.mismatches
-    });
-  }).catch(error => {
-    syncDiagnosticLog('C2_MIRROR_AUDIT_ERROR', {
-      source: options.source || '', message: error?.message || String(error)
-    });
+  void scheduleSnapshotMirrorAudit({
+    mirror: getSharedParallelRecordMirror(),
+    source: options.source || '',
+    log: syncDiagnosticLog
   });
   return result;
 }
