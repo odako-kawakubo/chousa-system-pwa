@@ -133,6 +133,14 @@ export function scheduleParallelRecordMirror(snapshots) {
     return Promise.resolve({ status: '不一致・反映失敗' });
   }
 }
+/**
+ * C2接続用: B段階で使用中の同一キューを共有する。
+ * 別インスタンスによるrevision競合を回避し、通常保存の成功判定は変更しない。
+ */
+export function getSharedParallelRecordMirror() {
+  return getMirror();
+}
+
 export function getParallelRecordMirrorStatus() {
   return singleton?.getStatus() || { status: '未実施', error: '', projects: 0, records: 0, writes: 0, elapsedMs: 0 };
 }
