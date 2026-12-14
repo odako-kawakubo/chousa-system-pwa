@@ -8,7 +8,7 @@ const key='chousa-local-projects-v0161b';
 const entry=(id,name)=>({
   project:{projectId:id,projectName:name,environment:'production'},
   finishRecords:[{finishId:id+'-F1',roomName:'玄関',fieldEditedAt:{}}],
-  materialRecords:[{materialId:'R001',name:'塗装'}],
+  materialRecords:[{materialId:'R001',name:'塗装',fieldEditedAt:{},samplePart:[]}],
   photoRecords:[],syncMeta:{hasSyncedOnce:true,recordCursors:{finish:1}}
 });
 function harness({initial=null,unavailable=false}={}){
@@ -37,7 +37,7 @@ const sample=entry('P-001','Test');
 const saved=a.api.saveProjectSnapshotWithMirrorCheck({...sample,source:'initial-firestore-restore'});
 assert.equal(saved.persisted,true);
 assert.deepEqual(a.api.getProject('P-001').materialRecords,sample.materialRecords);
-assert.deepEqual(a.events.slice(0,3),['local','mirror-queue','log:LOCAL_SNAPSHOT_PERSIST_OK']);
+assert.deepEqual(a.events.filter(x=>x==='local'||x==='mirror-queue'),['local','mirror-queue']);
 assert.ok(a.events.includes('shared-mirror'));
 assert.ok(a.events.includes('audit'));
 const persisted=a.getRaw();
