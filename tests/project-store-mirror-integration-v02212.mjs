@@ -65,5 +65,5 @@ assert.equal(fallback.persisted,true,'IndexedDB not available must not invalidat
 assert.equal(noIdb.events.includes('audit'),false);
 assert.ok(noIdb.events.includes('log:C2_MIRROR_AUDIT_ERROR'));
 assert.equal(noIdb.api.getProject('P-002').project.projectName,'Legacy');
-assert.match(readFileSync(new URL('../src/js/projects/project-controller.js',import.meta.url),'utf8'),/saveProjectSnapshotWithMirrorCheck/);
+assert.match(readFileSync(new URL('../src/js/projects/project-controller.js',import.meta.url),'utf8'),/await saveProjectSnapshotWithVerifiedMirror/);
 console.log('C2 store integration: durable original, actual remote save, offline/restart, quota rollback, cursor rollback and IDB fallback PASS');
