@@ -22,7 +22,7 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：v68.2.1 枚数表示・旧形式処理の整理】2026-12-15／develop CI合格・レビュー公開承認待ち
+### 【単体カメラ：v68.2.1 枚数表示・旧形式処理の整理】2026-12-15／レビューPages配信成功・実機確認待ち
 - **承認**：ユーザー「そうだね開発版の方で68.2.1から始めよう旧式の整理と一緒に」。撮影画面左上の全案件写真枚数を写真状態通知に連動させる修正、および既存データを破損させない範囲で不要な旧Base64形式処理を整理する。旧形式の最後の1案件はユーザー端末で手動削除成功と報告。**ただし他端末の残存状況は未検証**のため、誤った上書き・送信・自動削除を防ぐ最小限の旧形式検出と保護は残す。旧形式データの自動変換・削除はしない。撮影・取り込みの一時DataURL→Blob変換は現役機能として保持。
 - **原因**：`js/photo-utils.js` の `updatePhotoCount` は `capturedPhotos.length` を表示するが、案件削除で `PhotoState.deleteMany` がpublishする `delete` イベントを購読していない。通常削除・撮影時は画面から明示呼出ししている。旧形式の容量計算 `photo-store.js` の `legacyBytes` は依存元の確認後削除対象。
 - **対象**：`js/photo-utils.js` を中心に写真追加・削除・再読込・選択で表示更新、重複呼び出しを整理。旧形式専用の不要計算・分岐は使用箇所を検証して整理。対応するテスト、v68.2.1の `version.json`・`js/app-version.js`・`service-worker.js` の整合更新。現行 develop=`ebb149da14a2a24a298c27e4fa073e4677fc9f4d`（v68.2.0）、review/v65.1も同SHA、main=`179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）。GitHub読取・書込権限あり、Actions結果取得可。develop pushはCIのみ、review/v65.1とmain pushは公開を起動するため今回は触れない。
@@ -30,6 +30,8 @@
 
 - **実装結果（2026-12-15）**：カメラrepo develop `c4ce136e7655aec6339e3cf24b080dd2c2ee2680`（v68.2.1）。`js/photo-utils.js` の左上写真枚数を `PhotoState.subscribe` のadd/delete/reload/selection/selection-manyに集約。撮影 `js/camera.js`、写真取り込み `js/photo-import.js`、アルバム `js/photo-album.js`、編集 `js/photo-viewer.js`、初期読込 `photo-utils.js` で重複していた直接updatePhotoCount呼出しを廃止。`js/photo-store.js` では依存のない旧Base64用legacyBytes推定処理を除去し、`js/case-cleanup.js` で未使用のlegacyCount集計を除去。**他端末の旧形式残存は確認できないため**legacyStorage識別・旧データ上書き禁止・送信禁止・手動案件削除の保護経路は安全のため維持。既存写真の自動削除・データ変換は一切していない。撮影/取り込み時の一時DataURL変換は現行機能なので維持。
 - **テストと状態**：新規 `tests/photo-count-state.mjs` で実際のPhotoStateとCaseCleanupを組み合わせ、案件削除2→1枚、写真追加1→2枚、reloadで保持、通常削除2→1枚、選択更新が購読経由で反映されることを検証。`.github/workflows/develop-checks.yml` に追加。最終CI [49490481898](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49490481898) でNode.js 22/24両方success（構文・写真保存・OneDrive・PWA・その他既存回帰も合格）。`version.json`/`js/app-version.js`/`service-worker.js` は68.2.1で整合。develop最終SHAは上記。main=`179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）、review/v65.1=`ebb149da14a2a24a298c27e4fa073e4677fc9f4d`（v68.2.0）で変更なし、公開未実施。実機確認は未実施。次はv68.2.1レビュー公開の個別承認を得ること。
+
+- **レビュー公開（2026-12-15）**：ユーザー「おけそしたら公開していこう」でv68.2.1のレビュー公開を個別承認。カメラ develop=`c4ce136e7655aec6339e3cf24b080dd2c2ee2680`、CI [49490481898](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49490481898) はNode.js 22/24ともsuccess、review/v65.1は旧 `ebb149da14a2a24a298c27e4fa073e4677fc9f4d` から12コミット ahead/0 behindを確認。更新前にreview-pages.ymlのreview/v65.1 pushでPages公開が起動することを確認し、expected_sha付き非force fast-forwardでレビューを対象SHAへ更新。公開Actions [49495502028](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49495502028) completed/success、Deploy to GitHub Pagesステップsuccess。レビューURL `https://odako-kawakubo.github.io/electronic-board-camera/review/`。main=`179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）維持、**本番未更新**。実URLのHTTPバージョン検証、iPhoneでの更新・撮影・案件削除後カウントなどの実機操作は未確認。次はユーザー実機確認を経て正式版確定・本番公開を別途承認。旧形式の残存端末は未確認のため安全ガード維持。
 
 ### 【単体カメラ：v68.2.0レビュー／v68.2本番公開】2026-12-15／新規手動実行で本番Pages配信成功・実機確認待ち
 - **承認**：ユーザー「レビューを68.2.0で 本番を68.2で公開しよう」により、カメラのレビュー・本番公開を個別承認。旧形式案件の手動削除、互換処理撤去は実施対象外。
