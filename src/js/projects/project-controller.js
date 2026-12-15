@@ -15,7 +15,7 @@ import {
   getProject,
   getProjectList,
   saveProjectSnapshot,
-  saveProjectSnapshotWithMirrorCheck,
+  saveProjectSnapshotWithVerifiedMirror,
   getProjectSyncMeta,
   updateProjectFieldsWithStatus
 } from './project-store.js';
@@ -448,7 +448,7 @@ async function openFirestoreProjectSession(target) {
         },
         source: 'initial-firestore-restore'
       };
-      const restoredSave = saveProjectSnapshotWithMirrorCheck(restored);
+      const restoredSave = await saveProjectSnapshotWithVerifiedMirror(restored);
       if (!restoredSave.persisted) {
         const error = new Error('Firestoreから受信した案件データを端末へ保存できませんでした。同期位置は更新していません。');
         error.name = 'ProjectSnapshotStorageError';
@@ -487,7 +487,7 @@ async function openFirestoreProjectSession(target) {
       }
 
       if (replacedFullType) {
-        const fullSave = saveProjectSnapshotWithMirrorCheck({
+        const fullSave = await saveProjectSnapshotWithVerifiedMirror({
           project,
           finishRecords: finishRecordStore.exportSnapshot(),
           materialRecords: materialRecordStore.exportSnapshot(),
