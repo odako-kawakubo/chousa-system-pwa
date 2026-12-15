@@ -10,6 +10,7 @@ import { sampleProject, formatSampleProjectName } from '../demo/sample-project.j
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { scheduleParallelRecordMirror, getSharedParallelRecordMirror } from './record-persistence-parallel.js';
 import { scheduleSnapshotMirrorAudit } from './project-snapshot-mirror-audit.js';
+import { createDefaultProjectStorageTransitionGate } from './project-storage-transition-gate.js';
 
 const LOCAL_PROJECTS_KEY = 'chousa-local-projects-v0161b';
 
@@ -210,6 +211,42 @@ export function saveProjectSnapshotWithMirrorCheck(options) {
     });
   }
   return result;
+}
+
+/**
+ * C4段階的接続: Firestore初回/full-type復元の後続処理を、
+ * 旧Snapshotの永続化とIndexedDB再読込一致の両方が確定するまで待機させる。
+ * 従来Snapshot・未送信キューは保持。既存の同期保存APIは変えない。
+ * IDB不一致/容量不足/保存中の別編集では失敗扱いとし、同期位置を前進させない。
+ * 旧Snapshotがすでに保存されているため、失敗時に古い内容へ巻き戻さない。
+ */
+export async function saveProjectSnapshotWithVerifiedMirror(options, {
+  createGate = createDefaultProjectStorageTransitionGate,
+  storage = globalThis.localStorage
+} = {}) {
+  const result = saveProjectSnapshotWithMirrorCheck(options);
+  if (!result.persisted || options?.project?.isSample) return result;
+  try {
+    const raw = storage.getItem(LOCAL_PROJECTS_KEY);
+    if (typeof raw !== 'string') throw new Error('旧Snapshotが見つかりません。');
+    const snapshots = JSON.parse(raw);
+    if (!Array.isArray(snapshots)) throw new Error('旧Snapshotの形式が不正です。');
+    const verified = await createGate().persistVerified(snapshots);
+    if (verified?.persisted !== true || verified?.verified !== true) {
+      throw new Error('IndexedDBの保存完了が確認できませんでした。');
+    }
+    if (storage.getItem(LOCAL_PROJECTS_KEY) !== raw) {
+      throw new Error('IndexedDBの確認中に旧Snapshotが更新されました。');
+    }
+    syncDiagnosticLog('C4_VERIFIED_SAVE_OK', { source: options?.source || '' });
+    return { ...result, idbVerified: true };
+  } catch (error) {
+    syncDiagnosticLog('C4_VERIFIED_SAVE_BLOCKED', {
+      source: options?.source || '', message: error?.message || String(error)
+    });
+    return { ...result, persisted: false, localPersisted: true,
+      idbVerified: false, error: error?.message || String(error) };
+  }
 }
 
 /** Operations requiring a durable snapshot must not continue on storage failure. */
