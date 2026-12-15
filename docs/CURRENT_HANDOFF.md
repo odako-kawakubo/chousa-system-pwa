@@ -22,7 +22,7 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：v68.2.2 旧形式コード全体整理】2026-12-15／develop CI合格・レビュー公開承認待ち
+### 【単体カメラ：v68.2.2 旧形式コード全体整理】2026-12-15／レビューPages配信成功・実機確認待ち
 - **承認・範囲**：ユーザー「そしたら旧式に関するコード解析していらないものを整理していこうか」「2.2にしても2.1の修正は引き継ぐでしょ？」「おけそれじゃあ進めていこう」。v68.2.1の現行developを基準に全JS/HTML/SW/テストを横断し、旧形式固有の不要な互換フィールド・処理・関連説明を整理し、v68.2.2へ改番、CI合格まで進める。レビュー・本番公開、アプリ更新PWA不具合の修正、端末DBの自動移行/削除、OneDrive上のファイル変更は対象外。
 - **作業前照合**：カメラdevelop/review/v65.1とも `c4ce136e7655aec6339e3cf24b080dd2c2ee2680`（v68.2.1）、main `179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）。カメラGitHub読書き権限あり・Actionsログ/結果取得可能。develop pushはdevelop-checks.ymlのCIのみ、review/v65.1 pushとmain pushはPages自動公開（今回は触れない）。
 - **全体追跡の結果**：現行写真のOneDrive状態はoriginal/completedの別々のstatus/itemId/revisionが正本。旧三項目 `uploadStatus`/`uploadedAt`/`oneDriveItemId` は `photo-record.js` 生成、`photo-store.js` 同期state、`photo-onedrive-sync.js` aggregatePatch、`photo-viewer.js` 編集リセットに二重保持されているが、他の現行JSから参照されない。これらをコードから整理し、既存DBフィールドは必要な保存操作時に自然に除外する（データの一括改変はしない）。`legacyStorage` の読み取り/上書き停止/送信停止/通常削除拒否/案件手動削除ガードは、他端末で旧レコードが残っている可能性があるため維持する。`baseDataUrl` と `dataUrlToBlob` は現行の画像取込と看板編集に必要なので保持。`README.md` 旧版履歴と現行仕様の区別も見直す。
@@ -32,6 +32,8 @@
 - **維持した保護**：`photo-store.js`の`legacyStorage`識別と旧行誤上書き禁止、`photo-state.js`の旧画像読み込み回避/通常削除拒否、`photo-onedrive-sync.js`の旧形式送信禁止、`case-cleanup.js`の手動整理ガード、`storage-manager.js`のBlob専用容量集計を維持。写真取込/看板修正に使う一時的DataURL→Blob変換も現行機能として維持。他端末の旧形式残存は未確認。
 - **テスト**：`tests/photo-blob-store.mjs`に新規レコードが旧3フィールドを生成しないこと、古いレコードから通常更新した際に両Storeに旧フィールドが再保存されないことの検証を追加。`tests/photo-blob-sync.mjs`に送信後の旧3フィールド非生成を追加。最終GitHub Actions [49497348413](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49497348413) はNode.js22/24両方success（既存写真保存・旧写真保護・送信rev整合・案件整理・カウンター・PWA等のテスト含む）。版番号3ファイル `version.json`/`js/app-version.js`/`service-worker.js` はv68.2.2で整合。途中の版番号のみ不整合で失敗したCIもあるが最終対象コミットは全合格。
 - **公開・現在地**：develop=`6426ed0243980bbd280a1d5183fe60b6338e5a3d`、review/v65.1=`c4ce136e7655aec6339e3cf24b080dd2c2ee2680`（v68.2.1）、main=`179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）でレビュー・本番の更新なし。実機での旧形式残存/送信検証は未実施。次はv68.2.2レビュー公開の個別承認を求め、公開後に実機確認する。
+
+- **レビュー公開（2026-12-15）**：ユーザー「はやいなうんおねがい」でv68.2.2レビュー公開を個別承認。カメラdevelop SHA `6426ed0243980bbd280a1d5183fe60b6338e5a3d`、CI [49497348413](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49497348413) Node22/24 success。review/v65.1旧SHA `c4ce136e7655aec6339e3cf24b080dd2c2ee2680` からahead12/behind0、review-pages.ymlはreview/v65.1 pushでPages自動公開、mainは今回未変更と事前確認。expected_sha付き非force fast-forwardを実行し、review/v65.1を対象SHAに更新。レビュー公開Actions [49497745643](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49497745643) completed/success、レビューURL `https://odako-kawakubo.github.io/electronic-board-camera/review/`。mainは`179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）のままで本番未変更。実URLの独立HTTP版番号検証、iPhone実機での更新・写真保存・OneDrive送信・看板編集は未確認。次はユーザー実機確認、正式版確定・本番公開はそれぞれ別承認。
 
 ### 【単体カメラ：v68.2.1 枚数表示・旧形式処理の整理】2026-12-15／レビューPages配信成功・実機確認待ち
 - **承認**：ユーザー「そうだね開発版の方で68.2.1から始めよう旧式の整理と一緒に」。撮影画面左上の全案件写真枚数を写真状態通知に連動させる修正、および既存データを破損させない範囲で不要な旧Base64形式処理を整理する。旧形式の最後の1案件はユーザー端末で手動削除成功と報告。**ただし他端末の残存状況は未検証**のため、誤った上書き・送信・自動削除を防ぐ最小限の旧形式検出と保護は残す。旧形式データの自動変換・削除はしない。撮影・取り込みの一時DataURL→Blob変換は現役機能として保持。
