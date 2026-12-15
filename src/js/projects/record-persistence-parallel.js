@@ -75,9 +75,16 @@ export function createParallelRecordMirror({ persistence = createRecordPersisten
     if (!equalSnapshot(result?.snapshot, snapshot)) throw new Error('IndexedDB差分保存後のデータが一致しません。');
     return { writes: recordWrites, init: false };
   }
-  function queue(snapshots) {
-    // Snapshotの参照を保持せず、従来のlocalStorage書込成功時点の内容を固定する。
-    const frozen = copy(snapshots);
+  function queue(snapshots, { projectId = null } = {}) {
+    // C4では対象案件だけを確定する。従来のB段階・C3検証は全案件処理を維持する。
+    // 処理開始前にSnapshotを固定し、旧同期書込との直列キューを共有する。
+    const selected = projectId === null
+      ? snapshots
+      : snapshots.filter(snapshot => snapshot?.project?.projectId === projectId);
+    if (projectId !== null && (typeof projectId !== 'string' || !projectId || selected.length !== 1)) {
+      return Promise.resolve({ status: '不一致・反映失敗', error: '検証対象案件のSnapshotがありません。' });
+    }
+    const frozen = copy(selected);
     const task = pending.catch(() => {}).then(async () => {
       const start = clock();
       let writes = 0;
@@ -126,9 +133,9 @@ function getMirror() {
   return singleton;
 }
 /** localStorage保存成功の後にのみ呼び出す。戻り値を既存保存成否には使用しない。 */
-export function scheduleParallelRecordMirror(snapshots) {
+export function scheduleParallelRecordMirror(snapshots, { projectId = null } = {}) {
   try {
-    return getMirror().queue(snapshots);
+    return getMirror().queue(snapshots, { projectId });
   } catch {
     return Promise.resolve({ status: '不一致・反映失敗' });
   }
