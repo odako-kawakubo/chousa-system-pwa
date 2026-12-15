@@ -108,5 +108,5 @@ assert.doesNotMatch(transition,/initializeProject\(/);
 assert.match(store,/localStorage\.setItem\(LOCAL_PROJECTS_KEY,/);
 assert.match(store,/loadLocalProjects\(\)/);
 assert.match(queue,/localStorage\.setItem\(STORAGE_KEY,/);
-assert.equal(JSON.parse(fsRead('src/version.json')).version,'0.2.2.13');
+assert.equal(JSON.parse(fsRead('src/version.json')).version,'0.2.2.14');
 console.log('C1 read-only migration readiness: legacy valid/invalid/missing, IDB match/stale/missing/unreadable, restart, concurrency and no writes PASS');
