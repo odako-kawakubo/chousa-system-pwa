@@ -22,6 +22,12 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【単体カメラ：v68.2 本番公開前準備】2026-12-15／develop版番号調整・CI確認中
+- **承認・範囲**：ユーザー「おっけ本番公開前まで進めていこう」により、レビュー確認済みv68.1.4を基に正式版候補v68.2の番号整合・既存テスト・本番公開承認待ちまで承認。mainへの反映、レビュー再公開、旧形式案件の端末内削除、互換コード撤去は含まれない。
+- **GitHub・公開条件**：カメラrepo読取・push権限・Actions確認可。develop pushは `.github/workflows/develop-checks.yml` でNode22/24自動テストのみ。review/v65.1 pushはreview Pages公開、main pushは本番Pages公開。作業開始時main=`5db661f339d14017a44329925d62ef02a64cf803`、review/v65.1=`72fef60c18eacf3a1b0f7ccfc08edebd12eef0e4`、developも同SHA。main..develop ahead53/behind0（既存レビュー変更を含む）。
+- **実施済み**：カメラdevelopの `version.json`・`js/app-version.js`・`service-worker.js` の旧版68.1.4表記とキャッシュ名を68.2へ改番。最終書込コミット `179e5854c92cc494104b2d285f5ca21cab03af37`。今回アプリ挙動、PhotoStore、OneDrive、削除ガードは変更なし。main/reviewブランチは更新していない。
+- **未完了**：最終CI [49485515396](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49485515396) Node22/24結果を確認し、全合格した対象SHAと本番公開の個別承認をユーザーへ提示する。外部HTTP配信・iPhoneの実機削除動作は未確認。本番公開・旧形式案件削除・互換撤去は未実施。
+
 ### 【単体カメラ：旧形式1案件の端末手動削除許可】2026-12-14／develop v68.1.4 CI合格・レビュー公開承認待ち
 - **ユーザー承認と実際の前提**：旧形式案件は残り1件で写真も本人確認済み、今後旧形式写真は増えず「削除していい」。対象はユーザーが過去案件整理から手動選択した、caseIdが確定する旧形式写真を含む案件の端末内削除。旧形式のOneDrive送信照合のみ必須判定から除外し、警告付き最終確認を行う。新形式の送信済み／画像整合性、現在作業中案件／セッション不明／送信処理中のブロックは維持。通常のアルバム削除には旧形式解禁を波及させない。自動削除・OneDrive上の削除・形式変換・案件番号の変更・未紐付け旧写真の件名推測削除は行わない。
 - **原因と実装対象**：現行js/case-cleanup.jsのlegacyStorage一律blockedと、js/photo-state.jsのdeleteManyでの旧形式拒否が二重にある。PhotoStore.deletePhotoは写真、同期、Blob実体のIndexedDB削除を同一transactionで行う。修正対象はcase-cleanup.js、photo-state.js、対応テスト。写真破損防止、写真が残った場合は案件メタ情報を残して再試行可能にする。レビュー公開・本番公開は別承認。
