@@ -118,4 +118,9 @@ const source=readFileSync(new URL('../src/js/projects/project-storage-transition
 assert.doesNotMatch(source,/\.setItem\(|\.removeItem\(|acknowledgeUnsentEntries\(/);
 assert.match(source,/getSharedParallelRecordMirror\(\)/);
 assert.match(readFileSync(new URL('../src/service-worker.js',import.meta.url),'utf8'),/project-storage-transition-gate\.js/);
+const ui=readFileSync(new URL('../src/js/ui/sync-ui.js',import.meta.url),'utf8');
+assert.match(ui,/checkPreferredProjectRestoreButton/);
+assert.match(ui,/createDefaultProjectStorageTransitionGate\(\)\.restorePreferred\(\)/);
+assert.match(ui,/copyPreferredProjectRestoreButton/);
+assert.match(ui,/読取専用の検証/);
 console.log('C3 guarded IndexedDB preference: matched, missing/stale fallback, unsent/source concurrency, persistence failure, offline restart and no legacy changes PASS');
