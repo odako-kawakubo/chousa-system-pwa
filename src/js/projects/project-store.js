@@ -222,7 +222,7 @@ export function saveProjectSnapshotWithMirrorCheck(options) {
  */
 export async function saveProjectSnapshotWithVerifiedMirror(options, {
   createGate = createDefaultProjectStorageTransitionGate,
-  storage = globalThis.localStorage
+  storage = localStorage
 } = {}) {
   const result = saveProjectSnapshotWithMirrorCheck(options);
   if (!result.persisted || options?.project?.isSample) return result;
