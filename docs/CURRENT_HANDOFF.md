@@ -22,11 +22,12 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：v68.2.0レビュー／v68.2本番公開】2026-12-15／ユーザー両方公開承認・レビューCI検証中
-- **個別承認と範囲**：ユーザー「レビューを68.2.0で 本番を68.2で公開しよう」。レビュー／本番の両方の公開を明示承認。対象はカメラrepoのみ。旧形式1案件の手動削除、互換処理の撤去は今回実施しない。
-- **開始状態と公開経路**：カメラmain `5db661f339d14017a44329925d62ef02a64cf803`、review/v65.1 `72fef60c18eacf3a1b0f7ccfc08edebd12eef0e4`、develop `179e5854c92cc494104b2d285f5ca21cab03af37`。main...develop ahead56/behind0、書き込み権限あり。developはCIのみ、review/v65.1 pushでreview-pages.yml、main pushでpages.ymlが公開する。両公開ワークフローはmainとreview/v65.1を合わせたPages artifactを出すため、公開操作は直列に行う。
-- **対応**：本番用v68.2はCI全合格のdevelopコミット `179e5854c92cc494104b2d285f5ca21cab03af37` に固定。続いてdevelopの `version.json`・`js/app-version.js`・`service-worker.js` をレビュー用68.2.0へ変更、コミット `ebb149da14a2a24a298c27e4fa073e4677fc9f4d`。レビュー側CI [49486534173](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49486534173) 実行中。CI成功後にreview/v65.1をレビュー候補へ非force fast-forward、公開確認後にmainを固定本番用コミットへ非force fast-forwardする計画。再確認で競合・不可逆な危険があれば停止。
-- **未確認**：最新レビューCI・レビュー／本番の公開Actions・配信内容・端末実機操作はこれから確認。Firestore/OneDrive実通信や旧形式案件削除は含めない。
+### 【単体カメラ：v68.2.0レビュー／v68.2本番公開】2026-12-15／レビュー成功・本番Pagesデプロイ失敗で停止
+- **承認**：ユーザー「レビューを68.2.0で 本番を68.2で公開しよう」により、カメラのレビュー・本番公開を個別承認。旧形式案件の手動削除、互換処理撤去は実施対象外。
+- **ブランチ・コード**：開始時 main=`5db661f339d14017a44329925d62ef02a64cf803`、review/v65.1=`72fef60c18eacf3a1b0f7ccfc08edebd12eef0e4`、develop=`179e5854c92cc494104b2d285f5ca21cab03af37`。カメラrepo読書き権限・Actions結果・ログ取得可能。現行workflow確認済み：develop pushはCIのみ、review/v65.1 pushはreview-pages.yml、main pushはpages.ymlで公開。Pagesはmainルート＋reviewサブディレクトリを結合配信。
+- **レビュー公開成功**：本番候補v68.2はdevelop `179e5854c92cc494104b2d285f5ca21cab03af37`、CI [49485515396](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49485515396) Node22/24とも成功。さらにレビュー向けの版番号3ファイル(version.json/js/app-version.js/service-worker.js)だけv68.2.0にしたdevelop `ebb149da14a2a24a298c27e4fa073e4677fc9f4d` はCI [49486534173](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49486534173) Node22/24 success。review/v65.1をexpected_sha付き非force FFで同SHAに更新。レビュー配信 [49486610629](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49486610629) success、URL `https://odako-kawakubo.github.io/electronic-board-camera/review/`。review枝番は68.2.0。
+- **本番側の現在地（要注意）**：mainをexpected_sha付き非force FFで `179e5854c92cc494104b2d285f5ca21cab03af37` へ更新。main上のversion.json=68.2を確認。しかし本番公開Actions [49486703051](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49486703051) はfailure。combined Pages artifact build/uploadはsuccess（artifact 16854225961がAPIで存在確認済み）だが `actions/deploy-pages@v4` が「Found 0 artifact(s)」「No artifacts named github-pages were found for this workflow run」で失敗。GitHub artifact列挙の一時的な不整合が疑われるが未確定。**mainは新コミットだが本番Pages配信は未成功で、実際の配信版は未確認。** 正式ルール6.2(6)のデプロイ失敗停止条件のため、ワークフロー設定変更・再実行・再デプロイはせず停止。公開成功と扱わない。
+- **残作業・再開条件**：本番Actionsの再実行または復旧操作について個別承認後、再デプロイ結果・ページ実配信バージョン（必要ならHTTP確認）・端末実機を確認。本番正式タグは未作成。旧形式案件の手動削除、互換処理撤去、OneDrive実送信・写真保存実機検証は未実施。
 
 ### 【単体カメラ：v68.2 本番公開前準備】2026-12-15／develop CI合格・本番公開承認待ち
 - **承認・範囲**：ユーザー「おっけ本番公開前まで進めていこう」により、レビュー確認済みv68.1.4を基に正式版候補v68.2の番号整合・既存テスト・本番公開承認待ちまで承認。mainへの反映、レビュー再公開、旧形式案件の端末内削除、互換コード撤去は含まれない。
