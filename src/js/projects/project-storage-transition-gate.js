@@ -8,7 +8,7 @@
  */
 import { readLegacySnapshotForTransition } from './project-snapshot-transition.js';
 import { createRecordPersistence } from './record-persistence-idb.js';
-import { getSharedParallelRecordMirror } from './record-persistence-parallel.js';
+import { getSharedParallelRecordMirror, PARALLEL_SNAPSHOT_KEY } from './record-persistence-parallel.js';
 import { createProjectSnapshotAsyncGateway } from './project-snapshot-async-gateway.js';
 
 const QUEUE_KEY = 'chousa-firestore-unsent-v0161c';
@@ -25,18 +25,22 @@ function readGuard(storage) {
   const pendingRaw = storage.getItem(QUEUE_KEY);
   const pending = pendingRaw === null ? [] : JSON.parse(pendingRaw);
   if (!Array.isArray(pending)) throw new Error('未送信キューが正しくありません。');
+  const seen = new Set();
   for (const item of pending) {
     if (!item || typeof item.projectId !== 'string' || !item.projectId ||
-      typeof item.key !== 'string' || !item.key ||
-      !['set','delete'].includes(item.operation)) {
+      typeof item.recordType !== 'string' || !item.recordType ||
+      typeof item.recordId !== 'string' || !item.recordId ||
+      item.key !== [item.projectId, item.recordType, item.recordId].join('|') ||
+      seen.has(item.key) || !['set','delete'].includes(item.operation)) {
       throw new Error('未送信キューの要素が不正です。');
     }
+    seen.add(item.key);
   }
   return { legacy, pendingRaw, pending: clone(pending) };
 }
 
 function stable(storage, before) {
-  return storage.getItem('chousa-local-projects-v0161b') === before.legacy.raw &&
+  return storage.getItem(PARALLEL_SNAPSHOT_KEY) === before.legacy.raw &&
     storage.getItem(QUEUE_KEY) === before.pendingRaw;
 }
 
@@ -92,7 +96,7 @@ export function createProjectStorageTransitionGate({
       // gatewayは共通B段階保存キューで書込を確定・再読込検証する。
       const saved = await gateway.persistVerified(before.legacy.snapshots, {
         expectedSourceToken: before.legacy.raw,
-        readSourceToken: () => storage.getItem('chousa-local-projects-v0161b')
+        readSourceToken: () => storage.getItem(PARALLEL_SNAPSHOT_KEY)
       });
       if (!stable(storage, before)) {
         throw new Error('保存中にSnapshotまたは未送信キューが更新されました。');
