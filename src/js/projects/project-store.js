@@ -10,14 +10,17 @@ import { sampleProject, formatSampleProjectName } from '../demo/sample-project.j
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { scheduleParallelRecordMirror, getSharedParallelRecordMirror } from './record-persistence-parallel.js';
 import { scheduleSnapshotMirrorAudit } from './project-snapshot-mirror-audit.js';
-import { createDefaultProjectStorageTransitionGate } from './project-storage-transition-gate.js';
+
 
 const LOCAL_PROJECTS_KEY = 'chousa-local-projects-v0161b';
+const UNSENT_QUEUE_KEY = 'chousa-firestore-unsent-v0161c';
 
 let currentProject = null;
 let projects = new Map();
 const listeners = [];
 let localSnapshotWriteError = null;
+// 同期的な旧保存と、それに続くB段階の1回のIndexedDB保存Promiseを関連付ける。
+let latestParallelMirrorTask = null;
 
 function cloneRecords(records = []) {
   return records.map((record) => ({
@@ -51,20 +54,20 @@ function loadLocalProjects() {
   }
 }
 
-function persistLocalProjects(source = 'unspecified') {
+function persistLocalProjects(source = 'unspecified', { mirrorProjectId = null } = {}) {
   try {
     const payload = Array.from(projects.values())
       .filter((entry) => !entry.project?.isSample)
       .map(cloneEntry);
     localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(payload));
     localSnapshotWriteError = null;
-    // B段階の並行保存はlocalStorageの確定後にのみ非同期起動。ACK/同期の判定に利用しない。
+    // 通常保存はB段階の全件影保存を維持。C4の明示経路だけ対象案件の1回の保存を待つ。
+    latestParallelMirrorTask = null;
     try {
-      if (typeof scheduleParallelRecordMirror === 'function') {
-        void scheduleParallelRecordMirror(payload);
-      }
+      const task = scheduleParallelRecordMirror(payload, { projectId: mirrorProjectId });
+      if (task && typeof task.then === 'function') latestParallelMirrorTask = task;
     } catch {
-      // 影の保存失敗で従来のlocalStorage保存成功を取り消してはならない。
+      // C2以前の同期的な保存成功契約は維持する。C4経路ではPromise欠損を失敗扱いにする。
     }
     syncDiagnosticLog('LOCAL_SNAPSHOT_PERSIST_OK', {
       source,
@@ -130,7 +133,8 @@ function saveProjectSnapshotInternal({
   materialRecords = [],
   photoRecords = [],
   syncMeta = null,
-  source = 'unspecified'
+  source = 'unspecified',
+  mirrorProjectOnly = false
 }) {
   if (!project?.projectId) return { snapshot: null, persisted: false };
   const previous = projects.get(project.projectId);
@@ -153,7 +157,9 @@ function saveProjectSnapshotInternal({
     photoRecords: cloneRecords(photoRecords),
     syncMeta: { ...(previous?.syncMeta || {}), ...(syncMeta || {}) }
   });
-  const persisted = project.isSample ? true : persistLocalProjects(source);
+  const persisted = project.isSample ? true : persistLocalProjects(source, {
+    mirrorProjectId: mirrorProjectOnly ? project.projectId : null
+  });
   if (!persisted) {
     if (previous) projects.set(project.projectId, previous);
     else projects.delete(project.projectId);
@@ -214,31 +220,34 @@ export function saveProjectSnapshotWithMirrorCheck(options) {
 }
 
 /**
- * C4段階的接続: Firestore初回/full-type復元の後続処理を、
- * 旧Snapshotの永続化とIndexedDB再読込一致の両方が確定するまで待機させる。
- * 従来Snapshot・未送信キューは保持。既存の同期保存APIは変えない。
- * IDB不一致/容量不足/保存中の別編集では失敗扱いとし、同期位置を前進させない。
- * 旧Snapshotがすでに保存されているため、失敗時に古い内容へ巻き戻さない。
+ * C4最適化: Firestore初回/full-type復元の対象案件だけを並行保存する。
+ * 既に起動したB段階の保存Promiseを1回だけawaitし、その中で復元一致確認済みとする。
+ * 別の全案件queue・audit・再読込は行わない。
+ * 旧Snapshotと未送信キューは保持し、確認中の変更は同期成功とみなさない。
  */
 export async function saveProjectSnapshotWithVerifiedMirror(options, {
-  createGate = createDefaultProjectStorageTransitionGate,
   storage = localStorage
 } = {}) {
-  const result = saveProjectSnapshotWithMirrorCheck(options);
+  const result = saveProjectSnapshotWithStatus({ ...options, mirrorProjectOnly: true });
   if (!result.persisted || options?.project?.isSample) return result;
+  const verification = latestParallelMirrorTask;
   try {
-    const raw = storage.getItem(LOCAL_PROJECTS_KEY);
-    if (typeof raw !== 'string') throw new Error('旧Snapshotが見つかりません。');
-    const snapshots = JSON.parse(raw);
-    if (!Array.isArray(snapshots)) throw new Error('旧Snapshotの形式が不正です。');
-    const verified = await createGate().persistVerified(snapshots);
-    if (verified?.persisted !== true || verified?.verified !== true) {
-      throw new Error('IndexedDBの保存完了が確認できませんでした。');
+    if (!verification) throw new Error('IndexedDBの保存処理を開始できませんでした。');
+    const snapshotBefore = storage.getItem(LOCAL_PROJECTS_KEY);
+    const queueBefore = storage.getItem(UNSENT_QUEUE_KEY);
+    if (typeof snapshotBefore !== 'string') throw new Error('従来Snapshotがありません。');
+    const outcome = await verification;
+    if (outcome?.status !== '一致' || outcome.projects !== 1) {
+      throw new Error(outcome?.error || '対象案件のIndexedDB保存が完了していません。');
     }
-    if (storage.getItem(LOCAL_PROJECTS_KEY) !== raw) {
-      throw new Error('IndexedDBの確認中に旧Snapshotが更新されました。');
+    if (storage.getItem(LOCAL_PROJECTS_KEY) !== snapshotBefore ||
+      storage.getItem(UNSENT_QUEUE_KEY) !== queueBefore) {
+      throw new Error('確認中に端末Snapshotまたは未送信キューが更新されました。');
     }
-    syncDiagnosticLog('C4_VERIFIED_SAVE_OK', { source: options?.source || '' });
+    syncDiagnosticLog('C4_VERIFIED_SAVE_OK', {
+      source: options?.source || '', projects: outcome.projects,
+      records: outcome.records, writes: outcome.writes, elapsedMs: outcome.elapsedMs
+    });
     return { ...result, idbVerified: true };
   } catch (error) {
     syncDiagnosticLog('C4_VERIFIED_SAVE_BLOCKED', {
