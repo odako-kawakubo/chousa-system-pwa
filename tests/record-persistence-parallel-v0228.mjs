@@ -112,6 +112,25 @@ await assert.rejects(
 );
 await assert.rejects(mirror.queue([{ project: { projectId: 'B-P1' }, finishRecords: [{finishId:'F1'},{finishId:'F1'}], materialRecords:[], photoRecords:[] }])
   .then(x => { if (x.status !== '不一致・反映失敗') throw new Error('did not reject'); throw new Error(x.error); }), /重複/);
+// C4 targeted path: keep full-queue behavior, but do not revisit unrelated projects.
+const scopedPersistence=memoryPersistence();
+const scopedMirror=createParallelRecordMirror({persistence:scopedPersistence,clock:()=>++now});
+await scopedMirror.queue(baseline);
+const changedOnly=clone(baseline);
+changedOnly[1].finishRecords[0].label='targeted';
+const initialWrites=scopedPersistence.logs.length;
+const targeted=await scopedMirror.queue(changedOnly,{projectId:'B-P2'});
+assert.equal(targeted.status,'一致');
+assert.equal(targeted.projects,1);
+assert.equal(targeted.records,4);
+assert.equal(targeted.writes,1);
+assert.equal(scopedPersistence.logs.length,initialWrites+1);
+assert.equal(scopedPersistence.logs.at(-1).id,'B-P2','unrelated project must not be rewritten');
+assert.equal((await scopedMirror.inspect(changedOnly)).equal,true);
+const wrongTarget=await scopedMirror.queue(changedOnly,{projectId:'not-found'});
+assert.equal(wrongTarget.status,'不一致・反映失敗');
+assert.equal((await scopedMirror.inspect(changedOnly)).equal,true,'invalid scope must not alter data');
+
 const store = readFileSync(new URL('../src/js/projects/project-store.js', import.meta.url),'utf8');
 {
   const compile = source => {
@@ -142,8 +161,8 @@ const store = readFileSync(new URL('../src/js/projects/project-store.js', import
 }
 
 const ui = readFileSync(new URL('../src/js/ui/sync-ui.js', import.meta.url),'utf8');
-assert.match(store,/void scheduleParallelRecordMirror\(payload\)/);
-assert.ok(store.indexOf('localStorage.setItem(LOCAL_PROJECTS_KEY') < store.indexOf('void scheduleParallelRecordMirror(payload)'));
+assert.match(store,/scheduleParallelRecordMirror\(payload, \{ projectId: mirrorProjectId \}\)/);
+assert.ok(store.indexOf('localStorage.setItem(LOCAL_PROJECTS_KEY') < store.indexOf('scheduleParallelRecordMirror(payload, { projectId: mirrorProjectId })'));
 for(const id of ['compareParallelRecordStorageButton','copyParallelRecordStorageButton','parallelRecordStorageFeedback']) {
   assert.ok(ui.includes('id="' + id + '"'), id);
 }
