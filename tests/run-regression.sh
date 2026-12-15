@@ -130,6 +130,7 @@ node tests/project-snapshot-transition-v02210.mjs
 node tests/project-snapshot-async-gateway-v02211.mjs
 node tests/project-snapshot-mirror-audit-v02212.mjs
 node tests/project-store-mirror-integration-v02212.mjs
+node tests/project-storage-transition-gate-v02213.mjs
 node tests/device-storage-dialog-scroll-v0227.mjs
 node tests/storage-cleanup-v0221.mjs
 node tests/storage-failure-matrix-v0221.mjs
