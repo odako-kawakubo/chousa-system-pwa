@@ -22,6 +22,11 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【単体カメラ：v68.2.3 PWAアップデート機能改善】2026-12-16／承認済み・実装中
+- **承認と範囲**：前会話で更新不具合を解析し、Service Workerの更新・切替・再起動後の確認、失敗と成功の表示、キャッシュからの古い版番号誤認防止、回帰テスト追加をv68.2.3で行う方針を提示。ユーザーは翌日継続を希望し「おはよう続きやっていこう」と指示。対象は単体カメラのPWA更新機構のみ。v68.2.2の既存修正を継承し、撮影・写真保存・同期・Microsoft認証・OneDrive処理には手を入れない。レビュー・本番公開は個別承認まで行わない。
+- **開始時の現行確認**：GitHub camera develop/review/v65.1=`6426ed0243980bbd280a1d5183fe60b6338e5a3d` (v68.2.2)、main=`179e5854c92cc494104b2d285f5ca21cab03af37` (v68.2)。GitHub読書き権限、Actionsの読み取り可。develop-checks.ymlはdevelop pushでCIのみ、review/v65.1やmainへのpushは公開ワークフローを起動する。
+- **原因・修正方針**：`pwa-controller.js`はWorker切替未確認でもreloadし、`pwa-update-lifecycle.mjs`も切替タイムアウト時のreloadを合格条件にしていた。`service-worker.js`のnetwork-firstは通信失敗時`version.json`へキャッシュfallbackするため、更新確認が古い版を最新版と誤認しうる。Worker未準備・切替失敗はreloadせず画面に説明する。更新確認のno-store要求はキャッシュfallbackで成功扱いしない。再起動後の期待版と実行版比較を維持し、正式/レビューに応じた案内にする。既存offline app shell、IndexedDB、写真、OneDriveを保持し、Node.js22/24のCIで回帰検証。
+
 ### 【単体カメラ：v68.2.2 旧形式コード全体整理】2026-12-15／レビューPages配信成功・実機確認待ち
 - **承認・範囲**：ユーザー「そしたら旧式に関するコード解析していらないものを整理していこうか」「2.2にしても2.1の修正は引き継ぐでしょ？」「おけそれじゃあ進めていこう」。v68.2.1の現行developを基準に全JS/HTML/SW/テストを横断し、旧形式固有の不要な互換フィールド・処理・関連説明を整理し、v68.2.2へ改番、CI合格まで進める。レビュー・本番公開、アプリ更新PWA不具合の修正、端末DBの自動移行/削除、OneDrive上のファイル変更は対象外。
 - **作業前照合**：カメラdevelop/review/v65.1とも `c4ce136e7655aec6339e3cf24b080dd2c2ee2680`（v68.2.1）、main `179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）。カメラGitHub読書き権限あり・Actionsログ/結果取得可能。develop pushはdevelop-checks.ymlのCIのみ、review/v65.1 pushとmain pushはPages自動公開（今回は触れない）。
