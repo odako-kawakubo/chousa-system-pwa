@@ -15,6 +15,7 @@ import { runAStageDeviceTest, verifyAStageDeviceTest } from '../projects/record-
 import { compareParallelRecordStorage, getParallelRecordMirrorStatus } from '../projects/record-persistence-parallel.js';
 import { runBDeltaDeviceTest } from '../projects/parallel-delta-device-check.js';
 import { assessSnapshotTransition } from '../projects/project-snapshot-transition.js';
+import { createDefaultProjectStorageTransitionGate } from '../projects/project-storage-transition-gate.js';
 import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
@@ -140,6 +141,13 @@ function ensureStorageUsageControls() {
           <div style="margin-top:8px"><button class="btn" id="assessSnapshotTransitionButton" type="button">復元・移行準備を確認</button>
           <button class="btn" id="copySnapshotTransitionButton" type="button">確認結果をコピー</button></div>
           <div id="snapshotTransitionFeedback" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px"></div>
+        </section>
+        <section style="margin-top:16px;padding:12px;border:1px solid var(--border,#ddd);border-radius:8px">
+          <b>C3 IndexedDB優先復元の安全確認</b>
+          <div class="hint">保存済み案件・未送信キューが変わらないことを確認し、IndexedDBから安全に読み戻せるか試験します。実際の起動先は切り替えず、保存・同期・未送信データも変更しません。</div>
+          <div style="margin-top:8px"><button class="btn" id="checkPreferredProjectRestoreButton" type="button">優先復元経路を確認（読取のみ）</button>
+          <button class="btn" id="copyPreferredProjectRestoreButton" type="button">確認結果をコピー</button></div>
+          <div id="preferredProjectRestoreFeedback" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px"></div>
         </section>
         <div id="deviceStorageCleanupCandidates" style="margin-top:12px;max-height:38vh;overflow-y:auto"></div>
         <div id="deviceStorageCleanupFeedback" role="status" style="margin-top:8px"></div>
@@ -403,6 +411,38 @@ async function runSnapshotTransitionAssessment() {
     if (target) target.textContent = snapshotTransitionResult;
     snapshotTransitionRunning = false;
     if (button) button.disabled = false;
+  }
+}
+
+let preferredRestoreRunning = false;
+let preferredRestoreResult = '';
+async function runPreferredProjectRestoreCheck() {
+  if (preferredRestoreRunning) return;
+  preferredRestoreRunning = true;
+  const button = document.getElementById('checkPreferredProjectRestoreButton');
+  const target = document.getElementById('preferredProjectRestoreFeedback');
+  if (button) button.disabled = true;
+  if (target) target.textContent = '旧Snapshot・未送信キューとIndexedDBを照合しています…';
+  try {
+    const result = await createDefaultProjectStorageTransitionGate().restorePreferred();
+    const records = result.snapshots.reduce((sum, entry) =>
+      sum + entry.finishRecords.length + entry.materialRecords.length + entry.photoRecords.length, 0);
+    preferredRestoreResult = [
+      'C3優先復元確認：' + (result.source === 'indexeddb' ? 'IndexedDB復元一致' : '旧保存にフォールバック'),
+      '案件 ' + result.snapshots.length + '件／Record ' + records + '件',
+      result.reason || '新旧データと未送信キューの変更なし。',
+      'これは読取専用の検証です。実際の起動先・通常保存・同期はlocalStorageのままです。'
+    ].join('\n');
+  } catch (error) {
+    preferredRestoreResult = [
+      'C3優先復元確認：切替保留',
+      error?.message || '保存データを確認できませんでした。',
+      '現行の端末データは変更していません。'
+    ].join('\n');
+  } finally {
+    if (target) target.textContent = preferredRestoreResult;
+    if (button) button.disabled = false;
+    preferredRestoreRunning = false;
   }
 }
 
@@ -733,6 +773,10 @@ export function bindSyncStatusUi() {
     document.getElementById('compareParallelRecordStorageButton')?.addEventListener('click', () => void runParallelRecordStorageComparison());
     document.getElementById('runBDeltaDeviceTestButton')?.addEventListener('click', () => void runParallelDeltaDeviceTest());
     document.getElementById('assessSnapshotTransitionButton')?.addEventListener('click', () => void runSnapshotTransitionAssessment());
+    document.getElementById('checkPreferredProjectRestoreButton')?.addEventListener('click', () => void runPreferredProjectRestoreCheck());
+    document.getElementById('copyPreferredProjectRestoreButton')?.addEventListener('click', () => {
+      if (preferredRestoreResult) void navigator.clipboard?.writeText(preferredRestoreResult);
+    });
     document.getElementById('copySnapshotTransitionButton')?.addEventListener('click', () => {
       if (snapshotTransitionResult) void navigator.clipboard?.writeText(snapshotTransitionResult);
     });
