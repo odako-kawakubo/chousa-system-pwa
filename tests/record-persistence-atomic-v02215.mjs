@@ -144,6 +144,24 @@ assert.equal(result.queueDeletes,1);
 assert.deepEqual((await store.restore('C5-A')).unsent,[]);
 assert.equal((await store.restore('C5-A')).snapshot.syncMeta.recordCursors.finish,10);
 
+// C6: replacing an unsent payload must ACK old content and put new content atomically.
+const firstQueue=entry('C5-A','C5-A-F1','queued-replacement-old');
+result=await store.commit('C5-A',{expectedRevision:3,queuePuts:[firstQueue]});
+assert.equal(result.revision,4);
+const updatedQueue=entry('C5-A','C5-A-F1','queued-replacement-new');
+factory.failNext();
+await assert.rejects(store.commit('C5-A',{expectedRevision:4,
+  queueAcks:[firstQueue],queuePuts:[updatedQueue],syncMeta:{recordCursors:{finish:222}}
+}),/simulated quota\\/abort/);
+assert.deepEqual((await store.restore('C5-A')).unsent,[firstQueue]);
+result=await store.commit('C5-A',{expectedRevision:4,
+  queueAcks:[firstQueue],queuePuts:[updatedQueue]});
+assert.equal(result.revision,5);
+assert.deepEqual((await store.restore('C5-A')).unsent,[updatedQueue]);
+await assert.rejects(store.commit('C5-A',{expectedRevision:5,
+  queueAcks:[firstQueue],queuePuts:[entry('C5-A','C5-A-F1','invalid')] }),/ACK対象/);
+assert.deepEqual((await store.restore('C5-A')).unsent,[updatedQueue]);
+
 // A different project is not touched.
 await store.initialize(fixture('C5-B',3));
 const other=await store.restore('C5-B');
