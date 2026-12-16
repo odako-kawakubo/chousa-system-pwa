@@ -57,7 +57,7 @@ function loadLocalProjects() {
   }
 }
 
-function scheduleC6ShadowAfterLegacySave(snapshot, rawSnapshot, source) {
+function scheduleC6ShadowAfterLegacySave(snapshot, source) {
   try {
     const rawQueue = localStorage.getItem(UNSENT_QUEUE_KEY);
     const entries = rawQueue === null ? [] : JSON.parse(rawQueue);
@@ -67,7 +67,10 @@ function scheduleC6ShadowAfterLegacySave(snapshot, rawSnapshot, source) {
       c6ShadowBridge = createC6ShadowBridge({
         isCurrent: (expected, expectedQueue) => {
           try {
-            if (localStorage.getItem(LOCAL_PROJECTS_KEY) !== rawSnapshot) return false;
+            const snapshots = JSON.parse(localStorage.getItem(LOCAL_PROJECTS_KEY) || '[]');
+            if (!Array.isArray(snapshots)) return false;
+            const active = snapshots.find(item => item?.project?.projectId === expected.project.projectId);
+            if (JSON.stringify(active) !== JSON.stringify(expected)) return false;
             const latest = localStorage.getItem(UNSENT_QUEUE_KEY);
             const parsed = latest === null ? [] : JSON.parse(latest);
             if (!Array.isArray(parsed)) return false;
@@ -106,7 +109,7 @@ function persistLocalProjects(source = 'unspecified', { mirrorProjectId = null, 
     localSnapshotWriteError = null;
     if (c6ProjectId) {
       const target = payload.find(entry => entry.project?.projectId === c6ProjectId);
-      if (target) scheduleC6ShadowAfterLegacySave(target, rawSnapshot, source);
+      if (target) scheduleC6ShadowAfterLegacySave(target, source);
     }
     // 通常保存はB段階の全件影保存を維持。C4の明示経路だけ対象案件の1回の保存を待つ。
     latestParallelMirrorTask = null;
