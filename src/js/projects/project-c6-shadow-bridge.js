@@ -13,6 +13,10 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const keyForQueue = entry => JSON.stringify([entry.projectId,entry.recordType,entry.recordId]);
 const queued = entries => new Map(entries.map(item => [keyForQueue(item),item]));
+// C5復元時と旧localStorageではオブジェクトキーの並びが異なるため、意味単位で照合する。
+const equalSnapshot = (left,right) => Boolean(left && right &&
+  same(left.project,right.project) && same(left.syncMeta||{},right.syncMeta||{}) &&
+  TYPES.every(type=>same(left[type],right[type])));
 
 function changes(before, after) {
   const puts=[],deletes=[],orderByType={};
@@ -94,7 +98,7 @@ export function createC6ShadowBridge({
         if (!isCurrent(frozen,frozenQueue))return {status:'更新中・対象外',projectId:id};
         const verified=await persistence.restore(id);
         const verifiedQueue=verified ? queued(verified.unsent) : null;
-        if (!verified || !same(verified.snapshot,frozen) ||
+        if (!verified || !equalSnapshot(verified.snapshot,frozen) ||
           verifiedQueue.size!==frozenQueue.length ||
           !frozenQueue.every(e=>same(verifiedQueue.get(keyForQueue(e)),e))) {
           throw new Error('IndexedDBへ反映したデータが従来保存と一致しません。');
