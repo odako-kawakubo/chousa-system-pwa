@@ -22,6 +22,12 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【単体カメラ：v68.2.4 旧形式コードの完全整理】2026-12-16／承認済み・実装中
+- **承認と前提**：ユーザーが「OneDrive内で確認できてるしもう端末の画像はないよ」と旧形式写真の移行・端末削除済みを明言。旧形式保護コード完全撤去→自動テスト→レビュー公開・iPhone検証→正式版v68.3の流れを提示し、「うんその流れで進めていこう」と承認。実装はdevelop内に限定、レビュー公開・正式確定・本番公開は個別承認を必要とする。
+- **開始時状態**：カメラdevelop/review/v65.1とも`c8d8b4bee016af3bbc15b8351cbf1e8ca02eb2bb`（v68.2.3）、main=`179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）。GitHub read/push/admin権限あり、Actions履歴・job参照可。develop-checks.ymlのdevelop pushはNode22/24 CIのみ。review/v65.1やmainは自動Pages公開に繋がるため変更しない。
+- **解析と変更範囲**：`photo-store.js`の`legacyStorage`識別・旧形式上書き禁止、`photo-state.js`の旧形式読み込み除外/通常削除制限、`photo-onedrive-sync.js`のlegacyPending送信ブロック/スキップ、`case-cleanup.js`のlegacyCount・旧形式削除例外・警告、`storage-manager.js`の旧形式集計除外を撤去し、関連テストとREADME/現行メンテ文書を新形式のみへ整理する。既存のBlobサイズ・欠損/所属不整合・送信完了/版一致・削除競合ガードは残す。現行のDataURL→Blob変換、画像取込・看板修正・Service Worker/Offline・OneDrive送信には機能変更を加えない。旧写真の新規自動削除・OneDriveファイル変更・DBスキーマ削除は実施しない。
+- **完了条件**：旧形式特別扱いの参照が実行経路から消え、欠損Blob等の一般的破損防止と撮影保存・編集・送信・案件整理・容量計測・PWAの全回帰がNode22/24 CI合格。最後に合格SHAを示しレビュー公開の個別承認を求める。
+
 ### 【単体カメラ：v68.2.3 PWAアップデート機能改善】2026-12-16／レビューPages配信成功・実機確認待ち
 - **承認と範囲**：前会話で更新不具合を解析し、Service Workerの更新・切替・再起動後の確認、失敗と成功の表示、キャッシュからの古い版番号誤認防止、回帰テスト追加をv68.2.3で行う方針を提示。ユーザーは翌日継続を希望し「おはよう続きやっていこう」と指示。対象は単体カメラのPWA更新機構のみ。v68.2.2の既存修正を継承し、撮影・写真保存・同期・Microsoft認証・OneDrive処理には手を入れない。レビュー・本番公開は個別承認まで行わない。
 - **開始時の現行確認**：GitHub camera develop/review/v65.1=`6426ed0243980bbd280a1d5183fe60b6338e5a3d` (v68.2.2)、main=`179e5854c92cc494104b2d285f5ca21cab03af37` (v68.2)。GitHub読書き権限、Actionsの読み取り可。develop-checks.ymlはdevelop pushでCIのみ、review/v65.1やmainへのpushは公開ワークフローを起動する。
