@@ -22,10 +22,13 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：正式版v68.3候補の確定準備】2026-12-16／承認済み・実装中
+### 【単体カメラ：正式版v68.3候補の確定準備】2026-12-16／develop最終CI合格・確定と本番公開の承認待ち
 - **承認と範囲**：ユーザーがv68.2.4実機挙動を「現状の実機は完了」「とりあえず挙動は完了でいい」と確認。正式版v68.3候補の版番号・Service Workerキャッシュ・変更履歴を整理して開発版CIまで進める提案に「うんお願い進めていこう」と承認。現場長期運用の未知部分は継続確認とし、全機能の個別実機試験完了とは断定しない。本番公開・main更新は別承認が必要。
 - **開始状態**：カメラdevelop/review/v65.1=`c727186d01e7cb29b10f0fbe6043a3da6ba7680f`（v68.2.4）、main=`179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）。v68.2.4のNode22/24 CI [49697917952](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49697917952) success、レビュー配信 [49703249860](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49703249860) success。GitHub read/push/admin権限とActions結果取得を確認。develop-checks.ymlはdevelop pushでCIのみ、mainのpages.ymlはmain pushで公開。
 - **作業方針**：`version.json`、`js/app-version.js`、`service-worker.js`を正式版候補v68.3へ整合させ、READMEの正式候補変更点を整理。撮影、Blob保存、看板修正、OneDrive送信、案件整理、オフラインやPWA更新動作の機能コードは変更しない。Node22/24 CIで最終確認。CI合格コミット提示後、正式版確定・本番公開は個別に承認を求める。
+
+- **実装と検証（2026-12-16）**：カメラdevelop `3bf1b587561d5814729fff22b716401c98ce3d34`。変更は`README.md`でv68.2.1（写真枚数更新）、v68.2.2（旧集約フィールド整理）、v68.2.3（PWA更新改善）、v68.2.4（旧形式分岐撤去）の正式版候補変更点を整理、`version.json`/`js/app-version.js`/`service-worker.js`の3か所を`68.3`へ統一しService Workerキャッシュ名も`electronic-board-camera-v68.3-stable`へ変更。撮影・看板・Blob・OneDrive・案件整理など機能モジュールは今回変更していない。GitHub Actions [49705672404](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49705672404) completed/success、Node.js 22/24両方success。3ファイルの版番号をdevelopから読み直して整合確認。
+- **ブランチと公開**：develop=`3bf1b587561d5814729fff22b716401c98ce3d34`（正式版候補v68.3）、review/v65.1=`c727186d01e7cb29b10f0fbe6043a3da6ba7680f`（レビューv68.2.4）、main=`179e5854c92cc494104b2d285f5ca21cab03af37`（正式版v68.2）。main...developはahead52/behind0、main独自の未取り込みコミットなし。GitHub Pagesへの新規配信、main反映、正式タグ作成は一切行っていない。ユーザーはv68.2.4実機挙動を完了と判断、現場長期運用の未知部分は継続確認。次はv68.3として正式確定するかの承認と、本番公開の個別承認を照合してから、main反映・Pages成功確認・正式版タグ付けを所定フローで進める。
 
 ### 【単体カメラ：v68.2.4 旧形式コードの完全整理】2026-12-16／レビューPages配信成功・実機確認待ち
 - **承認と前提**：ユーザーが「OneDrive内で確認できてるしもう端末の画像はないよ」と旧形式写真の移行・端末削除済みを明言。旧形式保護コード完全撤去→自動テスト→レビュー公開・iPhone検証→正式版v68.3の流れを提示し、「うんその流れで進めていこう」と承認。実装はdevelop内に限定、レビュー公開・正式確定・本番公開は個別承認を必要とする。
