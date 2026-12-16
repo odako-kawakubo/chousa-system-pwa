@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
+import { readFileSync } from 'node:fs';
+import { createAtomicRecordStore, ATOMIC_RECORD_DB } from '../src/js/projects/record-persistence-atomic.js';
+
+function fakeIndexedDB() {
+  const stores=new Map(),history=[];
+  let failNext=false;
+  return {
+    failNext(){failNext=true;},
+    takeWrites(){return history.splice(0);},
+    open(name,version){
+      assert.equal(name,ATOMIC_RECORD_DB);assert.equal(version,1);
+      const request={};
+      const db={
+        objectStoreNames:{contains:n=>stores.has(n)},
+        createObjectStore(n,{keyPath}){stores.set(n,{keyPath,entries:new Map()});},
+        close(){},
+        transaction(names,mode){
+          const copies=new Map(names.map(n=>[n,new Map(stores.get(n).entries)]));
+          let aborted=false;
+          const writes=[];
+          const tx={
+            error:null,oncomplete:null,onabort:null,onerror:null,
+            abort(){if(aborted)return;aborted=true;queueMicrotask(()=>tx.onabort?.());},
+            objectStore(n){
+              assert.ok(names.includes(n));
+              const data=copies.get(n),keyPath=stores.get(n).keyPath;
+              return {
+                get(key){
+                  const req={};
+                  queueMicrotask(()=>{
+                    if(aborted)return;
+                    req.result=structuredClone(data.get(JSON.stringify(key)));
+                    req.onsuccess?.();
+                  });
+                  return req;
+                },
+                getAll(){
+                  const req={};
+                  queueMicrotask(()=>{
+                    if(aborted)return;
+                    req.result=[...data.values()].map(x=>structuredClone(x));
+                    req.onsuccess?.();
+                  });
+                  return req;
+                },
+                put(value){
+                  assert.equal(mode,'readwrite');
+                  const key=JSON.stringify(value[keyPath]);
+                  data.set(key,structuredClone(value));
+                  writes.push('put:'+n+':'+key);
+                },
+                delete(key){
+                  assert.equal(mode,'readwrite');
+                  data.delete(JSON.stringify(key));
+                  writes.push('delete:'+n+':'+JSON.stringify(key));
+                }
+              };
+            }
+          };
+          setTimeout(()=>{
+            if(aborted)return;
+            if(mode==='readwrite'&&failNext){
+              failNext=false;tx.error=new Error('simulated quota/abort');tx.onabort?.();return;
+            }
+            if(mode==='readwrite'){
+              for(const [name,data] of copies)stores.get(name).entries=data;
+              history.push(...writes);
+            }
+            tx.oncomplete?.();
+          },0);
+          return tx;
+        }
+      };
+      queueMicrotask(()=>{request.result=db;request.onupgradeneeded?.();request.onsuccess?.();});
+      return request;
+    }
+  };
+}
+
+const clone=x=>JSON.parse(JSON.stringify(x));
+const fixture=(projectId,count=2)=>({
+  project:{projectId,environment:'test',name:projectId},
+  syncMeta:{recordCursors:{finish:0},finishChangeCursor:null},
+  finishRecords:Array.from({length:count},(_,i)=>({finishId:projectId+'-F'+i,name:'room-'+i,fieldEditedAt:{}})),
+  materialRecords:[{materialId:'R001',name:'material'}],
+  photoRecords:[{photoId:'P001',name:'photo'}]
+});
+const entry=(projectId,id,value)=>({
+  projectId,environment:'test',recordType:'finish',recordId:id,
+  key:[projectId,'finish',id].join('|'),operation:'set',record:{finishId:id,name:value},meta:{}
+});
+const factory=fakeIndexedDB(),store=createAtomicRecordStore({idbFactory:factory});
+const initial=fixture('C5-A');
+const queue0=entry('C5-A','C5-A-F0','queued-v1');
+assert.equal(await store.restore('C5-A'),null);
+let result=await store.initialize(initial,{unsentEntries:[queue0]});
+assert.deepEqual([result.revision,result.recordWrites,result.queueWrites],[1,4,1]);
+assert.deepEqual(await store.restore('C5-A'),{revision:1,snapshot:initial,unsent:[queue0]});
+await assert.rejects(store.initialize(initial),/上書き/);
+await assert.rejects(store.initialize({...initial,finishRecords:[initial.finishRecords[0],initial.finishRecords[0]]}),/重複/);
+factory.takeWrites();
+
+// One Record + queue + cursor: single readwrite tx, no unrelated Record put.
+const changed={...initial.finishRecords[0],name:'changed'};
+const queue1=entry('C5-A',changed.finishId,'queued-v2');
+result=await store.commit('C5-A',{
+  expectedRevision:1,
+  puts:[{type:'finishRecords',record:changed}],
+  queuePuts:[queue1],syncMeta:{recordCursors:{finish:9}}
+});
+assert.equal(result.revision,2);
+assert.equal(result.recordWrites,1);
+let writes=factory.takeWrites();
+assert.equal(writes.filter(x=>x.startsWith('put:records')).length,1);
+assert.equal(writes.filter(x=>x.startsWith('put:unsent')).length,1);
+let restored=await store.restore('C5-A');
+assert.equal(restored.snapshot.finishRecords[0].name,'changed');
+assert.equal(restored.snapshot.finishRecords[1].name,'room-1');
+assert.equal(restored.snapshot.syncMeta.recordCursors.finish,9);
+assert.deepEqual(restored.unsent,[queue1]);
+assert.equal(initial.finishRecords[0].name,'room-0');
+
+// ACK older payload must not delete newer edits or advance the cursor.
+await assert.rejects(store.commit('C5-A',{expectedRevision:2,queueAcks:[queue0],
+  syncMeta:{recordCursors:{finish:100}}}),/ACK対象/);
+assert.deepEqual(await store.restore('C5-A'),restored);
+const reopened=createAtomicRecordStore({idbFactory:factory});
+await assert.rejects(reopened.commit('C5-A',{expectedRevision:1,
+  puts:[{type:'finishRecords',record:{finishId:'C5-A-F1',name:'stale'}}]}),/revision/);
+assert.deepEqual(await reopened.restore('C5-A'),restored,'stale-tab write must leave original unchanged');
+
+// Abort must rollback Record + queue + syncMeta atomically.
+factory.failNext();
+await assert.rejects(store.commit('C5-A',{expectedRevision:2,
+  puts:[{type:'finishRecords',record:{finishId:'C5-A-F1',name:'aborted'}}],
+  queuePuts:[entry('C5-A','C5-A-F1','aborted')],
+  syncMeta:{recordCursors:{finish:999}}}),/simulated quota\/abort/);
+assert.deepEqual(await store.restore('C5-A'),restored);
+result=await reopened.commit('C5-A',{expectedRevision:2,queueAcks:[queue1],
+  syncMeta:{recordCursors:{finish:10}}});
+assert.equal(result.queueDeletes,1);
+assert.deepEqual((await store.restore('C5-A')).unsent,[]);
+assert.equal((await store.restore('C5-A')).snapshot.syncMeta.recordCursors.finish,10);
+
+// A different project is not touched.
+await store.initialize(fixture('C5-B',3));
+const other=await store.restore('C5-B');
+await assert.rejects(store.commit('C5-A',{expectedRevision:3,
+  puts:[{type:'finishRecords',record:{finishId:'X'}}],
+  deletes:[{type:'finishRecords',id:'X'}]}),/重複/);
+assert.deepEqual(await store.restore('C5-B'),other);
+await assert.rejects(store.commit('C5-A',{expectedRevision:3,queuePuts:[entry('C5-B','Z','wrong')]}),/不正/);
+await assert.rejects(store.commit('C5-A',{expectedRevision:3,
+  orderByType:{finishRecords:['C5-A-F0']}}),/順序/);
+
+// 3 projects / 2372 Records: only one changed Record written.
+const bulk=fakeIndexedDB(),bulkStore=createAtomicRecordStore({idbFactory:bulk});
+for(const [id,count] of [['BULK-A',900],['BULK-B',900],['BULK-C',572]]){
+  const snapshot=fixture(id,count);snapshot.materialRecords=[];snapshot.photoRecords=[];
+  await bulkStore.initialize(snapshot);
+}
+bulk.takeWrites();
+const started=performance.now();
+const resultBulk=await bulkStore.commit('BULK-C',{expectedRevision:1,
+  puts:[{type:'finishRecords',record:{finishId:'BULK-C-F40',name:'updated'}}],
+  queuePuts:[entry('BULK-C','BULK-C-F40','updated')],
+  syncMeta:{recordCursors:{finish:1}}});
+const elapsed=Math.round((performance.now()-started)*100)/100;
+assert.equal(resultBulk.recordWrites,1);
+assert.equal(bulk.takeWrites().filter(x=>x.startsWith('put:records')).length,1);
+assert.equal((await bulkStore.restore('BULK-C')).snapshot.finishRecords.length,572);
+assert.equal((await bulkStore.restore('BULK-A')).snapshot.finishRecords.length,900);
+
+// Offline equivalent: re-open factory with no network, no legacy source touched.
+assert.equal((await createAtomicRecordStore({idbFactory:bulk}).restore('BULK-C')).unsent.length,1);
+const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
+assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
+console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
+console.log('C5 mock 2372 Records / 1 changed Record: '+elapsed+' ms (fake IndexedDB, NOT actual device benchmark)');
