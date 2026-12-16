@@ -139,8 +139,12 @@ export function createAtomicRecordStore({idbFactory=globalThis.indexedDB}={}) {
       const {normalizedPuts,normalizedDeletes}=validateEdits(projectId,puts,deletes);
       const queued=queuePuts.map(x=>validateQueue(x,projectId));
       const acked=queueAcks.map(x=>validateQueue(x,projectId));
-      const allQueueKeys=[...queued,...acked].map(x=>token(queueKey(x)));
-      if(new Set(allQueueKeys).size!==allQueueKeys.length)throw new Error('未送信キューの変更が重複しています。');
+      // 同一キーのACK+再登録は旧内容が一致した場合だけ同一transactionで置換する。
+      // 各操作内の重複は拒否し、古いACKが新しい編集を消すことを防ぐ。
+      for(const entries of [queued,acked]){
+        const keys=entries.map(x=>token(queueKey(x)));
+        if(new Set(keys).size!==keys.length)throw new Error('未送信キューの変更が重複しています。');
+      }
       if(project!==undefined && project?.projectId!==projectId)throw new Error('案件IDは変更できません。');
       if(syncMeta!==undefined && (!syncMeta || typeof syncMeta!=='object' || Array.isArray(syncMeta)))throw new Error('同期メタが不正です。');
       if(orderByType!==null && (typeof orderByType!=='object'||Array.isArray(orderByType)))throw new Error('Record順序が不正です。');
