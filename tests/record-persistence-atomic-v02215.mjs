@@ -157,11 +157,14 @@ await assert.rejects(store.commit('C5-A',{expectedRevision:3,
 
 // 3 projects / 2372 Records: only one changed Record written.
 const bulk=fakeIndexedDB(),bulkStore=createAtomicRecordStore({idbFactory:bulk});
+const fullStart=performance.now();
 for(const [id,count] of [['BULK-A',900],['BULK-B',900],['BULK-C',572]]){
   const snapshot=fixture(id,count);snapshot.materialRecords=[];snapshot.photoRecords=[];
   await bulkStore.initialize(snapshot);
 }
-bulk.takeWrites();
+const fullElapsed=Math.round((performance.now()-fullStart)*100)/100;
+const baselineWrites=bulk.takeWrites();
+assert.equal(baselineWrites.filter(x=>x.startsWith('put:records')).length,2372);
 const started=performance.now();
 const resultBulk=await bulkStore.commit('BULK-C',{expectedRevision:1,
   puts:[{type:'finishRecords',record:{finishId:'BULK-C-F40',name:'updated'}}],
@@ -178,4 +181,4 @@ assert.equal((await createAtomicRecordStore({idbFactory:bulk}).restore('BULK-C')
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
-console.log('C5 mock 2372 Records / 1 changed Record: '+elapsed+' ms (fake IndexedDB, NOT actual device benchmark)');
+console.log('C5 mock 2372-Record initial save '+fullElapsed+' ms / 1-Record delta '+elapsed+' ms (fake IndexedDB; not a device-speed guarantee)');
