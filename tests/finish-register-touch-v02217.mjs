@@ -85,7 +85,7 @@ gesture('touch',register,{drag:true});
 assert.equal(activations.length,countBeforeDrag);
 send('pointerdown',register);
 send('pointercancel',register);
-send('click',register); // Cancelled gesture on iOS normally has no click; do not trust this as a registration test.
+assert.equal(activations.length,countBeforeDrag,'cancel must not commit');
 
 // Pencil remains direct pointerup, and mouse remains normal click.
 const pencil=target('pencil');
