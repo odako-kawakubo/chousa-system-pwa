@@ -43,19 +43,6 @@ function reconcileQueue(existing, wanted) {
   return {queuePuts,queueAcks};
 }
 
-/**
- * C5は同じキーをACKと登録で同時に受け付けないため、
- * 置換対象は1 transactionで削除+再登録する必要がある。
- * そのため現在のC5 APIを変更せず、安全な2段階書込に分割することはしない。
- * 同一キーの置換を検出したら影保存を不一致にし、旧保存の復旧性を優先する。
- */
-function ensureReplaceSafe(ops) {
-  const puts=new Set(ops.queuePuts.map(keyForQueue));
-  if (ops.queueAcks.some(item=>puts.has(keyForQueue(item)))) {
-    throw new Error('同じ未送信キーの更新は原子的置換が必要です。C6影保存を停止しました。');
-  }
-}
-
 function validateSnapshot(snapshot, queue) {
   const id=snapshot?.project?.projectId;
   if(typeof id!=='string'||!id||snapshot.project.isSample)throw new Error('影保存対象の案件IDがありません。');
@@ -98,7 +85,6 @@ export function createC6ShadowBridge({
         } else {
           const change=changes(saved.snapshot,frozen);
           const queueOps=reconcileQueue(saved.unsent,frozenQueue);
-          ensureReplaceSafe(queueOps);
           writes=change.puts.length+change.deletes.length;
           if (writes||change.orderByType||change.project||change.syncMeta||
             queueOps.queuePuts.length||queueOps.queueAcks.length) {
@@ -107,9 +93,10 @@ export function createC6ShadowBridge({
         }
         if (!isCurrent(frozen,frozenQueue))return {status:'更新中・対象外',projectId:id};
         const verified=await persistence.restore(id);
+        const verifiedQueue=verified ? queued(verified.unsent) : null;
         if (!verified || !same(verified.snapshot,frozen) ||
-          !same(queued(verified.unsent).size,frozenQueue.length) ||
-          !frozenQueue.every(e=>same(queued(verified.unsent).get(keyForQueue(e)),e))) {
+          verifiedQueue.size!==frozenQueue.length ||
+          !frozenQueue.every(e=>same(verifiedQueue.get(keyForQueue(e)),e))) {
           throw new Error('IndexedDBへ反映したデータが従来保存と一致しません。');
         }
         if (!isCurrent(frozen,frozenQueue))return {status:'更新中・対象外',projectId:id};
