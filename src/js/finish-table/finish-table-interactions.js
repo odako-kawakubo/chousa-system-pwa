@@ -321,9 +321,10 @@ export function bindFinishTableInteractions(root, {
    */
   const PEN_DRAG_THRESHOLD_PX = 12;
   const PEN_CLICK_SUPPRESS_MS = 500;
-  let penPointer = null;
-  let ignoreNextPenClick = false;
-  let ignorePenClickUntil = 0;
+  let activationPointer = null;
+  let ignoreNextPointerClick = false;
+  let ignorePointerClickUntil = 0;
+  let ignoredPointerTarget = null;
 
   function handleFinishActivation(target) {
     if (!finishActivationAllowed(target, root)) return;
@@ -495,7 +496,7 @@ export function bindFinishTableInteractions(root, {
   }
 
   // 候補／登録ボタンを押した瞬間に編集中inputがblurしてDOMが再描画されるのを防ぐ。
-  // pointerup/click側で確定処理を行うため、指・Pencilとも押下中はfocusを維持する。
+  // iOSではpreventDefault後の合成clickが発生しないことがあるため、登録/候補は指のpointerupで直接確定する。
   root.addEventListener('pointerdown', (event) => {
     if (event.target.closest('[data-candidate-index], [data-action="register-material"]')) {
       event.preventDefault();
@@ -503,11 +504,14 @@ export function bindFinishTableInteractions(root, {
   }, { passive: false });
 
   root.addEventListener('pointerdown', (event) => {
-    if (event.pointerType !== 'pen') return;
+    const touchAction = event.pointerType === 'touch'
+      && event.target.closest('[data-candidate-index], [data-action="register-material"]');
+    if (event.pointerType !== 'pen' && !touchAction) return;
 
     const scrollHost = event.target.closest('.finish-table-scroll');
-    penPointer = {
+    activationPointer = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       startX: event.clientX,
       startY: event.clientY,
       target: event.target,
@@ -517,26 +521,27 @@ export function bindFinishTableInteractions(root, {
       startScrollTop: scrollHost ? scrollHost.scrollTop : 0
     };
 
-    // 新しいPencil操作が始まったら、前回操作のclick抑止状態は破棄する。
-    ignoreNextPenClick = false;
-    ignorePenClickUntil = 0;
+    // 追跡対象の操作が始まったら、前回操作のclick抑止状態は破棄する。
+    ignoreNextPointerClick = false;
+    ignorePointerClickUntil = 0;
+    ignoredPointerTarget = null;
   }, { passive: true });
 
   root.addEventListener('pointermove', (event) => {
-    if (!penPointer || event.pointerType !== 'pen' || event.pointerId !== penPointer.pointerId) return;
+    if (!activationPointer || event.pointerType !== activationPointer.pointerType || event.pointerId !== activationPointer.pointerId) return;
 
-    const dx = event.clientX - penPointer.startX;
-    const dy = event.clientY - penPointer.startY;
+    const dx = event.clientX - activationPointer.startX;
+    const dy = event.clientY - activationPointer.startY;
     if (Math.hypot(dx, dy) >= PEN_DRAG_THRESHOLD_PX) {
-      penPointer.dragged = true;
+      activationPointer.dragged = true;
     }
   }, { passive: true });
 
   root.addEventListener('pointerup', (event) => {
-    if (!penPointer || event.pointerType !== 'pen' || event.pointerId !== penPointer.pointerId) return;
+    if (!activationPointer || event.pointerType !== activationPointer.pointerType || event.pointerId !== activationPointer.pointerId) return;
 
-    const gesture = penPointer;
-    penPointer = null;
+    const gesture = activationPointer;
+    activationPointer = null;
 
     const scrollMoved = Boolean(
       gesture.scrollHost && (
@@ -546,10 +551,11 @@ export function bindFinishTableInteractions(root, {
     );
     const wasDrag = gesture.dragged || scrollMoved;
 
-    // Safariがpointerup後に生成するclickは、タップ・ドラッグのどちらでも
-    // この1操作分だけ無視する。タップ処理はここで直接1回だけ実行する。
-    ignoreNextPenClick = true;
-    ignorePenClickUntil = performance.now() + PEN_CLICK_SUPPRESS_MS;
+    // Safariがpointerup後に合成clickを生成しても、同じ操作を二重実行しない。
+    // 指は登録/候補だけ、Pencilは従来どおり操作全体をここで直接確定する。
+    ignoreNextPointerClick = true;
+    ignorePointerClickUntil = performance.now() + PEN_CLICK_SUPPRESS_MS;
+    ignoredPointerTarget = gesture.target;
 
     if (wasDrag) return;
 
@@ -557,22 +563,30 @@ export function bindFinishTableInteractions(root, {
   }, { passive: true });
 
   root.addEventListener('pointercancel', (event) => {
-    if (!penPointer || event.pointerType !== 'pen' || event.pointerId !== penPointer.pointerId) return;
+    if (!activationPointer || event.pointerType !== activationPointer.pointerType || event.pointerId !== activationPointer.pointerId) return;
 
-    penPointer = null;
-    ignoreNextPenClick = true;
-    ignorePenClickUntil = performance.now() + PEN_CLICK_SUPPRESS_MS;
+    activationPointer = null;
+    ignoreNextPointerClick = true;
+    ignorePointerClickUntil = performance.now() + PEN_CLICK_SUPPRESS_MS;
+    ignoredPointerTarget = null;
   }, { passive: true });
 
   root.addEventListener('click', (event) => {
-    if (ignoreNextPenClick && performance.now() <= ignorePenClickUntil) {
-      ignoreNextPenClick = false;
-      ignorePenClickUntil = 0;
-      return;
+    if (ignoreNextPointerClick && performance.now() <= ignorePointerClickUntil) {
+      // 指の合成clickが欠落した場合でも、別のボタンの次の操作を奪わない。
+      const sameAction = event.target === ignoredPointerTarget
+        || ignoredPointerTarget?.contains?.(event.target);
+      if (sameAction) {
+        ignoreNextPointerClick = false;
+        ignorePointerClickUntil = 0;
+        ignoredPointerTarget = null;
+        return;
+      }
     }
 
-    ignoreNextPenClick = false;
-    ignorePenClickUntil = 0;
+    ignoreNextPointerClick = false;
+    ignorePointerClickUntil = 0;
+    ignoredPointerTarget = null;
     handleFinishActivation(event.target);
   });
 
