@@ -202,10 +202,14 @@ export function createAtomicRecordStore({idbFactory=globalThis.indexedDB}={}) {
             if(index===ids.length){
               const request=unsent.getAll();
               request.onsuccess=()=>{
-                const queue=request.result.filter(x=>x.key[0]===projectId).map(x=>clone(x.value));
-                done({revision:meta.revision,snapshot:{project:clone(meta.project),syncMeta:clone(meta.syncMeta),...types},
-                  unsent:queue});
+                try {
+                  const queue=request.result.filter(x=>Array.isArray(x.key) && x.key[0]===projectId)
+                    .map(x=>clone(x.value));
+                  done({revision:meta.revision,snapshot:{project:clone(meta.project),syncMeta:clone(meta.syncMeta),...types},
+                    unsent:queue});
+                } catch(error) { fail(error); }
               };
+              request.onerror=()=>fail(request.error || new Error('未送信キューの読込に失敗しました。'));
               return;
             }
             const item=ids[index];
