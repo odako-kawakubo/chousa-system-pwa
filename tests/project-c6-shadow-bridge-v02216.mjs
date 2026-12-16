@@ -16,7 +16,10 @@ function fakePersistence(){
       const id=snapshot.project.projectId;
       if(entries.has(id))throw new Error('already initialized');
       if(nextFail){nextFail=false;throw new Error('simulated quota');}
-      entries.set(id,{snapshot:copy(snapshot),unsent:copy(unsentEntries),revision:1});
+      // C5復元のキー順序は旧localStorageと異なる。論理内容で比較すること。
+      entries.set(id,{snapshot:{project:copy(snapshot.project),syncMeta:copy(snapshot.syncMeta),
+        finishRecords:copy(snapshot.finishRecords),materialRecords:copy(snapshot.materialRecords),
+        photoRecords:copy(snapshot.photoRecords)},unsent:copy(unsentEntries),revision:1});
       writes.push({id,init:true,records:snapshot.finishRecords.length+snapshot.materialRecords.length+snapshot.photoRecords.length});
       return {recordWrites:snapshot.finishRecords.length+snapshot.materialRecords.length+snapshot.photoRecords.length};
     },
@@ -59,9 +62,10 @@ function fakePersistence(){
   return api;
 }
 function snapshot(id,count=2){
-  return {project:{projectId:id,environment:'test'},syncMeta:{recordCursors:{finish:0}},
+  return {project:{projectId:id,environment:'test'},
     finishRecords:Array.from({length:count},(_,i)=>({finishId:id+'-F'+i,name:'room-'+i})),
-    materialRecords:[{materialId:'R001',name:'wall'}],photoRecords:[]};
+    materialRecords:[{materialId:'R001',name:'wall'}],photoRecords:[],
+    syncMeta:{recordCursors:{finish:0}}};
 }
 function queued(id,value){
   const recordId=id+'-F0';
