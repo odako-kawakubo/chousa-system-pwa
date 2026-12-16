@@ -170,7 +170,7 @@ await assert.rejects(store.commit('C5-A',{expectedRevision:3,
   deletes:[{type:'finishRecords',id:'X'}]}),/重複/);
 assert.deepEqual(await store.restore('C5-B'),other);
 await assert.rejects(store.commit('C5-A',{expectedRevision:3,queuePuts:[entry('C5-B','Z','wrong')]}),/不正/);
-await assert.rejects(store.commit('C5-A',{expectedRevision:3,
+await assert.rejects(store.commit('C5-A',{expectedRevision:5,
   orderByType:{finishRecords:['C5-A-F0']}}),/順序/);
 
 // 3 projects / 2372 Records: only one changed Record written.
