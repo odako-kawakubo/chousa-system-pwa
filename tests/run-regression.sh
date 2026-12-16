@@ -134,6 +134,7 @@ node tests/project-storage-transition-gate-v02213.mjs
 node tests/project-store-verified-save-v02214.mjs
 node tests/record-persistence-atomic-v02215.mjs
 node tests/project-c6-shadow-bridge-v02216.mjs
+node tests/finish-register-touch-v02217.mjs
 node tests/device-storage-dialog-scroll-v0227.mjs
 node tests/storage-cleanup-v0221.mjs
 node tests/storage-failure-matrix-v0221.mjs
