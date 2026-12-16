@@ -152,7 +152,7 @@ const updatedQueue=entry('C5-A','C5-A-F1','queued-replacement-new');
 factory.failNext();
 await assert.rejects(store.commit('C5-A',{expectedRevision:4,
   queueAcks:[firstQueue],queuePuts:[updatedQueue],syncMeta:{recordCursors:{finish:222}}
-}),/simulated quota\\/abort/);
+}),/simulated storage failure/);
 assert.deepEqual((await store.restore('C5-A')).unsent,[firstQueue]);
 result=await store.commit('C5-A',{expectedRevision:4,
   queueAcks:[firstQueue],queuePuts:[updatedQueue]});
