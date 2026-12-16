@@ -10,6 +10,7 @@ import { sampleProject, formatSampleProjectName } from '../demo/sample-project.j
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { scheduleParallelRecordMirror, getSharedParallelRecordMirror } from './record-persistence-parallel.js';
 import { scheduleSnapshotMirrorAudit } from './project-snapshot-mirror-audit.js';
+import { createC6ShadowBridge } from './project-c6-shadow-bridge.js';
 
 
 const LOCAL_PROJECTS_KEY = 'chousa-local-projects-v0161b';
@@ -21,6 +22,8 @@ const listeners = [];
 let localSnapshotWriteError = null;
 // 同期的な旧保存と、それに続くB段階の1回のIndexedDB保存Promiseを関連付ける。
 let latestParallelMirrorTask = null;
+// C6の追加保存は明示的な旧保存成功後のみ実行する。IndexedDB未対応でも起動を止めない。
+let c6ShadowBridge = null;
 
 function cloneRecords(records = []) {
   return records.map((record) => ({
@@ -54,13 +57,57 @@ function loadLocalProjects() {
   }
 }
 
-function persistLocalProjects(source = 'unspecified', { mirrorProjectId = null } = {}) {
+function scheduleC6ShadowAfterLegacySave(snapshot, rawSnapshot, source) {
+  try {
+    const rawQueue = localStorage.getItem(UNSENT_QUEUE_KEY);
+    const entries = rawQueue === null ? [] : JSON.parse(rawQueue);
+    if (!Array.isArray(entries)) throw new Error('未送信キュー形式が不正です。');
+    const queue = entries.filter(entry => entry?.projectId === snapshot.project.projectId);
+    if (!c6ShadowBridge) {
+      c6ShadowBridge = createC6ShadowBridge({
+        isCurrent: (expected, expectedQueue) => {
+          try {
+            if (localStorage.getItem(LOCAL_PROJECTS_KEY) !== rawSnapshot) return false;
+            const latest = localStorage.getItem(UNSENT_QUEUE_KEY);
+            const parsed = latest === null ? [] : JSON.parse(latest);
+            if (!Array.isArray(parsed)) return false;
+            const selected = parsed.filter(item => item?.projectId === expected.project.projectId);
+            return JSON.stringify(selected) === JSON.stringify(expectedQueue);
+          } catch { return false; }
+        },
+        onStatus: outcome => {
+          if (outcome.status === '不一致・反映失敗') {
+            syncDiagnosticLog('C6_SHADOW_BLOCKED', { projectId: outcome.projectId,
+              message: outcome.error || '検証できませんでした。' });
+          }
+        }
+      });
+    }
+    // 本体は同期のまま。C6を待って成功扱いを変更せず、非同期失敗はログのみ残す。
+    void c6ShadowBridge.schedule(snapshot, queue, source).catch(error => {
+      syncDiagnosticLog('C6_SHADOW_BLOCKED', {
+        projectId: snapshot.project.projectId, message: error?.message || String(error)
+      });
+    });
+  } catch (error) {
+    syncDiagnosticLog('C6_SHADOW_BLOCKED', {
+      projectId: snapshot.project.projectId, message: error?.message || String(error)
+    });
+  }
+}
+
+function persistLocalProjects(source = 'unspecified', { mirrorProjectId = null, c6ProjectId = null } = {}) {
   try {
     const payload = Array.from(projects.values())
       .filter((entry) => !entry.project?.isSample)
       .map(cloneEntry);
-    localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(payload));
+    const rawSnapshot = JSON.stringify(payload);
+    localStorage.setItem(LOCAL_PROJECTS_KEY, rawSnapshot);
     localSnapshotWriteError = null;
+    if (c6ProjectId) {
+      const target = payload.find(entry => entry.project?.projectId === c6ProjectId);
+      if (target) scheduleC6ShadowAfterLegacySave(target, rawSnapshot, source);
+    }
     // 通常保存はB段階の全件影保存を維持。C4の明示経路だけ対象案件の1回の保存を待つ。
     latestParallelMirrorTask = null;
     try {
@@ -158,7 +205,8 @@ function saveProjectSnapshotInternal({
     syncMeta: { ...(previous?.syncMeta || {}), ...(syncMeta || {}) }
   });
   const persisted = project.isSample ? true : persistLocalProjects(source, {
-    mirrorProjectId: mirrorProjectOnly ? project.projectId : null
+    mirrorProjectId: mirrorProjectOnly ? project.projectId : null,
+    c6ProjectId: project.projectId
   });
   if (!persisted) {
     if (previous) projects.set(project.projectId, previous);
