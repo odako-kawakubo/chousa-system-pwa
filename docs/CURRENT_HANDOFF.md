@@ -22,13 +22,14 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
-### 【単体カメラ：正式版v68.4準備】2026-12-17／develop CI全合格・本番公開承認待ち
+### 【単体カメラ：正式版v68.4本番公開】2026-12-17／本番Pages配信成功
 - **ユーザー判断・承認**：v68.3.2レビュー配信後、ユーザー「実機テスト自体事象が起きてからじゃないとわからないから 正式版に入れ込もう」。未送信事象発生時に現場で確認する方針。実機・OneDrive実通信を合格済みとは扱わない。v68.3.1／v68.3.2を正式版v68.4候補として統合し、機能コードを変更せず版番号・Service Workerキャッシュ・履歴を整理してdevelop CIまで行う提案に「うんお願い」で承認。main更新・本番公開は別途承認待ち。
 - **開始状態・検証**：カメラdevelop/review/v65.1=`295a6768c28b2c06bc67e53863a561b6d53b7928`（v68.3.2）、main=`3bf1b587561d5814729fff22b716401c98ce3d34`（v68.3）。mainからdevelop ahead27/behind0、変更12ファイル。Actions [49958018131](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49958018131) Node22/24全合格、レビュー配信 [49959240614](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49959240614) success。読み書き権限・ジョブ結果取得可、develop pushはCIのみ、review/v65.1/main pushはそれぞれPages公開。既存の送信・保存と未送信救済のコード、旧処理の整理、版番号を照合。
 - **対象・完了条件**：`version.json`・`js/app-version.js`・`service-worker.js`の版とキャッシュを68.4へ統一し、README.mdのv68.3.1/2の統合履歴を現行実装に沿って整理。撮影・写真Blob/IndexedDB・未送信再送・OneDrive接続/保存先・現存写真・設定機能・テスト要件を変更しない。Node.js22/24の全CI合格、版整合、対象SHAの差分確認後、本番公開承認を求める。
 
 - **正式版候補準備完了（2026-12-17）**：カメラdevelop `3b18c9d4d162a7766efa75f57dcd0679402913a5`（v68.4）。v68.3.2から1コミット、変更は`version.json`・`js/app-version.js`・`service-worker.js`（キャッシュ=`electronic-board-camera-v68.4-stable`）・`README.md`の4ファイルのみ。READMEにv68.3.1/2の統合変更点・実機の未確認事項・従来のv68.3配信記録を整理した。撮影・写真救済・送信処理・保存スキーマ・既存写真・設定UI・テストコードの追加変更なし。コード差分と版番号3か所を照合済み。
 - **最終CI・状態**：[Actions 49960519283](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49960519283) completed/success、Node.js 22/24とも全ステップ成功（構文、アプリ参照、版整合、案件整理、容量、撮影、Blob原子性・復旧、OneDrive送信/版整合、PWA更新・圏外fallback等）。mainから候補はahead28/behind0、12ファイル変更。main=`3bf1b587561d5814729fff22b716401c98ce3d34`（本番v68.3）、review/v65.1=`295a6768c28b2c06bc67e53863a561b6d53b7928`（レビューv68.3.2）とも変更なし。実機・OneDrive実通信・通信断復旧は未確認で事象発生時に確認する方針。本番公開・タグ作成は未実施。次は対象候補SHAの本番公開の個別承認を受け、mainへの非強制fast-forwardとPages配信確認、可能なら正式版タグ記録を行う。
+- **本番公開完了（2026-12-17）**：ユーザー「うん公開しようおねがい」により正式版v68.4本番公開を個別承認。事前にmain=`3bf1b587561d5814729fff22b716401c98ce3d34`、候補develop/review v68.4 SHA=`3b18c9d4d162a7766efa75f57dcd0679402913a5`、CI [49960519283](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49960519283) Node22/24 success、mainからahead28/behind0、main pushでPages本番配信が起動する条件と権限を確認。mainをexpected_sha指定・force:falseで候補へfast-forward。Actions [49960809599](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49960809599)全配信ステップsuccess。公開URL `https://odako-kawakubo.github.io/electronic-board-camera/` の`version.json`をHTTP取得して68.4を確認、GitHub main上の`app-version.js`・Service Worker cache=`electronic-board-camera-v68.4-stable`も確認。develop/mainは候補SHA、review/v65.1はv68.3.2 SHAで不変。実機での未送信写真復旧とOneDrive実通信は未確認、事象発生時確認の方針。GitHub tags refs一覧取得は404（タグ未作成の可能性あり）；タグ操作手段なしのため作成未実施。
 
 ### 【単体カメラ：v68.3.2 未送信写真救済と設定画面整理】2026-12-17／レビューPages配信成功・実機確認待ち
 - **承認**：ユーザーが設計協議で「未送信再送（現在開いている案件の赤●写真を選択してOneDriveへ再送または端末アルバムへ保存）」「設定はバージョン→接続・データ管理→端末設定→操作方法→クレジット、端末データ管理・端末設定は初期折りたたみ」を合意し、「うんそれで進めていこうか」と実装進行を承認。今回の対象はdevelop上の実装・自動テストまで。レビュー・本番公開は個別承認待ち。
