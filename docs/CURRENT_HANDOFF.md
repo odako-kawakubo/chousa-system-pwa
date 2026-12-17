@@ -22,6 +22,12 @@
 
 ## 2. 作業別ブロック（承認範囲・状態）
 
+### 【単体カメラ：v68.3.1 通信断後の未送信写真復旧】2026-12-17／承認済み・実装中
+- **ユーザー報告・承認**：正式版v68.3で「数枚だけ送れない」「電波途切れて再送するときの1枚目が送れないぽい」。コード解析の結果、`photo-onedrive-sync.js`の送信予定ファイル名（pendingFileName）だけが残るケースを確認。現在は結果不明を安全停止し、再送確認経路がない。OneDriveの存在・内容を照合し、未保存なら再送／一致なら完了／一致不明なら写真保護して停止というv68.3.1の修正範囲を提示し、ユーザー「うんお願い」で実装・テストを承認。レビュー・本番公開は別承認。
+- **開始状態**：カメラdevelop/main=`3bf1b587561d5814729fff22b716401c98ce3d34`（v68.3）、review/v65.1=`c727186d01e7cb29b10f0fbe6043a3da6ba7680f`（v68.2.4）。GitHub read/push/admin権限・Actions履歴取得可。develop-checks.ymlのdevelop pushはNode22/24 CIのみ、review-pages.ymlのreview/v65.1 pushはレビュー配信、main pages.ymlは本番配信。
+- **承認範囲**：`js/photo-onedrive-sync.js`の保留ファイル名とOneDriveの照合・復旧、必要な`js/onedrive-client.js`呼び出しと`tests/photo-blob-sync.mjs`の通信断/結果喪失/部分失敗/内容不一致/競合・保存版変更の回帰テスト、v68.3.1の版番号3か所・SWキャッシュ整合とREADME記録のみ。写真Blob、命名ルール、看板、OneDrive保存先、DBスキーマ・ローカル写真・旧履歴を破壊しない。既存の未送信写真は削除しない。
+- **完了条件**：結果不明のファイルを内容照合で識別し、未存在確認なら重複/上書きなしで再送、内容一致なら完了、照合失敗・不一致は保護して停止。Node22/24 CI全合格・対象SHA記録後にレビュー公開の個別承認を求める。
+
 ### 【単体カメラ：正式版v68.3本番公開】2026-12-16／本番Pages配信成功・タグ未作成
 - **承認と範囲**：ユーザーがv68.2.4実機挙動を「現状の実機は完了」「とりあえず挙動は完了でいい」と確認。正式版v68.3候補の版番号・Service Workerキャッシュ・変更履歴を整理して開発版CIまで進める提案に「うんお願い進めていこう」と承認。現場長期運用の未知部分は継続確認とし、全機能の個別実機試験完了とは断定しない。本番公開・main更新は別承認が必要。
 - **開始状態**：カメラdevelop/review/v65.1=`c727186d01e7cb29b10f0fbe6043a3da6ba7680f`（v68.2.4）、main=`179e5854c92cc494104b2d285f5ca21cab03af37`（v68.2）。v68.2.4のNode22/24 CI [49697917952](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49697917952) success、レビュー配信 [49703249860](https://github.com/odako-kawakubo/electronic-board-camera/actions/runs/49703249860) success。GitHub read/push/admin権限とActions結果取得を確認。develop-checks.ymlはdevelop pushでCIのみ、mainのpages.ymlはmain pushで公開。
