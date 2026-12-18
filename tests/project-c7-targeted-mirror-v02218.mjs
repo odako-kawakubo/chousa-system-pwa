@@ -54,6 +54,17 @@ assert.deepEqual(h.mirrorReads.at(-1),{projectId:'A',provided:2,visited:1,record
 assert.equal(h.mirrorDb.get('B').materialRecords[0].name,'Wall','unrelated mirror untouched');
 assert.equal(JSON.parse(h.getLegacy()).find(x=>x.project.projectId==='B').finishRecords.length,1000);
 assert.equal(h.shadow.at(-1).id,'A','C6 bridge remains independently scheduled');
+const finishEdit=copy(updated);
+finishEdit.finishRecords[0].roomName='revised room';
+assert.equal(h.api.saveProjectSnapshotWithStatus({...finishEdit,source:'finish-edit'}).persisted,true);
+assert.equal(h.mirrorReads.at(-1).projectId,'A','finish edit targets one project');
+const photoEdit=copy(finishEdit);
+photoEdit.photoRecords.push({photoId:'A-P1',materialId:'A-M1'});
+assert.equal(h.api.saveProjectSnapshotWithStatus({...photoEdit,source:'photo-edit'}).persisted,true);
+assert.equal(h.mirrorReads.at(-1).projectId,'A','photo edit targets one project');
+assert.equal(h.mirrorReads.at(-1).records,1002,'scope includes changed project photo');
+assert.equal(h.mirrorDb.get('B').photoRecords.length,0,'unrelated photo records not rewritten');
+
 const meta=h.api.updateProjectSyncMetaWithStatus('B',{recordCursors:{finish:4}});
 assert.equal(meta.persisted,true);
 assert.equal(h.mirrorReads.at(-1).projectId,'B','cursor update scoped to B');
