@@ -69,5 +69,5 @@ assert.doesNotMatch(gateway,/createParallelRecordMirror\(/);
 assert.match(parallel,/export function getSharedParallelRecordMirror\(/);
 assert.match(queue,/localStorage\.setItem\(STORAGE_KEY,/);
 assert.match(read('src/service-worker.js'),/\.\/js\/projects\/project-snapshot-mirror-audit\.js/);
-assert.equal(JSON.parse(read('src/version.json')).version,'0.2.2.17');
+assert.equal(JSON.parse(read('src/version.json')).version,'0.2.2.18');
 console.log('C2 actual restore save audit: shared queue, stale rejection, mismatch, failure and legacy ACK independence PASS');
