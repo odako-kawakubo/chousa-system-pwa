@@ -111,6 +111,51 @@ export function createAtomicRecordStore({idbFactory=globalThis.indexedDB}={}) {
     try{return await transact(db,mode,work);}finally{db.close();}
   }
   return {
+    /** IndexedDBの案件一覧だけを取得。Firestore正本の一覧とは混同しない。 */
+    async listProjects(){
+      return run('readonly',({projects},done,_get,fail)=>{
+        const request=projects.getAll();
+        request.onsuccess=()=>{
+          try{
+            done(request.result.map(row=>{
+              if(!row?.projectId||row.project?.projectId!==row.projectId||
+                !Number.isSafeInteger(row.revision)||row.revision<1) {
+                throw new Error('端末案件一覧の保存状態が不正です。');
+              }
+              return {project:clone(row.project),syncMeta:clone(row.syncMeta||{}),revision:row.revision};
+            }));
+          }catch(error){fail(error);}
+        };
+        request.onerror=()=>fail(request.error||new Error('端末案件一覧の読込に失敗しました。'));
+      });
+    },
+    /** 端末整理専用。未送信が一つでも存在する案件は削除しない。 */
+    async removeIfSynced(projectId,{expectedRevision}={}){
+      assertId(projectId);
+      if(!Number.isSafeInteger(expectedRevision)||expectedRevision<1) {
+        throw new Error('案件削除には期待revisionが必要です。');
+      }
+      return run('readwrite',({projects,records,unsent},done,get,fail)=>{
+        get(projects,projectId,current=>{
+          if(!current)throw new Error('削除対象案件が見つかりません。');
+          if(current.revision!==expectedRevision)throw new Error('案件revisionが一致しません。');
+          const request=unsent.getAll();
+          request.onsuccess=()=>{
+            try{
+              if(request.result.some(item=>Array.isArray(item.key)&&item.key[0]===projectId)) {
+                throw new Error('未送信データがある案件は削除できません。');
+              }
+              for(const type of TYPES) for(const id of current.orders[type]||[]) {
+                records.delete(recordKey(projectId,type,id));
+              }
+              projects.delete(projectId);
+              done({projectId,removed:true});
+            }catch(error){fail(error);}
+          };
+          request.onerror=()=>fail(request.error||new Error('未送信キューを確認できません。'));
+        });
+      });
+    },
     /** 明示呼出し限定。空案件を含む新規Snapshotと初期未送信を一括登録する。 */
     async initialize(snapshot,{unsentEntries=[]}={}){
       const data=prepareSnapshot(snapshot);
