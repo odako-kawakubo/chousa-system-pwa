@@ -183,8 +183,7 @@ function saveProjectSnapshotInternal({
   materialRecords = [],
   photoRecords = [],
   syncMeta = null,
-  source = 'unspecified',
-  mirrorProjectOnly = false
+  source = 'unspecified'
 }) {
   if (!project?.projectId) return { snapshot: null, persisted: false };
   const previous = projects.get(project.projectId);
@@ -281,7 +280,7 @@ export function saveProjectSnapshotWithMirrorCheck(options) {
 export async function saveProjectSnapshotWithVerifiedMirror(options, {
   storage = localStorage
 } = {}) {
-  const result = saveProjectSnapshotWithStatus({ ...options, mirrorProjectOnly: true });
+  const result = saveProjectSnapshotWithStatus(options);
   if (!result.persisted || options?.project?.isSample) return result;
   const verification = latestParallelMirrorTask;
   try {
