@@ -49,9 +49,9 @@ function validateEdits(projectId, puts, deletes) {
   return {normalizedPuts,normalizedDeletes};
 }
 
-function openDb(factory) {
+function openDb(factory, dbName) {
   return new Promise((resolve,reject) => {
-    const request=factory.open(ATOMIC_RECORD_DB,1);
+    const request=factory.open(dbName,1);
     request.onupgradeneeded=()=>{
       const db=request.result;
       for(const [name,keyPath] of [['projects','projectId'],['records','key'],['unsent','key']]) {
@@ -104,10 +104,11 @@ function prepareSnapshot(snapshot) {
   return {projectId,orders,puts,project:clone(snapshot.project),syncMeta:clone(snapshot.syncMeta || {})};
 }
 
-export function createAtomicRecordStore({idbFactory=globalThis.indexedDB}={}) {
+export function createAtomicRecordStore({idbFactory=globalThis.indexedDB,dbName=ATOMIC_RECORD_DB}={}) {
   if(!idbFactory)throw new Error('IndexedDBを使用できません。');
+  if(typeof dbName!=='string'||!dbName.trim())throw new Error('IndexedDB名が不正です。');
   async function run(mode,work){
-    const db=await openDb(idbFactory);
+    const db=await openDb(idbFactory,dbName);
     try{return await transact(db,mode,work);}finally{db.close();}
   }
   return {
