@@ -335,8 +335,8 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const disk=new Map();
   const storage={getItem:key=>disk.get(key)??null,setItem:(key,value)=>disk.set(key,value)};
   const loadQueue=()=>new Function('localStorage',queueSource+';return {putUnsent,listUnsent,acknowledgeUnsentEntries};')(storage);
-  const loadProjects=()=>new Function('sampleProject','formatSampleProjectName','syncDiagnosticLog','localStorage',
-    projectSource+';return {saveProjectSnapshotWithStatus,getProject};')({projectId:'sample',isSample:true},()=>'',()=>{},storage);
+  const loadProjects=()=>new Function('sampleProject','formatSampleProjectName','syncDiagnosticLog','localStorage','subscribeUnsentDurableChanges',
+    projectSource+';return {saveProjectSnapshotWithStatus,getProject};')({projectId:'sample',isSample:true},()=>'',()=>{},storage,()=>()=>{});
   const project={projectId:'P'};
   const p=loadProjects();
   assert.equal(p.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M',sampleCount:0}]}).persisted,true);
