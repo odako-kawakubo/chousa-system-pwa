@@ -202,10 +202,14 @@ assert.deepEqual(indexed.map(x=>x.project.projectId).sort(),['C5-A','C5-B']);
 assert.equal(indexed.find(x=>x.project.projectId==='C5-A').revision,5);
 await assert.rejects(store.removeIfSynced('C5-A',{expectedRevision:5}),/未送信/);
 await assert.rejects(store.removeIfSynced('C5-B',{expectedRevision:2}),/revision/);
+await assert.rejects(store.removeIfSynced('C5-B',{expectedRevision:1}),/同期/);
+await store.commit('C5-B',{expectedRevision:1,
+  syncMeta:{...other.snapshot.syncMeta,hasSyncedOnce:true}});
+const syncedB=await store.restore('C5-B');
 factory.failNext();
-await assert.rejects(store.removeIfSynced('C5-B',{expectedRevision:1}),/quota\/abort/);
-assert.deepEqual(await store.restore('C5-B'),other,'aborted cleanup leaves all Records intact');
-await store.removeIfSynced('C5-B',{expectedRevision:1});
+await assert.rejects(store.removeIfSynced('C5-B',{expectedRevision:2}),/quota\/abort/);
+assert.deepEqual(await store.restore('C5-B'),syncedB,'aborted cleanup leaves all Records intact');
+await store.removeIfSynced('C5-B',{expectedRevision:2});
 assert.equal(await store.restore('C5-B'),null);
 assert.deepEqual((await store.listProjects()).map(x=>x.project.projectId),['C5-A']);
 assert.equal((await store.restore('C5-A')).unsent.length,1,'local cleanup never removes a different project');
