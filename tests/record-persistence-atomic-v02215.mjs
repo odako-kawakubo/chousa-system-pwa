@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { readFileSync } from 'node:fs';
 import { createAtomicRecordStore, ATOMIC_RECORD_DB } from '../src/js/projects/record-persistence-atomic.js';
-import { createC8DurableProjectStore } from '../src/js/projects/project-c8-durable-store.js';
+import { createC8DurableProjectStore, C8_PRIMARY_DB } from '../src/js/projects/project-c8-durable-store.js';
 
-function fakeIndexedDB() {
+function fakeIndexedDB(expectedDbName=ATOMIC_RECORD_DB) {
   const stores=new Map(),history=[];
   let failNext=false;
   return {
     failNext(){failNext=true;},
     takeWrites(){return history.splice(0);},
     open(name,version){
-      assert.equal(name,ATOMIC_RECORD_DB);assert.equal(version,1);
+      assert.equal(name,expectedDbName);assert.equal(version,1);
       const request={};
       const db={
         objectStoreNames:{contains:n=>stores.has(n)},
@@ -215,8 +215,8 @@ assert.equal(await store.restore('C5-B'),null);
 assert.deepEqual((await store.listProjects()).map(x=>x.project.projectId),['C5-A']);
 assert.equal((await store.restore('C5-A')).unsent.length,1,'local cleanup never removes a different project');
 // C8 gateway against the real C5 atomic engine (in-memory IndexedDB implementation).
-const activeFactory=fakeIndexedDB();
-const liveAtomic=createAtomicRecordStore({idbFactory:activeFactory});
+const activeFactory=fakeIndexedDB(C8_PRIMARY_DB);
+const liveAtomic=createAtomicRecordStore({idbFactory:activeFactory,dbName:C8_PRIMARY_DB});
 const primary=createC8DurableProjectStore({persistence:liveAtomic});
 const existingCloud=fixture('C8-REAL');
 const cloudOpen=await primary.initializeFromFirestore(existingCloud);
@@ -231,7 +231,7 @@ assert.equal(confirmed.unsent.length,1);
 assert.equal(confirmed.snapshot.finishRecords[0].name,'after-edit');
 assert.equal(confirmed.snapshot.syncMeta.recordCursors.finish,42);
 const afterReopen=await createC8DurableProjectStore({
-  persistence:createAtomicRecordStore({idbFactory:activeFactory})
+  persistence:createAtomicRecordStore({idbFactory:activeFactory,dbName:C8_PRIMARY_DB})
 }).restore('C8-REAL');
 assert.deepEqual(afterReopen.snapshot,liveEdit,'C8 primary saves survive IndexedDB re-open');
 assert.deepEqual(afterReopen.unsent,[liveQueue]);
