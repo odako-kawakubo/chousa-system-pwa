@@ -32,7 +32,9 @@ function cleanState(state,id) {
   return copy(state);
 }
 
-export function createC8DurableProjectStore({persistence=createAtomicRecordStore()}={}) {
+export const C8_PRIMARY_DB = 'chousa-record-primary-c8-v1';
+
+export function createC8DurableProjectStore({persistence=createAtomicRecordStore({dbName:C8_PRIMARY_DB})}={}) {
   if(!persistence || ['restore','initialize','commit','listProjects','removeIfSynced']
     .some(name=>typeof persistence[name]!=='function')) {
     throw new Error('C8の原子的保存手段がありません。');
