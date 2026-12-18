@@ -205,10 +205,10 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 {
   const source=read('../src/js/projects/project-store.js').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
   let raw=null, fail=false;
-  const api=new Function('sampleProject','formatSampleProjectName','syncDiagnosticLog','localStorage',
+  const api=new Function('sampleProject','formatSampleProjectName','syncDiagnosticLog','localStorage','subscribeUnsentDurableChanges',
     source+';return {saveProjectSnapshotWithStatus,requireProjectSnapshot,getProject};')(
     {projectId:'sample',isSample:true},()=>'',()=>{},
-    {getItem:()=>raw,setItem:(_key,value)=>{if(fail)throw Error('quota');raw=value;}});
+    {getItem:()=>raw,setItem:(_key,value)=>{if(fail)throw Error('quota');raw=value;}},()=>()=>{});
   const project={projectId:'P'};
   assert.equal(api.saveProjectSnapshotWithStatus({project}).persisted,true);
   const disk=raw;
