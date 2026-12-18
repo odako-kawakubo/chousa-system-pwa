@@ -21,6 +21,7 @@ function harness({initial=null,unavailable=false}={}){
   };
   const shared={inspect:async()=>({equal:true,projects:1,records:2,mismatches:0})};
   const deps={
+   subscribeUnsentDurableChanges:()=>()=>{},
     sampleProject:{projectId:'SAMPLE',isSample:true},
     formatSampleProjectName:()=> 'sample',
     syncDiagnosticLog:(name,payload)=>events.push('log:'+name),
