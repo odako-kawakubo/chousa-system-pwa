@@ -1,0 +1,140 @@
+/**
+ * C8: IndexedDB-primary project persistence boundary.
+ *
+ * This module intentionally does not select the active app storage engine.
+ * Callers must await each write before reporting success, starting Firestore
+ * transmission, advancing a receive cursor or leaving the project session.
+ * No localStorage fallback is allowed after this boundary is selected: it
+ * could silently discard newer IndexedDB changes after an app restart.
+ */
+import { createAtomicRecordStore } from './record-persistence-atomic.js';
+import {
+  copy, changes, reconcileQueue, validateDurableSnapshot, equalSnapshot, equalQueue
+} from './project-atomic-reconciliation.js';
+
+function requireId(value) {
+  const id=String(value||'');
+  if(!id)throw new Error('案件IDがありません。');
+  return id;
+}
+
+function assertRevision(value) {
+  if(!Number.isSafeInteger(value)||value<1)throw new Error('保存対象のrevisionがありません。');
+}
+
+function cleanState(state,id) {
+  if(!state)return null;
+  if(!Number.isSafeInteger(state.revision)||state.revision<1
+    ||state.snapshot?.project?.projectId!==id) {
+    throw new Error('IndexedDB案件の復元状態が不正です。');
+  }
+  validateDurableSnapshot(state.snapshot,state.unsent);
+  return copy(state);
+}
+
+export function createC8DurableProjectStore({persistence=createAtomicRecordStore()}={}) {
+  if(!persistence || ['restore','initialize','commit','listProjects','removeIfSynced']
+    .some(name=>typeof persistence[name]!=='function')) {
+    throw new Error('C8の原子的保存手段がありません。');
+  }
+
+  async function restore(projectId) {
+    const id=requireId(projectId);
+    return cleanState(await persistence.restore(id),id);
+  }
+
+  /**
+   * An existing project is never overwritten with a Firestore baseline.
+   * Returning an existing record makes a second window/retry idempotent.
+   * This is safe only for a genuinely absent local record. Callers must
+   * explicitly resolve any legacy unsent data before invoking this method.
+   */
+  async function initializeFromFirestore(snapshot) {
+    validateDurableSnapshot(snapshot,[]);
+    const id=snapshot.project.projectId;
+    const before=await restore(id);
+    if(before)return {created:false,...before};
+    try {
+      await persistence.initialize(copy(snapshot),{unsentEntries:[]});
+    } catch(error) {
+      // Another tab may have initialized the project meanwhile.
+      // Do not pretend a storage failure is success, or overwrite it.
+      const current=await restore(id);
+      if(current)return {created:false,...current};
+      throw error;
+    }
+    const after=await restore(id);
+    if(!after||!equalSnapshot(after.snapshot,snapshot)||after.unsent.length) {
+      throw new Error('Firestoreから取得した案件を端末へ検証保存できませんでした。');
+    }
+    return {created:true,...after};
+  }
+
+  /**
+   * Full per-project transactional commit.
+   * Snapshot, pending writes and sync cursors advance together. Stale edits
+   * are rejected by expectedRevision, including cross-tab interference.
+   */
+  async function replace({snapshot,unsent=[],expectedRevision}={}) {
+    validateDurableSnapshot(snapshot,unsent);
+    assertRevision(expectedRevision);
+    const id=snapshot.project.projectId;
+    const before=await restore(id);
+    if(!before)throw new Error('案件が端末に初期化されていません。');
+    if(before.revision!==expectedRevision)throw new Error('案件revisionが一致しません。');
+    const diff=changes(before.snapshot,snapshot);
+    const queueOps=reconcileQueue(before.unsent,unsent);
+    const changed=Boolean(diff.puts.length||diff.deletes.length||diff.orderByType||
+      diff.project||diff.syncMeta||queueOps.queuePuts.length||queueOps.queueAcks.length);
+    if(changed)await persistence.commit(id,{expectedRevision,...diff,...queueOps});
+    const after=await restore(id);
+    if(!after || after.revision!==expectedRevision+(changed?1:0) ||
+      !equalSnapshot(after.snapshot,snapshot)||!equalQueue(after.unsent,unsent)) {
+      throw new Error('IndexedDBへの保存結果が要求した案件状態と一致しません。');
+    }
+    return {changed,...after};
+  }
+
+  /**
+   * Explicit atomic incremental commit for edit and receive paths.
+   * A caller must derive its next cursor from the same record changes.
+   */
+  async function commit(projectId,options={}) {
+    const id=requireId(projectId);
+    assertRevision(options.expectedRevision);
+    const before=await restore(id);
+    if(!before||before.revision!==options.expectedRevision) {
+      throw new Error('案件revisionが一致しません。');
+    }
+    await persistence.commit(id,{...options});
+    const after=await restore(id);
+    if(!after||after.revision!==options.expectedRevision+1) {
+      throw new Error('IndexedDBの保存結果を再確認できません。');
+    }
+    return after;
+  }
+
+  async function listLocalProjects() {
+    const rows=await persistence.listProjects();
+    if(!Array.isArray(rows))throw new Error('端末案件一覧の形式が不正です。');
+    const seen=new Set();
+    for(const row of rows) {
+      const id=row?.project?.projectId;
+      if(!id||seen.has(id)||!Number.isSafeInteger(row.revision)||row.revision<1) {
+        throw new Error('端末案件一覧に欠損または重複があります。');
+      }
+      seen.add(id);
+    }
+    return copy(rows);
+  }
+
+  async function removeIfSynced(projectId,{expectedRevision}={}) {
+    const id=requireId(projectId);
+    assertRevision(expectedRevision);
+    const result=await persistence.removeIfSynced(id,{expectedRevision});
+    if(!result?.removed||await restore(id))throw new Error('端末案件の削除を確認できません。');
+    return result;
+  }
+
+  return {restore,initializeFromFirestore,replace,commit,listLocalProjects,removeIfSynced};
+}
