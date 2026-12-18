@@ -30,6 +30,7 @@ function harness(initial=null){
    return Promise.resolve({status:'一致',projects:selected.length});
  };
  const deps={
+   subscribeUnsentDurableChanges:()=>()=>{},
   localStorage,sampleProject:{projectId:'SAMPLE',isSample:true},formatSampleProjectName:()=> 'sample',
   syncDiagnosticLog:()=>{},scheduleParallelRecordMirror,
   createC6ShadowBridge:()=>({schedule(snapshot,q,source){shadow.push({id:snapshot.project.projectId,source,queue:copy(q)});return Promise.resolve({status:'一致'});}}),
