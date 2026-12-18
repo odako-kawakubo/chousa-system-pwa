@@ -8,6 +8,14 @@
 
 const STORAGE_KEY = 'chousa-firestore-unsent-v0161c';
 let queueRevision = 0;
+const durableChangeListeners = new Set();
+
+/** Post-commit notification only. Listener errors never undo an already durable queue write. */
+export function subscribeUnsentDurableChanges(listener) {
+  if (typeof listener !== 'function') throw new TypeError('未送信保存の通知先が必要です。');
+  durableChangeListeners.add(listener);
+  return () => durableChangeListeners.delete(listener);
+}
 
 export class UnsentStorageError extends Error {
   constructor(action, cause) {
@@ -36,11 +44,16 @@ function loadMap() {
   }
 }
 
-function persist(map) {
+function persist(map, affectedProjectIds) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(map.values())));
   } catch (cause) {
     throw new UnsentStorageError('write', cause);
+  }
+  queueRevision += 1;
+  const changed = [...new Set(affectedProjectIds.map(String).filter(Boolean))];
+  for (const listener of durableChangeListeners) {
+    try { listener(changed); } catch { /* Queued data is already durable. */ }
   }
 }
 
@@ -109,8 +122,7 @@ export function putUnsentBatch(entries = []) {
   if (!entries.length) return [];
   const map = loadMap();
   const keys = entries.map(entry => stageUnsent(map, entry).key);
-  persist(map);
-  queueRevision += 1;
+  persist(map, entries.map(item => item.projectId));
   return keys.map(key => map.get(key));
 }
 
@@ -136,8 +148,7 @@ export function replaceUnsentForProject(projectId, entries = []) {
     }
     keys.push(stageUnsent(map, { ...entry, projectId: id }).key);
   }
-  persist(map);
-  queueRevision += 1;
+  persist(map, [id]);
   return keys.map((key) => map.get(key));
 }
 
@@ -161,8 +172,7 @@ export function acknowledgeUnsentEntries(entries = []) {
     removed += 1;
   }
   if (removed) {
-    persist(map);
-    queueRevision += 1;
+    persist(map, entries.map(item => item.projectId));
   }
   return removed;
 }
@@ -185,8 +195,7 @@ export function replaceUnsentIfMatching(expected, replacement = null) {
       queuedAt: Date.now()
     });
   } else map.delete(key);
-  persist(map);
-  queueRevision += 1;
+  persist(map, [expected.projectId]);
   return true;
 }
 
@@ -194,8 +203,7 @@ export function removeUnsent(projectId, recordType, recordId) {
   const map = loadMap();
   const deleted = map.delete(makeKey(projectId, recordType, recordId));
   if (deleted) {
-    persist(map);
-    queueRevision += 1;
+    persist(map, [projectId]);
   }
   return deleted;
 }
@@ -216,8 +224,7 @@ export function clearUnsentForProject(projectId) {
     changed = true;
   });
   if (changed) {
-    persist(map);
-    queueRevision += 1;
+    persist(map, [projectId]);
   }
 }
 
