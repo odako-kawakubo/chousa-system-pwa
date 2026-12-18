@@ -22,6 +22,7 @@ function harness({initial=null,missingIdb=false}={}){
    setItem(k,value){assert.equal(k,key);if(failLocal)throw Error('QuotaExceeded');saved=value;events.push('legacy');}
  };
  const deps={
+   subscribeUnsentDurableChanges:()=>()=>{},
    sampleProject:{projectId:'SAMPLE',isSample:true},
    formatSampleProjectName:()=> 'sample',
    syncDiagnosticLog:(name,data)=>events.push({name,data}),
