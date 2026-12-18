@@ -11,6 +11,7 @@ import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { scheduleParallelRecordMirror, getSharedParallelRecordMirror } from './record-persistence-parallel.js';
 import { scheduleSnapshotMirrorAudit } from './project-snapshot-mirror-audit.js';
 import { createC6ShadowBridge } from './project-c6-shadow-bridge.js';
+import { subscribeUnsentDurableChanges } from '../sync/unsent-queue.js';
 
 
 const LOCAL_PROJECTS_KEY = 'chousa-local-projects-v0161b';
@@ -152,6 +153,17 @@ projects.set(sampleProject.projectId, {
   materialRecords: [],
   photoRecords: [],
   syncMeta: {}
+});
+
+// Queue mutations also affect C5 consistency. After a durable queue commit/ACK,
+// refresh only its affected projects. The legacy Snapshot and queue remain authoritative.
+subscribeUnsentDurableChanges((projectIds) => {
+  for (const projectId of projectIds) {
+    const entry = projects.get(projectId);
+    if (entry?.project && !entry.project.isSample) {
+      scheduleC6ShadowAfterLegacySave(cloneEntry(entry), 'unsent-queue-durable');
+    }
+  }
 });
 
 export function getCurrentProject() {
