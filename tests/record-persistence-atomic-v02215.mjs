@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { readFileSync } from 'node:fs';
 import { createAtomicRecordStore, ATOMIC_RECORD_DB } from '../src/js/projects/record-persistence-atomic.js';
+import { createC8DurableProjectStore } from '../src/js/projects/project-c8-durable-store.js';
 
 function fakeIndexedDB() {
   const stores=new Map(),history=[];
@@ -213,6 +214,41 @@ await store.removeIfSynced('C5-B',{expectedRevision:2});
 assert.equal(await store.restore('C5-B'),null);
 assert.deepEqual((await store.listProjects()).map(x=>x.project.projectId),['C5-A']);
 assert.equal((await store.restore('C5-A')).unsent.length,1,'local cleanup never removes a different project');
+// C8 gateway against the real C5 atomic engine (in-memory IndexedDB implementation).
+const activeFactory=fakeIndexedDB();
+const liveAtomic=createAtomicRecordStore({idbFactory:activeFactory});
+const primary=createC8DurableProjectStore({persistence:liveAtomic});
+const existingCloud=fixture('C8-REAL');
+const cloudOpen=await primary.initializeFromFirestore(existingCloud);
+assert.equal(cloudOpen.created,true);
+const liveEdit=clone(existingCloud);
+liveEdit.finishRecords[0].name='after-edit';
+liveEdit.syncMeta.recordCursors.finish=42;
+const liveQueue=entry('C8-REAL','C8-REAL-F0','after-edit');
+const confirmed=await primary.replace({snapshot:liveEdit,queuePuts:[liveQueue],expectedRevision:1});
+assert.equal(confirmed.revision,2);
+assert.equal(confirmed.unsent.length,1);
+assert.equal(confirmed.snapshot.finishRecords[0].name,'after-edit');
+assert.equal(confirmed.snapshot.syncMeta.recordCursors.finish,42);
+const afterReopen=await createC8DurableProjectStore({
+  persistence:createAtomicRecordStore({idbFactory:activeFactory})
+}).restore('C8-REAL');
+assert.deepEqual(afterReopen.snapshot,liveEdit,'C8 primary saves survive IndexedDB re-open');
+assert.deepEqual(afterReopen.unsent,[liveQueue]);
+activeFactory.failNext();
+await assert.rejects(primary.commit('C8-REAL',{
+  expectedRevision:2,queueAcks:[liveQueue],
+  syncMeta:{recordCursors:{finish:55},hasSyncedOnce:true}
+}),/simulated quota/);
+assert.deepEqual(await primary.restore('C8-REAL'),afterReopen,'C8 aborted ACK preserves snapshot and queue');
+const ackedReal=await primary.commit('C8-REAL',{
+  expectedRevision:2,queueAcks:[liveQueue],
+  syncMeta:{recordCursors:{finish:55},hasSyncedOnce:true}
+});
+assert.equal(ackedReal.revision,3);
+assert.equal(ackedReal.unsent.length,0);
+await primary.removeIfSynced('C8-REAL',{expectedRevision:3});
+assert.equal(await primary.restore('C8-REAL'),null,'C8 local cleanup works through C5 transaction');
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
