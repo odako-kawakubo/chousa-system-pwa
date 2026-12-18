@@ -9,7 +9,7 @@
  */
 import { createAtomicRecordStore } from './record-persistence-atomic.js';
 import {
-  copy, changes, reconcileQueue, validateDurableSnapshot, equalSnapshot, equalQueue
+  copy, same, keyForQueue, changes, validateDurableSnapshot, equalSnapshot, equalQueue
 } from './project-atomic-reconciliation.js';
 
 function requireId(value) {
@@ -71,25 +71,37 @@ export function createC8DurableProjectStore({persistence=createAtomicRecordStore
   }
 
   /**
-   * Full per-project transactional commit.
-   * Snapshot, pending writes and sync cursors advance together. Stale edits
-   * are rejected by expectedRevision, including cross-tab interference.
+   * Ordinary editing may only add or replace unsent entries. A missing entry
+   * must never imply an ACK: removing an entry requires the explicit committed
+   * payload in commit() after a confirmed remote write.
+   *
+   * Snapshot + changed Records + new queue entries are one IndexedDB transaction.
    */
-  async function replace({snapshot,unsent=[],expectedRevision}={}) {
-    validateDurableSnapshot(snapshot,unsent);
+  async function replace({snapshot,queuePuts=[],expectedRevision,unsent}={}) {
+    if(unsent!==undefined) {
+      throw new Error('未送信キューの全件置換は禁止です。追加とACKを明示してください。');
+    }
+    validateDurableSnapshot(snapshot,queuePuts);
     assertRevision(expectedRevision);
     const id=snapshot.project.projectId;
     const before=await restore(id);
     if(!before)throw new Error('案件が端末に初期化されていません。');
     if(before.revision!==expectedRevision)throw new Error('案件revisionが一致しません。');
+    const nextQueue=new Map(before.unsent.map(item=>[keyForQueue(item),item]));
+    if(new Set(queuePuts.map(keyForQueue)).size!==queuePuts.length) {
+      throw new Error('未送信キューの追加キーが重複しています。');
+    }
+    for(const item of queuePuts)nextQueue.set(keyForQueue(item),copy(item));
+    const expectedQueue=[...nextQueue.values()];
+    validateDurableSnapshot(snapshot,expectedQueue);
     const diff=changes(before.snapshot,snapshot);
-    const queueOps=reconcileQueue(before.unsent,unsent);
     const changed=Boolean(diff.puts.length||diff.deletes.length||diff.orderByType||
-      diff.project||diff.syncMeta||queueOps.queuePuts.length||queueOps.queueAcks.length);
-    if(changed)await persistence.commit(id,{expectedRevision,...diff,...queueOps});
+      diff.project||diff.syncMeta||queuePuts.some(item=>
+        !same(before.unsent.find(entry=>keyForQueue(entry)===keyForQueue(item)),item)));
+    if(changed)await persistence.commit(id,{expectedRevision,...diff,queuePuts});
     const after=await restore(id);
     if(!after || after.revision!==expectedRevision+(changed?1:0) ||
-      !equalSnapshot(after.snapshot,snapshot)||!equalQueue(after.unsent,unsent)) {
+      !equalSnapshot(after.snapshot,snapshot)||!equalQueue(after.unsent,expectedQueue)) {
       throw new Error('IndexedDBへの保存結果が要求した案件状態と一致しません。');
     }
     return {changed,...after};
