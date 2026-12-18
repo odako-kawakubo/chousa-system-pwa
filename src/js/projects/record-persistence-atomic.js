@@ -139,14 +139,14 @@ export function createAtomicRecordStore({idbFactory=globalThis.indexedDB}={}) {
         get(projects,projectId,current=>{
           if(!current)throw new Error('削除対象案件が見つかりません。');
           if(current.revision!==expectedRevision)throw new Error('案件revisionが一致しません。');
-          if(!(current.syncMeta?.hasSyncedOnce || Number(current.syncMeta?.lastSyncedAt||0)>0)) {
-            throw new Error('クラウド同期を確認できない案件は削除できません。');
-          }
           const request=unsent.getAll();
           request.onsuccess=()=>{
             try{
               if(request.result.some(item=>Array.isArray(item.key)&&item.key[0]===projectId)) {
                 throw new Error('未送信データがある案件は削除できません。');
+              }
+              if(!(current.syncMeta?.hasSyncedOnce || Number(current.syncMeta?.lastSyncedAt||0)>0)) {
+                throw new Error('クラウド同期を確認できない案件は削除できません。');
               }
               for(const type of TYPES) for(const id of current.orders[type]||[]) {
                 records.delete(recordKey(projectId,type,id));
