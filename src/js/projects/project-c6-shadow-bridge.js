@@ -6,57 +6,7 @@
  * 同時保存は直列化し、直近のSnapshotへ追いつく。失敗時に旧保存は変更しない。
  */
 import { createAtomicRecordStore } from './record-persistence-atomic.js';
-
-const IDS = Object.freeze({ finishRecords: 'finishId', materialRecords: 'materialId', photoRecords: 'photoId' });
-const TYPES = Object.keys(IDS);
-const copy = value => JSON.parse(JSON.stringify(value));
-const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-const keyForQueue = entry => JSON.stringify([entry.projectId,entry.recordType,entry.recordId]);
-const queued = entries => new Map(entries.map(item => [keyForQueue(item),item]));
-// C5復元時と旧localStorageではオブジェクトキーの並びが異なるため、意味単位で照合する。
-const equalSnapshot = (left,right) => Boolean(left && right &&
-  same(left.project,right.project) && same(left.syncMeta||{},right.syncMeta||{}) &&
-  TYPES.every(type=>same(left[type],right[type])));
-
-function changes(before, after) {
-  const puts=[],deletes=[],orderByType={};
-  for (const [type,field] of Object.entries(IDS)) {
-    const old = new Map(before[type].map(item=>[item[field],item]));
-    const wanted = after[type].map(item=>item[field]);
-    const wantedIds = new Set(wanted);
-    for (const item of after[type]) {
-      if (!old.has(item[field]) || !same(old.get(item[field]),item)) puts.push({type,record:item});
-    }
-    for (const id of old.keys()) if(!wantedIds.has(id)) deletes.push({type,id});
-    if (!same(before[type].map(item=>item[field]),wanted)) orderByType[type]=wanted;
-  }
-  return {puts,deletes,orderByType:Object.keys(orderByType).length?orderByType:null,
-    project:same(before.project,after.project)?undefined:after.project,
-    syncMeta:same(before.syncMeta||{},after.syncMeta||{})?undefined:(after.syncMeta||{})};
-}
-
-function reconcileQueue(existing, wanted) {
-  const prior=queued(existing), next=queued(wanted);
-  if (prior.size!==existing.length || next.size!==wanted.length) throw new Error('未送信キューに重複キーがあります。');
-  const queuePuts=[],queueAcks=[];
-  for (const [key,item] of next) if (!prior.has(key)||!same(prior.get(key),item)) {
-    if (prior.has(key)) queueAcks.push(prior.get(key));
-    queuePuts.push(item);
-  }
-  for (const [key,item] of prior) if (!next.has(key)) queueAcks.push(item);
-  return {queuePuts,queueAcks};
-}
-
-function validateSnapshot(snapshot, queue) {
-  const id=snapshot?.project?.projectId;
-  if(typeof id!=='string'||!id||snapshot.project.isSample)throw new Error('影保存対象の案件IDがありません。');
-  for(const [type,field] of Object.entries(IDS)) {
-    if(!Array.isArray(snapshot[type]))throw new Error(type+'がありません。');
-    const ids=snapshot[type].map(r=>r?.[field]);
-    if(ids.some(x=>typeof x!=='string'||!x)||new Set(ids).size!==ids.length)throw new Error('Record IDが不正です。');
-  }
-  if(!Array.isArray(queue) || queue.some(e=>e?.projectId!==id))throw new Error('未送信キューの案件IDが一致しません。');
-}
+import { copy, same, keyForQueue, queued, equalSnapshot, changes, reconcileQueue, validateSnapshot } from './project-atomic-reconciliation.js';
 
 export function createC6ShadowBridge({
   persistence=createAtomicRecordStore(),
