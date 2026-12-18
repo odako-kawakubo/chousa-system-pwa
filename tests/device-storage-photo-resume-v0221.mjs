@@ -54,7 +54,8 @@ function compile(path,exports,deps){
       localStorage:storage,
       sampleProject:{projectId:'SAMPLE',isSample:true},
       formatSampleProjectName:()=> 'sample',
-      syncDiagnosticLog:()=>{}
+      syncDiagnosticLog:()=>{},
+      subscribeUnsentDurableChanges:()=>()=>{}
     });
   const oversized=projects.saveProjectSnapshotWithStatus({
     project:{projectId:'P1'},
