@@ -136,7 +136,7 @@ const store = readFileSync(new URL('../src/js/projects/project-store.js', import
   const compile = source => {
     const sanitized = source.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*/gm, '').replace(/^export /gm, '');
     return new Function('localStorage', 'sampleProject', 'formatSampleProjectName',
-      'syncDiagnosticLog', 'scheduleParallelRecordMirror',
+      'syncDiagnosticLog', 'scheduleParallelRecordMirror', 'subscribeUnsentDurableChanges',
       sanitized + '\nreturn { saveProjectSnapshotWithStatus };');
   };
   const saved = [];
@@ -148,7 +148,7 @@ const store = readFileSync(new URL('../src/js/projects/project-store.js', import
   };
   const projectStore = compile(store)(
     storage, { projectId: 'SAMPLE', isSample: true }, () => '',
-    () => {}, () => { mirrorCalls++; }
+    () => {}, () => { mirrorCalls++; }, () => () => {}
   );
   let localResult = projectStore.saveProjectSnapshotWithStatus({ project: { projectId: 'B-P1' }, finishRecords: [] });
   assert.equal(localResult.persisted, false);
