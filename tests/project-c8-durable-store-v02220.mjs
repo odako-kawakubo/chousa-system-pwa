@@ -98,27 +98,28 @@ assert.deepEqual((await store.restore('A')).snapshot,a);
 assert.deepEqual((await store.listLocalProjects()).map(x=>x.project.projectId),['A']);
 
 const pending=queue('A','local edit');
+await assert.rejects(store.replace({snapshot:a,unsent:[],expectedRevision:1}),/全件置換は禁止/);
 const changed=clone(a);
 changed.finishRecords[0].name='local edit';
 changed.finishRecords.reverse();
 changed.syncMeta.recordCursors.finish=12;
-const saved=await store.replace({snapshot:changed,unsent:[pending],expectedRevision:1});
+const saved=await store.replace({snapshot:changed,queuePuts:[pending],expectedRevision:1});
 assert.equal(saved.revision,2);
 assert.equal(saved.changed,true);
 assert.deepEqual(saved.snapshot,changed,'record order and sync cursor saved together');
 assert.deepEqual(saved.unsent,[pending],'queue transaction committed with record');
 assert.deepEqual(persistence.writes.at(-1),
   {kind:'commit',id:'A',records:1,queued:1,acked:0});
-const same=await store.replace({snapshot:changed,unsent:[pending],expectedRevision:2});
+const same=await store.replace({snapshot:changed,queuePuts:[pending],expectedRevision:2});
 assert.equal(same.revision,2);
 assert.equal(same.changed,false,'identical state requires no C5 write');
-await assert.rejects(store.replace({snapshot:a,unsent:[],expectedRevision:1}),/revision/);
+await assert.rejects(store.replace({snapshot:a,expectedRevision:1}),/revision/);
 assert.deepEqual((await store.restore('A')).snapshot,changed);
 
 const before=await store.restore('A');
 persistence.failNext();
 await assert.rejects(store.replace({snapshot:{...changed,syncMeta:{recordCursors:{finish:100}}},
-  unsent:[],expectedRevision:2}),/quota abort/);
+  expectedRevision:2}),/quota abort/);
 assert.deepEqual(await store.restore('A'),before,
   'transaction abort preserves record, queue and cursor as one unit');
 
@@ -135,7 +136,7 @@ assert.equal(settled.snapshot.syncMeta.recordCursors.finish,14);
 await store.initializeFromFirestore(b);
 const bState=await store.restore('B');
 await store.replace({snapshot:{...settled.snapshot,finishRecords:[]},
-  unsent:[],expectedRevision:3});
+  expectedRevision:3});
 assert.equal((await store.restore('A')).snapshot.finishRecords.length,0);
 assert.deepEqual(await store.restore('B'),bState,'unrelated project is untouched');
 
@@ -143,7 +144,7 @@ const idbReopen=createC8DurableProjectStore({persistence});
 assert.equal((await idbReopen.restore('A')).revision,4,
   'offline restart uses only IndexedDB; no localStorage or network');
 assert.equal((await idbReopen.restore('B')).revision,1);
-await store.replace({snapshot:b,unsent:[queue('B','pending')],expectedRevision:1});
+await store.replace({snapshot:b,queuePuts:[queue('B','pending')],expectedRevision:1});
 await assert.rejects(store.removeIfSynced('B',{expectedRevision:2}),/unsent/);
 assert.deepEqual((await store.restore('B')).unsent,[queue('B','pending')]);
 persistence.failNext();
@@ -154,8 +155,8 @@ assert.equal(await store.restore('A'),null);
 assert.deepEqual((await store.listLocalProjects()).map(x=>x.project.projectId),['B']);
 
 await assert.rejects(store.replace({snapshot:{...b,project:{...b.project,isSample:true}},
-  unsent:[],expectedRevision:2}),/保存対象/);
-await assert.rejects(store.replace({snapshot:b,unsent:[{...queue('B','x'),key:'wrong'}],
+  expectedRevision:2}),/保存対象/);
+await assert.rejects(store.replace({snapshot:b,queuePuts:[{...queue('B','x'),key:'wrong'}],
   expectedRevision:2}),/環境・操作・キー/);
 persistence.failReads(true);
 await assert.rejects(store.initializeFromFirestore(fixture('C')),/read failed/,
