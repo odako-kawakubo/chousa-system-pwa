@@ -67,6 +67,7 @@ function fakeAtomicStore(){
       const current=db.get(id);
       if(!current||current.revision!==expectedRevision)throw Error('revision mismatch');
       if(current.unsent.length)throw Error('unsent data present');
+      if(!(current.snapshot.syncMeta?.hasSyncedOnce || Number(current.snapshot.syncMeta?.lastSyncedAt||0)>0))throw Error('unsynced cloud data');
       if(quota){quota=false;throw Error('quota abort');}
       db.delete(id);
       writes.push({kind:'remove',id});
@@ -128,7 +129,7 @@ await assert.rejects(store.commit('A',{expectedRevision:2,queueAcks:[old],
   syncMeta:{recordCursors:{finish:999}}}),/stale ACK/);
 assert.deepEqual(await store.restore('A'),before);
 const settled=await store.commit('A',{expectedRevision:2,queueAcks:[pending],
-  syncMeta:{recordCursors:{finish:14}}});
+  syncMeta:{recordCursors:{finish:14},hasSyncedOnce:true}});
 assert.equal(settled.revision,3);
 assert.deepEqual(settled.unsent,[]);
 assert.equal(settled.snapshot.syncMeta.recordCursors.finish,14);
