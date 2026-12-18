@@ -196,6 +196,19 @@ assert.equal((await bulkStore.restore('BULK-A')).snapshot.finishRecords.length,9
 
 // Offline equivalent: re-open factory with no network, no legacy source touched.
 assert.equal((await createAtomicRecordStore({idbFactory:bulk}).restore('BULK-C')).unsent.length,1);
+// C8 local index and cleanup must not drop unrelated or unacknowledged data.
+const indexed=await store.listProjects();
+assert.deepEqual(indexed.map(x=>x.project.projectId).sort(),['C5-A','C5-B']);
+assert.equal(indexed.find(x=>x.project.projectId==='C5-A').revision,5);
+await assert.rejects(store.removeIfSynced('C5-A',{expectedRevision:5}),/未送信/);
+await assert.rejects(store.removeIfSynced('C5-B',{expectedRevision:2}),/revision/);
+factory.failNext();
+await assert.rejects(store.removeIfSynced('C5-B',{expectedRevision:1}),/quota\/abort/);
+assert.deepEqual(await store.restore('C5-B'),other,'aborted cleanup leaves all Records intact');
+await store.removeIfSynced('C5-B',{expectedRevision:1});
+assert.equal(await store.restore('C5-B'),null);
+assert.deepEqual((await store.listProjects()).map(x=>x.project.projectId),['C5-A']);
+assert.equal((await store.restore('C5-A')).unsent.length,1,'local cleanup never removes a different project');
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
