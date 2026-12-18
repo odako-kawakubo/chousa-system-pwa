@@ -111,7 +111,7 @@ function persistLocalProjects(source = 'unspecified', { mirrorProjectId = null, 
       const target = payload.find(entry => entry.project?.projectId === c6ProjectId);
       if (target) scheduleC6ShadowAfterLegacySave(target, source);
     }
-    // 通常保存はB段階の全件影保存を維持。C4の明示経路だけ対象案件の1回の保存を待つ。
+    // C7: 通常編集は対象案件だけB段階へ並行反映。削除等は従来の全件経路を維持。
     latestParallelMirrorTask = null;
     try {
       const task = scheduleParallelRecordMirror(payload, { projectId: mirrorProjectId });
@@ -208,7 +208,9 @@ function saveProjectSnapshotInternal({
     syncMeta: { ...(previous?.syncMeta || {}), ...(syncMeta || {}) }
   });
   const persisted = project.isSample ? true : persistLocalProjects(source, {
-    mirrorProjectId: mirrorProjectOnly ? project.projectId : null,
+    // C7: 通常編集もC4確認経路もB段階は対象案件だけを反映する。
+    // localStorageは従来どおり全案件の同期保存を続ける。
+    mirrorProjectId: project.projectId,
     c6ProjectId: project.projectId
   });
   if (!persisted) {
@@ -334,7 +336,7 @@ export function updateProjectFieldsWithStatus(projectId, patch = {}) {
   if (currentProject?.projectId === id) currentProject = { ...nextProject };
   const persisted = nextProject.isSample
     ? true
-    : persistLocalProjects('project-fields-update');
+    : persistLocalProjects('project-fields-update', { mirrorProjectId: id, c6ProjectId: id });
 
   if (!persisted) {
     entry.project = previousProject;
@@ -373,7 +375,7 @@ export function updateProjectSyncMetaWithStatus(projectId, patch = {}) {
 
   const persisted = entry.project?.isSample
     ? true
-    : persistLocalProjects('sync-meta-update');
+    : persistLocalProjects('sync-meta-update', { mirrorProjectId: id, c6ProjectId: id });
 
   if (!persisted) {
     entry.syncMeta = previousSyncMeta;
