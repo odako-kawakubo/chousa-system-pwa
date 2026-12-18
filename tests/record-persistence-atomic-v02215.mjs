@@ -215,6 +215,7 @@ assert.equal(await store.restore('C5-B'),null);
 assert.deepEqual((await store.listProjects()).map(x=>x.project.projectId),['C5-A']);
 assert.equal((await store.restore('C5-A')).unsent.length,1,'local cleanup never removes a different project');
 // C8 gateway against the real C5 atomic engine (in-memory IndexedDB implementation).
+assert.notEqual(C8_PRIMARY_DB,ATOMIC_RECORD_DB,'C8 primary must not share C6 mirror namespace');
 const activeFactory=fakeIndexedDB(C8_PRIMARY_DB);
 const liveAtomic=createAtomicRecordStore({idbFactory:activeFactory,dbName:C8_PRIMARY_DB});
 const primary=createC8DurableProjectStore({persistence:liveAtomic});
