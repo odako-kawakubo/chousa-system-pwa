@@ -1142,8 +1142,14 @@ export function subscribeRealtimeProjectRecordsForProject(project, { afterByType
         finishCursor: cursor || null
       }, (applyResult) => {
       // Snapshotとfinish疎cacheの両方が安全な場合だけcursorを進める。
-      if (cursor && applyResult?.durable !== false && applyResult?.finishCachePersisted !== false) {
-        return onFinishCursor?.(cursor);
+      if (cursor && applyResult?.durable === true && applyResult?.finishCachePersisted !== false) {
+        const persisted = onFinishCursor?.(cursor);
+        if (persisted && typeof persisted.then === 'function') {
+          return persisted.then(result => {
+            if (result?.persisted === false) throw new Error('finish同期位置を端末へ保存できませんでした。');
+          });
+        }
+        if (persisted?.persisted === false) throw new Error('finish同期位置を端末へ保存できませんでした。');
       }
     }),
     onState,
