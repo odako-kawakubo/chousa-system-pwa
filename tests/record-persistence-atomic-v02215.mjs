@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createAtomicRecordStore, ATOMIC_RECORD_DB } from '../src/js/projects/record-persistence-atomic.js';
 import { createC8DurableProjectStore, C8_PRIMARY_DB } from '../src/js/projects/project-c8-durable-store.js';
 import { createC8LegacyTransition } from '../src/js/projects/project-c8-legacy-transition.js';
+import { createC8ProjectSession } from '../src/js/projects/project-c8-session-runtime.js';
 
 function fakeIndexedDB(expectedDbName=ATOMIC_RECORD_DB) {
   const stores=new Map(),history=[];
@@ -278,6 +279,50 @@ const migrated=await createC8DurableProjectStore({
 assert.deepEqual(migrated.snapshot,migrationSnapshot);
 assert.deepEqual(migrated.unsent,[migrationQueue]);
 assert.equal(oldWrites,0);
+// C8 session: edit/queue, receive/cursor, ACK and crash recovery.
+// None of these operations may write to the old localStorage source.
+const session=createC8ProjectSession('C8-LEGACY',{durable:migrationStore});
+assert.deepEqual((await session.open()).unsent,[migrationQueue]);
+const edited=clone(migrationSnapshot);
+edited.finishRecords[0].name='edited-offline';
+const nextQueue=entry('C8-LEGACY','C8-LEGACY-F0','edited-offline');
+const editResult=await session.save(edited,[nextQueue]);
+assert.equal(editResult.snapshot.finishRecords[0].name,'edited-offline');
+assert.deepEqual(editResult.unsent,[nextQueue]);
+assert.deepEqual((await migrationStore.restore('C8-LEGACY')).unsent,[nextQueue]);
+assert.equal((await session.acknowledge([migrationQueue])).stale,true);
+assert.deepEqual((await migrationStore.restore('C8-LEGACY')).unsent,[nextQueue]);
+const received=clone(edited);
+received.materialRecords[0].name='remote-update';
+received.syncMeta.recordCursors.finish=67;
+await session.save(received);
+assert.equal((await migrationStore.restore('C8-LEGACY')).snapshot.syncMeta.recordCursors.finish,67);
+const ackResult=await session.acknowledge([nextQueue],{
+  ...received.syncMeta,recordCursors:{finish:68}
+});
+assert.equal(ackResult.acknowledged,true);
+assert.deepEqual(ackResult.state.unsent,[]);
+assert.equal(ackResult.state.snapshot.syncMeta.recordCursors.finish,68);
+await session.close();
+const offlineSession=createC8ProjectSession('C8-LEGACY',{durable:migrationStore});
+assert.equal((await offlineSession.open()).snapshot.materialRecords[0].name,'remote-update');
+assert.equal(offlineSession.state().snapshot.syncMeta.recordCursors.finish,68);
+const beforeAbort=await migrationStore.restore('C8-LEGACY');
+const aborted=clone(beforeAbort.snapshot);
+aborted.finishRecords[1].name='should-not-save';
+migrationFactory.failNext();
+await assert.rejects(offlineSession.save(aborted,[entry('C8-LEGACY','C8-LEGACY-F1','should-not-save')]),/simulated quota/);
+assert.equal(offlineSession.isBlocked(),true);
+await assert.rejects(offlineSession.save(aborted),/再確認/);
+assert.deepEqual(await migrationStore.restore('C8-LEGACY'),beforeAbort);
+await offlineSession.open();
+const parallel=createC8ProjectSession('C8-LEGACY',{durable:migrationStore});
+await parallel.open();
+await offlineSession.save(aborted,[entry('C8-LEGACY','C8-LEGACY-F1','should-save')]);
+await assert.rejects(parallel.save(received),/revision/);
+assert.equal(parallel.isBlocked(),true);
+assert.deepEqual((await migrationStore.restore('C8-LEGACY')).snapshot,aborted);
+assert.equal(oldWrites,0,'normal C8 session must not write localStorage');
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
