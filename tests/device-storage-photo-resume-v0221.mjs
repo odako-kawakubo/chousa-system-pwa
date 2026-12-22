@@ -40,7 +40,7 @@ function compile(path,exports,deps){
   console.log('Storage read-only per-project and unsent/log breakdown PASS');
 }
 {
-  let saved = '', writes = 0;
+  let saved = null, writes = 0;
   const storage = {
     getItem:key=>key==='chousa-local-projects-v0161b'?saved:null,
     setItem:(key,value)=>{
