@@ -6,9 +6,13 @@ export function createOrderedRealtimeChanges({ apply, onError } = {}) {
   if (typeof apply !== 'function') throw new Error('受信差分の適用処理がありません。');
   let pending = null;
   let stopped = false;
+  let failed = false;
 
   function report(error) {
-    if (!stopped) onError?.(error);
+    if (!stopped) {
+      failed = true;
+      onError?.(error);
+    }
   }
 
   function track(value) {
@@ -20,7 +24,7 @@ export function createOrderedRealtimeChanges({ apply, onError } = {}) {
 
   function dispatch(changes, meta = {}, afterApply = () => {}) {
     const run = () => {
-      if (stopped) return;
+      if (stopped || failed) return;
       const applied = apply(changes, meta);
       if (applied && typeof applied.then === 'function') {
         return Promise.resolve(applied).then(result => stopped ? undefined : afterApply(result));
