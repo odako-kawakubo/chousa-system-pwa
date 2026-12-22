@@ -61,6 +61,7 @@ node --check tests/project-c8-cutover-preflight-v02220.mjs
 node --check tests/project-c8-queue-durability-v02220.mjs
 node --check tests/project-c8-durable-store-v02220.mjs
 node --check tests/project-c8-legacy-transition-v02220.mjs
+node --check tests/ordered-realtime-changes-v02220.mjs
 
 # Check module and offline app shell references
 printf '%s\n' "Check module and offline app shell references"
@@ -147,6 +148,7 @@ node tests/project-c8-cutover-preflight-v02220.mjs
 node tests/project-c8-queue-durability-v02220.mjs
 node tests/project-c8-durable-store-v02220.mjs
 node tests/project-c8-legacy-transition-v02220.mjs
+node tests/ordered-realtime-changes-v02220.mjs
 node tests/device-storage-dialog-scroll-v0227.mjs
 node tests/storage-cleanup-v0221.mjs
 node tests/storage-failure-matrix-v0221.mjs
