@@ -21,6 +21,7 @@ let currentProject = null;
 let projects = new Map();
 const listeners = [];
 let localSnapshotWriteError = null;
+let localSnapshotReadError = null;
 // 同期的な旧保存と、それに続くB段階の1回のIndexedDB保存Promiseを関連付ける。
 let latestParallelMirrorTask = null;
 // C6の追加保存は明示的な旧保存成功後のみ実行する。IndexedDB未対応でも起動を止めない。
@@ -47,14 +48,31 @@ function cloneEntry(entry) {
 
 function loadLocalProjects() {
   try {
-    const saved = JSON.parse(localStorage.getItem(LOCAL_PROJECTS_KEY) || '[]');
-    if (!Array.isArray(saved)) return;
-    saved.forEach((entry) => {
-      if (!entry?.project?.projectId || entry.project.isSample) return;
-      projects.set(entry.project.projectId, cloneEntry(entry));
-    });
+    const raw = localStorage.getItem(LOCAL_PROJECTS_KEY);
+    const saved = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(saved)) throw new Error('案件一覧の形式が不正です。');
+    const restored = new Map();
+    for (const entry of saved) {
+      const id = entry?.project?.projectId;
+      if (typeof id !== 'string' || !id) throw new Error('案件IDが不正です。');
+      if (entry.project.isSample) continue;
+      if (restored.has(id)) throw new Error('案件IDが重複しています。');
+      for (const [type, field] of [
+        ['finishRecords', 'finishId'], ['materialRecords', 'materialId'], ['photoRecords', 'photoId']
+      ]) {
+        if (!Array.isArray(entry[type])) throw new Error(type + 'の形式が不正です。');
+        const ids = entry[type].map(record => record?.[field]);
+        if (ids.some(value => typeof value !== 'string' || !value)
+          || new Set(ids).size !== ids.length) throw new Error(type + 'のIDが不正です。');
+      }
+      restored.set(id, cloneEntry(entry));
+    }
+    projects = restored;
   } catch (error) {
-    syncDiagnosticLog('LOCAL_SNAPSHOT_LOAD_ERROR', { message: error?.message || String(error) });
+    // 読込失敗を「空の案件一覧」として保存すると旧データを上書きする。
+    // この起動中は旧Snapshotを保持し、通常保存・同期位置の前進を止める。
+    localSnapshotReadError = error?.message || String(error);
+    syncDiagnosticLog('LOCAL_SNAPSHOT_LOAD_ERROR', { message: localSnapshotReadError });
   }
 }
 
@@ -102,6 +120,7 @@ function scheduleC6ShadowAfterLegacySave(snapshot, source) {
 
 function persistLocalProjects(source = 'unspecified', { mirrorProjectId = null, c6ProjectId = null } = {}) {
   try {
+    if (localSnapshotReadError) throw new Error('端末Snapshotを読み取れませんでした: ' + localSnapshotReadError);
     const payload = Array.from(projects.values())
       .filter((entry) => !entry.project?.isSample)
       .map(cloneEntry);
