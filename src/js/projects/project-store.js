@@ -72,6 +72,7 @@ function loadLocalProjects() {
     // 読込失敗を「空の案件一覧」として保存すると旧データを上書きする。
     // この起動中は旧Snapshotを保持し、通常保存・同期位置の前進を止める。
     localSnapshotReadError = error?.message || String(error);
+    localSnapshotWriteError = { source: 'load-local-projects', message: localSnapshotReadError, at: new Date().toISOString() };
     syncDiagnosticLog('LOCAL_SNAPSHOT_LOAD_ERROR', { message: localSnapshotReadError });
   }
 }
