@@ -33,6 +33,7 @@ import {
 import { createMaterialRecord, colorForInputId } from '../records/material-record.js';
 import { createFinishRecord } from '../records/finish-record.js';
 import { createPhotoRecord } from '../records/photo-record.js';
+import { createOrderedRealtimeChanges } from './ordered-realtime-changes.js';
 import { listUnsent, putUnsent, putUnsentBatch, replaceUnsentIfMatching, getUnsentQueueRevision } from './unsent-queue.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-field-merge.js';
 import { restoreFinishRecordsFromSparse, sparseFinishRecordsFromFull } from './finish-sparse-structure.js';
@@ -1129,19 +1130,22 @@ export function subscribeRealtimeProjectRecordsForProject(project, { afterByType
   if (!shouldSyncProject(project)) return () => {};
   const projectId = String(project.projectId);
   const environment = projectEnvironment(project);
+  const received = createOrderedRealtimeChanges({
+    apply: (changes, meta) => onChanges?.(changes, meta),
+    onError
+  });
 
   const stopFinish = subscribeFinishChangeLog({
     projectId, environment, afterCursor: finishChangeCursor,
-    onChanges: (changes, cursor) => {
-      const applyResult = onChanges?.(changes, {
+    onChanges: (changes, cursor) => received.dispatch(changes, {
         recordType: 'finish',
         finishCursor: cursor || null
-      });
+      }, (applyResult) => {
       // Snapshotとfinish疎cacheの両方が安全な場合だけcursorを進める。
       if (cursor && applyResult?.durable !== false && applyResult?.finishCachePersisted !== false) {
-        onFinishCursor?.(cursor);
+        return onFinishCursor?.(cursor);
       }
-    },
+    }),
     onState,
     onError
   });
@@ -1150,12 +1154,12 @@ export function subscribeRealtimeProjectRecordsForProject(project, { afterByType
   const stopOther = subscribeProjectRecordChanges({
     projectId, environment, afterByType,
     recordTypes: ['material', 'photo'],
-    onChanges: (changes) => onChanges?.(changes, { recordType: 'other', finishCursor: null }),
+    onChanges: (changes) => received.dispatch(changes, { recordType: 'other', finishCursor: null }),
     onState,
     onError
   });
 
-  return () => { stopFinish(); stopOther(); };
+  return () => { received.stop(); stopFinish(); stopOther(); };
 }
 
 /**
