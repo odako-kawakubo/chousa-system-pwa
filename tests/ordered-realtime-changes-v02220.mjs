@@ -58,4 +58,40 @@ stop();
 await finish(['after-stop'],{changeId:'2'});
 assert.deepEqual(cursors,[{changeId:'1'}]);
 assert.equal(stops,2);
+let rejectedResolve;
+const rejected=new Promise(resolve=>{rejectedResolve=resolve;});
+const failureEvents=[];
+const failClosed=createOrderedRealtimeChanges({
+  apply:changes=>{
+    failureEvents.push(changes[0]);
+    return changes[0]==='invalid' ? rejected : {durable:true};
+  },
+  onError:error=>failureEvents.push(error.message)
+});
+const inFlight=failClosed.dispatch(['invalid'],{},() => {throw Error('cursor failed');});
+const waiting=failClosed.dispatch(['must-not-run']);
+rejectedResolve({durable:true});
+await Promise.all([inFlight,waiting]);
+assert.deepEqual(failureEvents,['invalid','cursor failed'],
+  'a failed cursor stops all queued updates until the listener is restarted');
+
+let failureFinish, failureOther;
+const subscribeFailure=new Function('createOrderedRealtimeChanges','shouldSyncProject',
+  'projectEnvironment','subscribeFinishChangeLog','subscribeProjectRecordChanges',
+  fragment+'\nreturn subscribeRealtimeProjectRecordsForProject;')(
+    createOrderedRealtimeChanges,()=>true,()=> 'test',
+    ({onChanges})=>{failureFinish=onChanges;return ()=>{};},
+    ({onChanges})=>{failureOther=onChanges;return ()=>{};}
+  );
+const failedCursors=[],failedErrors=[],failedApplies=[];
+subscribeFailure({projectId:'P2'},{
+  onChanges:changes=>{failedApplies.push(changes[0]);return Promise.resolve({durable:true});},
+  onFinishCursor:cursor=>{failedCursors.push(cursor);return Promise.resolve({persisted:false});},
+  onError:error=>failedErrors.push(error.message)
+});
+await failureFinish(['one'],{changeId:'unsafe'});
+await failureOther(['two']);
+assert.deepEqual(failedApplies,['one']);
+assert.equal(failedCursors.length,1);
+assert.match(failedErrors[0],/保存できません/);
 console.log('C8 ordered realtime: async durability before finish cursor, cross-type ordering, sync compatibility and stop PASS');
