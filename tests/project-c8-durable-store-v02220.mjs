@@ -126,13 +126,26 @@ assert.deepEqual(await store.restore('A'),before,
 
 const old=queue('A','older edit');
 await assert.rejects(store.commit('A',{expectedRevision:2,queueAcks:[old],
-  syncMeta:{recordCursors:{finish:999}}}),/stale ACK/);
+  syncMeta:{recordCursors:{finish:999}}}),/未送信ACK対象/);
 assert.deepEqual(await store.restore('A'),before);
 const settled=await store.commit('A',{expectedRevision:2,queueAcks:[pending],
   syncMeta:{recordCursors:{finish:14},hasSyncedOnce:true}});
 assert.equal(settled.revision,3);
 assert.deepEqual(settled.unsent,[]);
 assert.equal(settled.snapshot.syncMeta.recordCursors.finish,14);
+
+// A transaction that reports a new revision but loses its ACK or cursor is not durable.
+const brokenPersistence=fakeAtomicStore();
+const brokenStore=createC8DurableProjectStore({persistence:brokenPersistence});
+await brokenStore.initializeFromLegacy(a,[pending]);
+const incompleteCommit=brokenPersistence.commit.bind(brokenPersistence);
+brokenPersistence.commit=(id,options)=>incompleteCommit(id,{
+  ...options,queueAcks:[],syncMeta:undefined
+});
+await assert.rejects(brokenStore.commit('A',{expectedRevision:1,
+  queueAcks:[pending],syncMeta:{recordCursors:{finish:99}}}),/再確認できません/);
+assert.deepEqual((await brokenStore.restore('A')).unsent,[pending]);
+assert.equal((await brokenStore.restore('A')).snapshot.syncMeta.recordCursors.finish,0);
 
 await store.initializeFromFirestore(b);
 const bState=await store.restore('B');
