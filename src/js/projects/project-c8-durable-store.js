@@ -9,7 +9,8 @@
  */
 import { createAtomicRecordStore } from './record-persistence-atomic.js';
 import {
-  copy, same, keyForQueue, changes, validateDurableSnapshot, equalSnapshot, equalQueue
+  copy, same, keyForQueue, changes, expectedAtomicCommit,
+  validateDurableSnapshot, equalSnapshot, equalQueue
 } from './project-atomic-reconciliation.js';
 
 function requireId(value) {
@@ -148,10 +149,13 @@ export function createC8DurableProjectStore({persistence=createAtomicRecordStore
     if(!before||before.revision!==options.expectedRevision) {
       throw new Error('案件revisionが一致しません。');
     }
+    const expected=expectedAtomicCommit(before,options);
     await persistence.commit(id,{...options});
     const after=await restore(id);
-    if(!after||after.revision!==options.expectedRevision+1) {
-      throw new Error('IndexedDBの保存結果を再確認できません。');
+    if(!after||after.revision!==options.expectedRevision+1||
+      !equalSnapshot(after.snapshot,expected.snapshot)||
+      !equalQueue(after.unsent,expected.unsent)) {
+      throw new Error('IndexedDBのRecord・未送信・同期位置を再確認できません。');
     }
     return after;
   }
