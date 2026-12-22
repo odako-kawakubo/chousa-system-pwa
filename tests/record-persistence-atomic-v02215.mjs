@@ -3,6 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { readFileSync } from 'node:fs';
 import { createAtomicRecordStore, ATOMIC_RECORD_DB } from '../src/js/projects/record-persistence-atomic.js';
 import { createC8DurableProjectStore, C8_PRIMARY_DB } from '../src/js/projects/project-c8-durable-store.js';
+import { createC8LegacyTransition } from '../src/js/projects/project-c8-legacy-transition.js';
 
 function fakeIndexedDB(expectedDbName=ATOMIC_RECORD_DB) {
   const stores=new Map(),history=[];
@@ -250,6 +251,33 @@ assert.equal(ackedReal.revision,3);
 assert.equal(ackedReal.unsent.length,0);
 await primary.removeIfSynced('C8-REAL',{expectedRevision:3});
 assert.equal(await primary.restore('C8-REAL'),null,'C8 local cleanup works through C5 transaction');
+// The legacy transition must use a real C5 transaction through the isolated C8 DB.
+const migrationFactory=fakeIndexedDB(C8_PRIMARY_DB);
+const migrationStore=createC8DurableProjectStore({
+  persistence:createAtomicRecordStore({idbFactory:migrationFactory,dbName:C8_PRIMARY_DB})
+});
+const migrationSnapshot=fixture('C8-LEGACY');
+const migrationQueue=entry('C8-LEGACY','C8-LEGACY-F0','untransmitted');
+const oldRaw=JSON.stringify([migrationSnapshot]);
+const oldQueue=JSON.stringify([migrationQueue]);
+let oldWrites=0;
+const oldStorage={
+  getItem:key=>key==='chousa-local-projects-v0161b'?oldRaw:
+    key==='chousa-firestore-unsent-v0161c'?oldQueue:null,
+  setItem(){oldWrites++;throw Error('old snapshot must remain unchanged');},
+  removeItem(){oldWrites++;throw Error('old queue must remain unchanged');}
+};
+const migration=createC8LegacyTransition({storage:oldStorage,durable:migrationStore});
+migrationFactory.failNext();
+assert.match((await migration.stageProject('C8-LEGACY')).reason,/simulated quota/);
+assert.equal(await migrationStore.restore('C8-LEGACY'),null);
+assert.equal((await migration.stageProject('C8-LEGACY')).status,'staged');
+const migrated=await createC8DurableProjectStore({
+  persistence:createAtomicRecordStore({idbFactory:migrationFactory,dbName:C8_PRIMARY_DB})
+}).restore('C8-LEGACY');
+assert.deepEqual(migrated.snapshot,migrationSnapshot);
+assert.deepEqual(migrated.unsent,[migrationQueue]);
+assert.equal(oldWrites,0);
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
