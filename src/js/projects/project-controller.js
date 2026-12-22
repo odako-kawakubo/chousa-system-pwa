@@ -617,6 +617,7 @@ async function openFirestoreProjectSession(target) {
         if (result?.persisted === false) {
           markError(new Error('finish同期位置を端末へ保存できませんでした。'));
         }
+        return result;
       },
       onState: ({ recordType, fromCache }) => {
         syncDiagnosticLog('SYNC_LISTENER_STATE', {
