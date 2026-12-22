@@ -73,6 +73,34 @@ export function createC8DurableProjectStore({persistence=createAtomicRecordStore
   }
 
   /**
+   * 旧端末保存を正本とする移行準備専用。未送信キューをSnapshotと同じ
+   * IndexedDB transactionで初期登録し、既存のC8案件は内容一致時だけ再利用する。
+   * このAPI自体は端末の使用中保存先を変更しない。
+   */
+  async function initializeFromLegacy(snapshot, unsentEntries = []) {
+    validateDurableSnapshot(snapshot, unsentEntries);
+    const id = snapshot.project.projectId;
+    const matches = state => state && equalSnapshot(state.snapshot, snapshot)
+      && equalQueue(state.unsent, unsentEntries);
+    const before = await restore(id);
+    if (before) {
+      if (!matches(before)) throw new Error('既存のIndexedDB案件が旧保存内容と一致しません。');
+      return {created:false,...before};
+    }
+    try {
+      await persistence.initialize(copy(snapshot), {unsentEntries:copy(unsentEntries)});
+    } catch (error) {
+      // 同時に他タブが初期化した場合だけ、厳密に同じ内容なら採用する。
+      const concurrent = await restore(id);
+      if (matches(concurrent)) return {created:false,...concurrent};
+      throw error;
+    }
+    const after = await restore(id);
+    if (!matches(after)) throw new Error('旧案件と未送信キューのIndexedDB保存を再確認できません。');
+    return {created:true,...after};
+  }
+
+  /**
    * Ordinary editing may only add or replace unsent entries. A missing entry
    * must never imply an ACK: removing an entry requires the explicit committed
    * payload in commit() after a confirmed remote write.
@@ -150,5 +178,5 @@ export function createC8DurableProjectStore({persistence=createAtomicRecordStore
     return result;
   }
 
-  return {restore,initializeFromFirestore,replace,commit,listLocalProjects,removeIfSynced};
+  return {restore,initializeFromFirestore,initializeFromLegacy,replace,commit,listLocalProjects,removeIfSynced};
 }
