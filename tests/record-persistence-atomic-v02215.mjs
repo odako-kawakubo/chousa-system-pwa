@@ -286,7 +286,7 @@ assert.deepEqual((await session.open()).unsent,[migrationQueue]);
 const edited=clone(migrationSnapshot);
 edited.finishRecords[0].name='edited-offline';
 const nextQueue=entry('C8-LEGACY','C8-LEGACY-F0','edited-offline');
-const editResult=await session.save(edited,[nextQueue]);
+const editResult=await session.save(edited,[nextQueue],1);
 assert.equal(editResult.snapshot.finishRecords[0].name,'edited-offline');
 assert.deepEqual(editResult.unsent,[nextQueue]);
 assert.deepEqual((await migrationStore.restore('C8-LEGACY')).unsent,[nextQueue]);
@@ -295,7 +295,7 @@ assert.deepEqual((await migrationStore.restore('C8-LEGACY')).unsent,[nextQueue])
 const received=clone(edited);
 received.materialRecords[0].name='remote-update';
 received.syncMeta.recordCursors.finish=67;
-await session.save(received);
+await session.save(received,[],2);
 assert.equal((await migrationStore.restore('C8-LEGACY')).snapshot.syncMeta.recordCursors.finish,67);
 const ackResult=await session.acknowledge([nextQueue],{
   ...received.syncMeta,recordCursors:{finish:68}
@@ -311,15 +311,16 @@ const beforeAbort=await migrationStore.restore('C8-LEGACY');
 const aborted=clone(beforeAbort.snapshot);
 aborted.finishRecords[1].name='should-not-save';
 migrationFactory.failNext();
-await assert.rejects(offlineSession.save(aborted,[entry('C8-LEGACY','C8-LEGACY-F1','should-not-save')]),/simulated quota/);
+await assert.rejects(offlineSession.save(aborted,[entry('C8-LEGACY','C8-LEGACY-F1','should-not-save')],4),/simulated quota/);
 assert.equal(offlineSession.isBlocked(),true);
-await assert.rejects(offlineSession.save(aborted),/再確認/);
+await assert.rejects(offlineSession.save(aborted,[],4),/再確認/);
 assert.deepEqual(await migrationStore.restore('C8-LEGACY'),beforeAbort);
 await offlineSession.open();
 const parallel=createC8ProjectSession('C8-LEGACY',{durable:migrationStore});
 await parallel.open();
-await offlineSession.save(aborted,[entry('C8-LEGACY','C8-LEGACY-F1','should-save')]);
-await assert.rejects(parallel.save(received),/revision/);
+await offlineSession.save(aborted,[entry('C8-LEGACY','C8-LEGACY-F1','should-save')],4);
+await assert.rejects(offlineSession.save(received,[],4),/編集元の案件revision/);
+await assert.rejects(parallel.save(received,[],4),/revision/);
 assert.equal(parallel.isBlocked(),true);
 assert.deepEqual((await migrationStore.restore('C8-LEGACY')).snapshot,aborted);
 assert.equal(oldWrites,0,'normal C8 session must not write localStorage');

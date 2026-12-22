@@ -43,8 +43,11 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
    * 完成した3 Record Snapshotと未送信差分を1 transactionで確定。
    * 呼出し側は返却まで編集成功を表示せず、通信も開始しない。
    */
-  function save(snapshot, queuePuts = []) {
+  function save(snapshot, queuePuts = [], expectedRevision) {
     return sequence(async before => {
+      // A serialized transaction alone cannot save a plan calculated from an
+      // earlier screen state. Reject that plan instead of dropping intervening edits.
+      if (expectedRevision !== before.revision) throw new Error('編集元の案件revisionが一致しません。');
       if (snapshot?.project?.projectId !== id) throw new Error('案件IDが一致しません。');
       const state = await durable.replace({
         snapshot: copy(snapshot), queuePuts: copy(queuePuts), expectedRevision: before.revision
