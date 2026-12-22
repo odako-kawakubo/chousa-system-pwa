@@ -42,6 +42,45 @@ export function reconcileQueue(existing, wanted) {
   return {queuePuts,queueAcks};
 }
 
+/** C5 commit の要求状態を復元値から計算する。ACK と cursor も再読込照合する。 */
+export function expectedAtomicCommit(before, options = {}) {
+  const snapshot = copy(before.snapshot);
+  const queue = queued(before.unsent);
+  for (const item of options.deletes || []) {
+    const field = IDS[item.type];
+    if (!field) throw new Error('Record種別が不正です。');
+    snapshot[item.type] = snapshot[item.type].filter(row => row[field] !== item.id);
+  }
+  for (const item of options.puts || []) {
+    const field = IDS[item.type];
+    if (!field || !item.record?.[field]) throw new Error('Record変更が不正です。');
+    const rows = snapshot[item.type];
+    const index = rows.findIndex(row => row[field] === item.record[field]);
+    if (index < 0) rows.push(copy(item.record));
+    else rows[index] = copy(item.record);
+  }
+  for (const [type, ids] of Object.entries(options.orderByType || {})) {
+    const field = IDS[type];
+    if (!field || !Array.isArray(ids)) throw new Error('Record順序が不正です。');
+    const rows = new Map(snapshot[type].map(row => [row[field], row]));
+    if (ids.length !== rows.size || new Set(ids).size !== ids.length || ids.some(id => !rows.has(id))) {
+      throw new Error('Record順序が一致しません。');
+    }
+    snapshot[type] = ids.map(id => rows.get(id));
+  }
+  if (options.project !== undefined) snapshot.project = copy(options.project);
+  if (options.syncMeta !== undefined) snapshot.syncMeta = copy(options.syncMeta);
+  for (const item of options.queueAcks || []) {
+    const key = keyForQueue(item);
+    if (!same(queue.get(key), item)) throw new Error('未送信ACK対象が更新・消失しています。');
+    queue.delete(key);
+  }
+  for (const item of options.queuePuts || []) queue.set(keyForQueue(item), copy(item));
+  const unsent = [...queue.values()];
+  validateDurableSnapshot(snapshot, unsent);
+  return {snapshot, unsent};
+}
+
 export function validateSnapshot(snapshot, queue) {
   const id=snapshot?.project?.projectId;
   if(typeof id!=='string'||!id||snapshot.project.isSample)throw new Error('保存対象の案件IDがありません。');
