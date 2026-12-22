@@ -41,7 +41,7 @@ function harness({initial=null,missingIdb=false}={}){
    scheduleSnapshotMirrorAudit:()=>{throw Error('C2 redundant audit must not execute on C4');},
    localStorage:storage
  };
- const api=new Function(...Object.keys(deps),body+'\nreturn {getProject,saveProjectSnapshotWithVerifiedMirror,getProjectSyncMeta};')(...Object.values(deps));
+ const api=new Function(...Object.keys(deps),body+'\nreturn {getProject,saveProjectSnapshotWithVerifiedMirror,getProjectSyncMeta,getLocalSnapshotWriteError};')(...Object.values(deps));
  return {api,events,queued,getRaw:()=>saved,getSelected:()=>selectedId,failLocal:v=>{failLocal=v;},
    failIdb:v=>{failIdb=v;},delay:()=>{release=true;},resume:()=>{if(typeof release==='function')release();release=null;},
    changeQueue:()=>{pending='[{"changed":true}]';},
@@ -81,6 +81,22 @@ const changed=a.api.saveProjectSnapshotWithVerifiedMirror({...sample});
 a.changeSnapshot();
 a.resume();
 assert.equal((await changed).persisted,false,'other tab/local write invalidates verification');
+
+// A broken legacy source must remain untouched across startup and attempted edits.
+for (const invalid of [
+  '{broken json',
+  '{}',
+  JSON.stringify([entry('DUPLICATE'),entry('DUPLICATE')]),
+  JSON.stringify([{...entry('MISSING'),finishRecords:null}]),
+  JSON.stringify([{...entry('RECORD'),finishRecords:[{finishId:'F'},{finishId:'F'}]}])
+]) {
+  const damaged=harness({initial:invalid});
+  const result=await damaged.api.saveProjectSnapshotWithVerifiedMirror({...entry('NEW'),source:'offline-edit'});
+  assert.equal(result.persisted,false,'unreadable startup cannot claim durable edit');
+  assert.equal(damaged.getRaw(),invalid,'startup must preserve the original bytes');
+  assert.equal(damaged.queued.length,0,'no IDB shadow from a rejected edit');
+  assert.match(damaged.api.getLocalSnapshotWriteError()?.message||'',/端末Snapshotを読み取れませんでした/);
+}
 
 // Three projects / 2372 records: still one mirror job, limited to the selected project.
 const many=harness({initial:JSON.stringify([entry('OTHER-A',1000),entry('OTHER-B',1000)])});
