@@ -91,6 +91,8 @@ for (const invalid of [
   JSON.stringify([{...entry('RECORD'),finishRecords:[{finishId:'F'},{finishId:'F'}]}])
 ]) {
   const damaged=harness({initial:invalid});
+  assert.match(damaged.api.getLocalSnapshotWriteError()?.message||'',/不正|重複|形式/,
+    'startup should expose the read failure before another edit');
   const result=await damaged.api.saveProjectSnapshotWithVerifiedMirror({...entry('NEW'),source:'offline-edit'});
   assert.equal(result.persisted,false,'unreadable startup cannot claim durable edit');
   assert.equal(damaged.getRaw(),invalid,'startup must preserve the original bytes');
