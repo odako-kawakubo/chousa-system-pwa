@@ -562,20 +562,25 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 
   const repo=read('../src/js/firestore/firestore-repository.js');
   const helperStart=repo.indexOf('function relatedOperationId(');
-  const helperEnd=repo.indexOf('async function commitRecordEntries(',helperStart);
+  const helperEnd=repo.indexOf('async function commitRemoteRecordEntries(',helperStart);
   assert.ok(helperStart>=0 && helperEnd>helperStart);
-  const select=new Function(
-    repo.slice(helperStart,helperEnd)+';return {entriesForPendingRecord,selectRetryEntries};'
+  const legacyGroup=new Function(
+    repo.slice(helperStart,helperEnd)+';return {entriesForPendingRecord};'
   )();
+  // The retry selector has moved to the shared queue module so C8 and legacy
+  // both use exactly the same group-safety behavior.
+  const select=new Function('localStorage',
+    queueSource+';return {selectUnsentRetryEntries};'
+  )({getItem:()=>raw,setItem:(_key,value)=>{raw=value;}});
   const items=[
     {recordId:'A',meta:{}},
     {recordId:'B',meta:{relatedOperationId:'G2'}},
     {recordId:'C',meta:{relatedOperationId:'G2'}},
     {recordId:'D',meta:{}}
   ];
-  assert.deepEqual(select.selectRetryEntries(items,items,50).map(x=>x.recordId),['A']);
-  assert.deepEqual(select.selectRetryEntries(items,items.slice(1),1).map(x=>x.recordId),['B','C']);
-  assert.deepEqual(select.entriesForPendingRecord(items,items[1]).map(x=>x.recordId),['B','C']);
+  assert.deepEqual(select.selectUnsentRetryEntries(items,items,50).map(x=>x.recordId),['A']);
+  assert.deepEqual(select.selectUnsentRetryEntries(items,items.slice(1),1).map(x=>x.recordId),['B','C']);
+  assert.deepEqual(legacyGroup.entriesForPendingRecord(items,items[1]).map(x=>x.recordId),['B','C']);
   console.log('Related operation grouping survives newer edits and retry boundaries PASS');
 }
 
