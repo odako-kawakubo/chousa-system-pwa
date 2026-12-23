@@ -812,6 +812,20 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 - **C7 v0.2.2.18 レビュー公開完了（2026-12-18／本スレッド担当）**：ユーザー「うんレビューお願い」でC7 `v0.2.2.18`レビュー公開を個別承認。develop上AGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSを指定順に読み、GitHub読み書き・Actions結果取得と `.github/workflows/firebase-hosting-review.yml` の review/current push 起動条件を確認。対象は合格済developコミット `ece5b4c08fc3a81de49bf768855862779632007e`（[Actions 50214207782](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/50214207782) Node.js22/24 completed/success）。旧review/current `65c90a5e8e8f3e50434dae637c6629bd06db0419` からahead24/behind0、対象SHAがdevelop headと一致。expected_shaを指定したforce:falseのfast-forwardに成功し、review/current SHA=`ece5b4c08fc3a81de49bf768855862779632007e`。レビュー公開用 [Actions 50214555129](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/50214555129) は test(22)・test(24)・deploy-review 全て completed/success。review/current の `src/version.json`=0.2.2.18、`src/config/app-config.js`=0.2.2.18、Service Worker cache=`chousa-app-v0.2.2.18` を確認。公開URL https://odako-shirabe-review.web.app/app.html 。本番main=`e92e9659ca87414e7d04bf5f19f68c9a3bd8e579`（v0.2.2）のまま。今回のC7はB段階IndexedDB並行処理対象を変更案件へ限定するものでlocalStorage全案件正本保存・未送信ACK・同期cursor・C5/C6保持。実機速度、Safariオフライン再開、複数端末、実通信・Firestore/OneDriveの本番案件試験は未実施。レビューと本番はFirestore/OneDrive接続を共有し実案件への試験書込みは避ける。正式版確定・mainへの反映は未承認。
 
+### 【C8現行優先方針：2026-12-23再確認／本スレッド担当／方針記録のみ・実装未着手】
+
+- **決定の経緯**：2026-12-18の相談で、従来の「全既存案件のlocalStorage SnapshotをIndexedDBへ段階的に移行・照合することを中心とする」進め方を見直した。2026-12-23にユーザーから「方針変更がHANDOFFに載っていない」「作業内容が不透明」と指摘を受け、旧計画・変更後の目標・現行コードを読み取り比較した。以下を**以後のC8検討・実装の優先方針**として明記する。旧ブロックは作業履歴であり、この節と矛盾する将来の作業指示とは扱わない。
+- **最終目標**：Firestoreを業務データの正本とし、端末側ではIndexedDBを案件Snapshot・関連Record・未送信キュー・同期メタの耐久保存先として使用する。通常動作でのlocalStorageへの**全案件Snapshotの書き戻しを停止**し、容量問題を解消する。画像/OneDrive保存仕様をこの方針変更だけで変更しない。
+- **既存案件の基本経路**：端末のIndexedDBに安全に復元できる案件があればそれを利用し、ない場合は**Firestoreから案件を再取得してIndexedDBに保存**する方針とする。旧localStorageの全案件をIndexedDBへ移行・一致照合することを標準の必須工程としない。ただし、Firestoreの取得失敗・圏外では空案件として上書きせず、再取得可能になるまで保留する。Firestore側にデータがそろっていることを個別に確認せず、ローカルの未同期編集を破棄しない。
+- **旧データと未送信の保護**：方針変更時に「既存案件はFirestoreにあり、当時の端末に未送信はない」という利用状況の説明があったが、すべての端末・案件に恒久的に未送信がない保証ではない。localStorageに未送信データやFirestore未反映の変更が検出された場合は削除・上書きせず、安全な救済・引継ぎ条件を確認するまで切替を保留する。旧データの自動削除は承認されていない。
+- **必要な安全条件**：端末内保存、未送信キュー、受信カーソル、Firestore送信/ACK、画面状態・案件切替を整合させ、保存成功前に同期済み扱いしない。オフライン再起動、複数端末/タブ、容量不足・書込失敗、同期競合で既存データを失わないことを検証する。旧localStorageの読込経路や保護機構を撤去する前に依存関係を確認し、不要と判定できた旧処理だけ整理する。
+- **旧作業の扱い**：C5/C8の原子的IndexedDB保存、セッション、保存完了待ち、同期順序の安全対策は新方針でも有用。旧Snapshot全件照合・影保存・移行ゲート・その周辺の作業は新方針に照らして必須/救済用/不要を再判定する。旧方針を前提にした機能追加を自動的に続けない。実装削除や新規の仕様変更は、現行コード・承認範囲と照合して別途扱う。
+- **2026-12-23の照合結果**：developの`src/js/projects/project-store.js`は通常起動・全案件SnapshotのlocalStorage保存を維持し、`project-controller.js`のFirestore復元も旧保存経路を使う。`project-c8-durable-store.js`にはFirestore由来初期化とIndexedDB永続化API、`project-c8-session-runtime.js`には独立セッションがあるが、通常案件画面の正本として未接続。`project-c8-legacy-transition.js`は旧Snapshotと未送信の移行準備用。**C8の実切替・全案件localStorage保存停止・容量改善は未完了**。
+- **次の手順（今回は未実施）**：①既存C8実装を新方針の必須/救済/不要に分類 ②Firestore→IndexedDB復元と通常案件の接続設計 ③編集・受信・未送信・ACKを一貫した保存境界へ接続 ④案件一覧・端末整理・圏外復元を整合させたうえで旧全案件書込停止 ⑤外部非接続テスト・安全に隔離された実機確認。まず変更点・対象・対象外・検証/完了条件を提示し、承認範囲を照合する。
+- **今回の変更範囲**：この節のHANDOFF追記のみ。アプリ本体・旧コード・テスト・レビュー/本番公開・データ削除は変更しない。今までのC8履歴・他担当のブロックは保持する。開発フローは`docs/DEVELOPMENT_RULES.md`に従う。
+
+---
+
 ### v0.2.2.19 C8前半 C5保存復元・切替準備ゲート（2026-12-18／本スレッド担当／承認済み・作業中）
 - **承認範囲**：直前提示したC8前半の変更点（旧localStorage全案件保存・未送信キュー・Firestore ACK/同期カーソルの実運用を維持し、C5 IndexedDB保存/再復元一致・未送信整合・途中競合・失敗で安全に切替保留とする読み取り専用条件を整備、連続編集・再起動・保存中断・容量障害・不整合を外部非接続で自動検証）についてユーザー「うんすすめていこうか」でdevelop実装・CIを承認。レビュー公開・本番公開・旧データ削除・localStorage書込停止・ACK/カーソル移管・Firebase/OneDriveへの試験書込は未承認。
 - **開始状態**：AGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSをdevelopから順に確認。develop `78d9e30af428528ade385fca705435356dea1fc0`（Actions 50214768748成功）、review/current `ece5b4c08fc3a81de49bf768855862779632007e` v0.2.2.18、main `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579` v0.2.2。GitHub読み取り/更新とActions結果・ログ取得可能。develop pushはNode22/24 CIのみで公開なし。
