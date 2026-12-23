@@ -117,6 +117,21 @@ function stageUnsent(map, {
   return map.get(key);
 }
 
+/** Select a bounded pending batch, keeping a related operation intact. */
+export function selectUnsentRetryEntries(allEntries, selectedEntries, size) {
+  if (!selectedEntries.length) return [];
+  const first = selectedEntries[0];
+  const groupId = String(first?.meta?.relatedOperationId || '');
+  if (groupId) return allEntries.filter(entry => String(entry?.meta?.relatedOperationId || '') === groupId);
+  const out = [];
+  for (const entry of selectedEntries) {
+    if (out.length >= size) break;
+    if (entry?.meta?.relatedOperationId) break;
+    out.push(entry);
+  }
+  return out.length ? out : [first];
+}
+
 /**
  * Build the next queue without touching storage. C8 uses the resulting puts
  * in the same IndexedDB transaction as its Snapshot; legacy persists the full
