@@ -4,7 +4,7 @@
  */
 import { createC8DurableProjectStore } from './project-c8-durable-store.js';
 import { copy, keyForQueue, same } from './project-atomic-reconciliation.js';
-import { prepareUnsentBatch } from '../sync/unsent-queue.js';
+import { prepareUnsentBatch, selectUnsentRetryEntries } from '../sync/unsent-queue.js';
 import { planC8ReceivedRecords } from './project-c8-receive-plan.js';
 
 export function createC8ProjectSession(projectId, { durable = createC8DurableProjectStore() } = {}) {
@@ -115,6 +115,43 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
     });
   }
 
+  /**
+   * Send one selected batch, then remove only the exact remotely committed
+   * payload from the IndexedDB queue. Network failure leaves the session
+   * usable; local ACK failure blocks it until durable state is reread.
+   */
+  function sendPending(sendBatch, {batchSize=50}={}) {
+    return sequence(async before => {
+      if (typeof sendBatch !== 'function') throw new Error('Firestore送信手段がありません。');
+      const projects=before.unsent.filter(item=>item.recordType==='project');
+      const selected=projects.length ? projects : before.unsent;
+      const limit=Math.max(1,Math.min(50,Number(batchSize)||50));
+      const entries=selectUnsentRetryEntries(before.unsent,selected,limit);
+      if (!entries.length) {
+        return {state:before,remoteCommitted:false,sent:0,remaining:0,completed:true};
+      }
+      const writes=entries.reduce((n,item)=>n+(item.recordType==='finish'?2:1),0);
+      if(writes>450)throw new Error('関連Recordの送信数がFirestore上限を超えます。');
+      let remote;
+      try {
+        remote=await sendBatch(copy(entries));
+      } catch(error) {
+        return {state:before,remoteCommitted:false,sent:0,
+          remaining:before.unsent.length,completed:false,error};
+      }
+      if(remote?.remoteCommitted!==true || remote?.sent!==entries.length) {
+        return {state:before,remoteCommitted:false,sent:0,
+          remaining:before.unsent.length,completed:false,
+          error:new Error('Firestore送信の全件確定を確認できませんでした。')};
+      }
+      const state=await durable.commit(id,{
+        expectedRevision:before.revision,queueAcks:copy(entries)
+      });
+      return {state,remoteCommitted:true,sent:entries.length,
+        remaining:state.unsent.length,completed:state.unsent.length===0};
+    });
+  }
+
   function state() { return current ? copy(current) : null; }
   function isBlocked() { return blocked; }
   async function close() {
@@ -124,5 +161,5 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
     blocked = true;
   }
 
-  return { open, edit, receive, acknowledge, state, isBlocked, close };
+  return { open, edit, receive, acknowledge, sendPending, state, isBlocked, close };
 }
