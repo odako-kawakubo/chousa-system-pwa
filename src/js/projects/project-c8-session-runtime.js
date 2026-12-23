@@ -5,6 +5,7 @@
 import { createC8DurableProjectStore } from './project-c8-durable-store.js';
 import { copy, keyForQueue, same } from './project-atomic-reconciliation.js';
 import { prepareUnsentBatch } from '../sync/unsent-queue.js';
+import { planC8ReceivedRecords } from './project-c8-receive-plan.js';
 
 export function createC8ProjectSession(projectId, { durable = createC8DurableProjectStore() } = {}) {
   const id = String(projectId || '');
@@ -68,6 +69,24 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
   }
 
   /**
+   * Material/photo remote merge: compute the next records, pending queue and
+   * cursor from durable state, then commit once before exposing the result.
+   * Finish is rejected by the planner pending sparse-cache integration.
+   */
+  function receive(expectedRevision, changes, advanceSyncMeta = undefined) {
+    return sequence(async before => {
+      if (expectedRevision !== before.revision) throw new Error('受信元の案件revisionが一致しません。');
+      const plan = planC8ReceivedRecords(before.snapshot, before.unsent, changes, advanceSyncMeta);
+      const prepared = prepareUnsentBatch(before.unsent, plan.queuePuts);
+      const state = await durable.replace({
+        snapshot: copy(plan.snapshot), queuePuts: copy(prepared.puts),
+        expectedRevision: before.revision
+      });
+      return {state, applied:plan.applied, skipped:plan.skipped};
+    });
+  }
+
+  /**
    * 送信成功した旧payloadと現在の未送信が一致した場合だけACKする。
    * 新しい編集が先に確定した場合はstaleとして残し、カーソルは進めない。
    */
@@ -105,5 +124,5 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
     blocked = true;
   }
 
-  return { open, edit, acknowledge, state, isBlocked, close };
+  return { open, edit, receive, acknowledge, state, isBlocked, close };
 }
