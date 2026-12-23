@@ -6,6 +6,7 @@ import { createC8DurableProjectStore, C8_PRIMARY_DB } from '../src/js/projects/p
 import { createC8LegacyTransition } from '../src/js/projects/project-c8-legacy-transition.js';
 import { createC8ProjectSession } from '../src/js/projects/project-c8-session-runtime.js';
 import { openC8Project } from '../src/js/projects/project-c8-opening.js';
+import { restoreFinishRecordsFromSparse } from '../src/js/sync/finish-sparse-structure.js';
 import { prepareUnsentBatch } from '../src/js/sync/unsent-queue.js';
 
 function fakeIndexedDB(expectedDbName=ATOMIC_RECORD_DB) {
@@ -393,6 +394,44 @@ const acknowledgedFirestore=await reopenedFirestore.session.acknowledge(reopened
 assert.equal(acknowledgedFirestore.acknowledged,true);
 assert.equal((await firestoreDurable.restore('C8-FIRESTORE')).unsent.length,0);
 await reopenedFirestore.session.close();
+// Finish sparse receive: actual C8 database transaction, offline restore
+// and quota failure must keep the full finish structure and cursor together.
+const finishFactory=fakeIndexedDB(C8_PRIMARY_DB);
+const finishDurable=createC8DurableProjectStore({
+  persistence:createAtomicRecordStore({idbFactory:finishFactory,dbName:C8_PRIMARY_DB})
+});
+const carrier={finishId:'I-101-602',areaCode:'I',roomPosition:'101',
+  floor:1,position:602,roomNo:'1-1',roomName:'before',roomNote:'',
+  part:'',status:'active',fieldEditedAt:{roomName:1}};
+const addedRow={finishId:'I-101-603',areaCode:'I',roomPosition:'101',
+  floor:1,position:603,roomNo:'1-1',roomName:'',roomNote:'',
+  part:'',status:'active',fieldEditedAt:{}};
+const finishBaseline={project:{projectId:'C8-FINISH',environment:'test'},
+  finishRecords:restoreFinishRecordsFromSparse([carrier,addedRow]),
+  materialRecords:[],photoRecords:[],syncMeta:{finishChangeCursor:null}};
+await finishDurable.initializeFromFirestore(finishBaseline);
+const finishSession=createC8ProjectSession('C8-FINISH',{durable:finishDurable});
+await finishSession.open();
+const finishReceived=await finishSession.receive(1,[{
+  recordType:'finish',id:'I-101-602',changeType:'modified',
+  record:{...carrier,roomName:'after',fieldEditedAt:{roomName:2}}
+}],meta=>({...meta,finishChangeCursor:{updatedAt:20,changeId:'after'}}));
+assert.equal(finishReceived.state.snapshot.finishRecords.find(r=>r.finishId==='I-101-101').roomName,'after');
+assert.ok(finishReceived.state.snapshot.finishRecords.some(r=>r.finishId==='I-101-603'));
+await finishSession.close();
+const finishRestart=createC8ProjectSession('C8-FINISH',{durable:finishDurable});
+const openedFinish=await finishRestart.open();
+assert.equal(openedFinish.snapshot.syncMeta.finishChangeCursor.changeId,'after');
+assert.equal(openedFinish.snapshot.finishRecords.find(r=>r.finishId==='I-101-101').roomName,'after');
+const beforeFinishAbort=await finishDurable.restore('C8-FINISH');
+finishFactory.failNext();
+await assert.rejects(finishRestart.receive(openedFinish.revision,[{
+  recordType:'finish',id:'I-101-602',changeType:'modified',
+  record:{...carrier,roomName:'should-not-save',fieldEditedAt:{roomName:3}}
+}],meta=>({...meta,finishChangeCursor:{updatedAt:30,changeId:'fail'}})),/simulated quota/);
+assert.deepEqual(await finishDurable.restore('C8-FINISH'),beforeFinishAbort,
+  'failed finish receive cannot commit new data or cursor');
+assert.equal(finishRestart.isBlocked(),true);
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
