@@ -117,13 +117,24 @@ function stageUnsent(map, {
   return map.get(key);
 }
 
+/**
+ * Build the next queue without touching storage. C8 uses the resulting puts
+ * in the same IndexedDB transaction as its Snapshot; legacy persists the full
+ * resulting queue synchronously. Both paths retain identical merge semantics.
+ */
+export function prepareUnsentBatch(existing = [], additions = []) {
+  const map = new Map(existing.map(item => [item.key, item]));
+  if (map.size !== existing.length) throw new Error('未送信キューに重複キーがあります。');
+  const keys = additions.map(entry => stageUnsent(map, entry).key);
+  return { queue: [...map.values()], puts: keys.map(key => map.get(key)) };
+}
+
 /** Register every related change in one durable storage write, or none. */
 export function putUnsentBatch(entries = []) {
   if (!entries.length) return [];
-  const map = loadMap();
-  const keys = entries.map(entry => stageUnsent(map, entry).key);
-  persist(map, entries.map(item => item.projectId));
-  return keys.map(key => map.get(key));
+  const prepared = prepareUnsentBatch([...loadMap().values()], entries);
+  persist(new Map(prepared.queue.map(item => [item.key, item])), entries.map(item => item.projectId));
+  return prepared.puts;
 }
 
 export function putUnsent(entry) {

@@ -4,6 +4,7 @@
  */
 import { createC8DurableProjectStore } from './project-c8-durable-store.js';
 import { copy, keyForQueue, same } from './project-atomic-reconciliation.js';
+import { prepareUnsentBatch } from '../sync/unsent-queue.js';
 
 export function createC8ProjectSession(projectId, { durable = createC8DurableProjectStore() } = {}) {
   const id = String(projectId || '');
@@ -40,17 +41,27 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
   }
 
   /**
-   * 完成した3 Record Snapshotと未送信差分を1 transactionで確定。
-   * 呼出し側は返却まで編集成功を表示せず、通信も開始しない。
+   * 確定済みSnapshotの複製から編集計画を作り、3 Recordと未送信差分を
+   * 1 transactionで確定する。画面Storeの更新と送信は返却後だけ行う。
    */
-  function save(snapshot, queuePuts = [], expectedRevision) {
+  function edit(expectedRevision, prepare) {
     return sequence(async before => {
-      // A serialized transaction alone cannot save a plan calculated from an
-      // earlier screen state. Reject that plan instead of dropping intervening edits.
       if (expectedRevision !== before.revision) throw new Error('編集元の案件revisionが一致しません。');
+      if (typeof prepare !== 'function') throw new Error('編集計画がありません。');
+      const plan = prepare(copy(before.snapshot), copy(before.unsent));
+      if (!plan || typeof plan.then === 'function') throw new Error('編集計画は同期的に計算してください。');
+      const { snapshot, queuePuts = [] } = plan;
       if (snapshot?.project?.projectId !== id) throw new Error('案件IDが一致しません。');
+      if (!Array.isArray(queuePuts) || queuePuts.some(item => item?.projectId !== id)) {
+        throw new Error('未送信キューの案件IDが一致しません。');
+      }
+      const prepared = prepareUnsentBatch(before.unsent, queuePuts);
+      // A batch can contain successive changes to the same Record. Legacy
+      // returns one result per input; one IndexedDB transaction writes only
+      // the final value for each key.
+      const uniquePuts = [...new Map(prepared.puts.map(item => [item.key, item])).values()];
       const state = await durable.replace({
-        snapshot: copy(snapshot), queuePuts: copy(queuePuts), expectedRevision: before.revision
+        snapshot: copy(snapshot), queuePuts: copy(uniquePuts), expectedRevision: before.revision
       });
       return { state, snapshot: copy(state.snapshot), unsent: copy(state.unsent) };
     });
@@ -60,15 +71,22 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
    * 送信成功した旧payloadと現在の未送信が一致した場合だけACKする。
    * 新しい編集が先に確定した場合はstaleとして残し、カーソルは進めない。
    */
-  function acknowledge(sentEntries = [], syncMeta = undefined) {
+  function acknowledge(sentEntries = [], advanceSyncMeta = undefined) {
     return sequence(async before => {
       const queued = new Map(before.unsent.map(item => [keyForQueue(item), item]));
       if (sentEntries.some(item => item?.projectId !== id ||
         !same(queued.get(keyForQueue(item)), item))) {
         return { state: before, acknowledged: false, stale: true };
       }
-      if (!sentEntries.length && syncMeta === undefined) {
+      if (!sentEntries.length && advanceSyncMeta === undefined) {
         return { state: before, acknowledged: true, stale: false };
+      }
+      if (advanceSyncMeta !== undefined && typeof advanceSyncMeta !== 'function') {
+        throw new Error('同期位置の更新関数が不正です。');
+      }
+      const syncMeta = advanceSyncMeta?.(copy(before.snapshot.syncMeta));
+      if (syncMeta && typeof syncMeta.then === 'function') {
+        throw new Error('同期位置は同期的に計算してください。');
       }
       const state = await durable.commit(id, {
         expectedRevision: before.revision, queueAcks: copy(sentEntries),
@@ -80,7 +98,12 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
 
   function state() { return current ? copy(current) : null; }
   function isBlocked() { return blocked; }
-  async function close() { await pending; current = null; blocked = true; }
+  async function close() {
+    await pending;
+    if (blocked) throw new Error('案件の保存失敗を確認しました。再読込するまで閉じられません。');
+    current = null;
+    blocked = true;
+  }
 
-  return { open, save, acknowledge, state, isBlocked, close };
+  return { open, edit, acknowledge, state, isBlocked, close };
 }
