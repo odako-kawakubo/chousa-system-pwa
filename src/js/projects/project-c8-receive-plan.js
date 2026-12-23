@@ -1,12 +1,19 @@
 /**
- * C8 receive planner for material/photo records. It is pure: neither UI stores
- * nor localStorage nor Firestore are touched. Finish sparse-cache reconstruction
- * is deliberately rejected until its own atomic planner is available.
+ * C8 receive planner for finish/material/photo records. No UI stores,
+ * legacy sparse cache, localStorage or Firestore calls. Finish sparse structure
+ * is rebuilt using the shared Firestore sparse rules before durable commit.
  */
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from '../sync/record-field-merge.js';
 import { copy, keyForQueue } from './project-atomic-reconciliation.js';
+import { sparseFinishRecordsFromFull, restoreFinishRecordsFromSparse } from '../sync/finish-sparse-structure.js';
 
-const FIELDS = {material:['materialRecords','materialId'],photo:['photoRecords','photoId']};
+const FIELDS = {finish:['finishRecords','finishId'],material:['materialRecords','materialId'],photo:['photoRecords','photoId']};
+
+/** Keep the sparse finish baseline inside the same durable Snapshot transaction. */
+function planFinishStructure(snapshot) {
+  const sparse = sparseFinishRecordsFromFull(snapshot.finishRecords);
+  return new Map(sparse.map(record => [record.finishId, record]));
+}
 
 export function planC8ReceivedRecords(snapshot, unsent, changes, advanceSyncMeta = undefined) {
   const projectId = snapshot?.project?.projectId;
@@ -16,6 +23,8 @@ export function planC8ReceivedRecords(snapshot, unsent, changes, advanceSyncMeta
   const next = copy(snapshot);
   const pending = new Map(unsent.map(item => [keyForQueue(item), item]));
   const puts = new Map();
+  let sparseFinish = null;
+  let finishTouched = false;
   let applied = 0, skipped = 0;
   for (const change of changes) {
     const type=change?.recordType;
@@ -32,6 +41,38 @@ export function planC8ReceivedRecords(snapshot, unsent, changes, advanceSyncMeta
       (localPending?.operation==='set' && change.changeType==='removed') ||
       (type==='photo' && change.changeType==='removed')) {
       skipped++;
+      continue;
+    }
+    if (type==='finish') {
+      if (!sparseFinish) sparseFinish=planFinishStructure(next);
+      const previous=sparseFinish.get(recordId) || null;
+      if (change.changeType==='removed') {
+        if (previous) {
+          sparseFinish.delete(recordId);
+          applied++;
+          finishTouched=true;
+        } else skipped++;
+        continue;
+      }
+      if (!change.record || String(change.record.finishId)!==recordId) {
+        throw new Error('C8受信Recordの内容とIDが一致しません。');
+      }
+      const fullOld=next.finishRecords.find(row=>row?.finishId===recordId) || previous;
+      const merged=fullOld
+        ? mergeRecordByFieldEditedAt('finish',fullOld,change.record,{
+          prefer:localPending?'local':'incoming'
+        })
+        : {record:copy(change.record),localWins:[]};
+      const record=copy(merged.record);
+      if (localPending?.record &&
+          !sameMergedBusinessRecord('finish',localPending.record,record) ||
+          (!localPending && merged.localWins.length)) {
+        puts.set(qkey,{projectId,environment:next.project.environment||'production',
+          recordType:'finish',recordId,operation:'set',record});
+      }
+      sparseFinish.set(recordId,record);
+      finishTouched=true;
+      applied++;
       continue;
     }
     const records=next[collection];
@@ -64,6 +105,13 @@ export function planC8ReceivedRecords(snapshot, unsent, changes, advanceSyncMeta
     if (idx>=0) records[idx]=copy(merged);
     else records.push(copy(merged));
     applied++;
+  }
+  if (finishTouched) {
+    // The persisted Snapshot contains the full table. Recreate added floors,
+    // rooms and extra rows from sparse 602/row-marker records, never from UI.
+    next.finishRecords=restoreFinishRecordsFromSparse(
+      [...sparseFinish.values()],Object.keys(next.project.buildings||{})
+    );
   }
   if (advanceSyncMeta !== undefined) {
     if(typeof advanceSyncMeta!=='function') throw new Error('C8同期位置の更新計画が不正です。');

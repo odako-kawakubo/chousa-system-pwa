@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { planC8ReceivedRecords } from '../src/js/projects/project-c8-receive-plan.js';
 import { createC8DurableProjectStore } from '../src/js/projects/project-c8-durable-store.js';
 import { createC8ProjectSession } from '../src/js/projects/project-c8-session-runtime.js';
+import { restoreFinishRecordsFromSparse } from '../src/js/sync/finish-sparse-structure.js';
 
 const clone=v=>JSON.parse(JSON.stringify(v));
 const snap={project:{projectId:'A',environment:'test'},
@@ -29,7 +30,48 @@ assert.equal(plan.queuePuts[0].record.part,'ceiling');
 assert.equal(plan.snapshot.syncMeta.recordCursors.material,12);
 assert.equal(snap.materialRecords[0].part,'wall','input snapshot untouched');
 assert.deepEqual(q[0].record,snap.materialRecords[0],'pending input untouched');
-assert.throws(()=>planC8ReceivedRecords(snap,q,[{recordType:'finish',id:'F1',changeType:'removed'}]),/未対応/);
+// Finish Record is represented by sparse cloud entries. The full table
+// (including room 602 carrier and added 603 row marker) must be reconstructed.
+const finishCarrier={finishId:'I-101-602',areaCode:'I',roomPosition:'101',
+  floor:1,position:602,roomNo:'1-1',roomName:'既存',roomNote:'',part:'',
+  status:'active',fieldEditedAt:{roomName:5}};
+const extraRow={finishId:'I-101-603',areaCode:'I',roomPosition:'101',
+  floor:1,position:603,roomNo:'1-1',roomName:'',roomNote:'',part:'',
+  status:'active',fieldEditedAt:{}};
+const fullFinish=restoreFinishRecordsFromSparse([finishCarrier,extraRow]);
+const finishSnapshot={...clone(snap),finishRecords:fullFinish};
+const incomingCarrier={...finishCarrier,roomName:'更新',fieldEditedAt:{roomName:12}};
+const finishApplied=planC8ReceivedRecords(finishSnapshot,[],[
+  {recordType:'finish',id:'I-101-602',changeType:'modified',record:incomingCarrier}
+],meta=>({...meta,finishChangeCursor:{changeId:'next',updatedAt:12}}));
+assert.ok(finishApplied.snapshot.finishRecords.some(row=>row.finishId==='I-101-603'),
+  'extra row structure survives sparse rebuild');
+assert.equal(finishApplied.snapshot.finishRecords.find(row=>row.finishId==='I-101-101').roomName,'更新',
+  '602 room name propagates to all cells');
+assert.equal(finishApplied.snapshot.syncMeta.finishChangeCursor.changeId,'next');
+assert.equal(finishApplied.queuePuts.length,0);
+
+const pendingFinish={projectId:'A',environment:'test',recordType:'finish',
+  recordId:'I-101-602',key:'A|finish|I-101-602',operation:'set',
+  record:{...finishCarrier,roomName:'オフライン',fieldEditedAt:{roomName:20}}};
+const pendingFinishSnapshot={...clone(finishSnapshot),
+  finishRecords:finishSnapshot.finishRecords.map(row=>row.finishId==='I-101-602'
+    ? {...row,roomName:'オフライン',fieldEditedAt:{roomName:20}}:row)};
+const protectedFinish=planC8ReceivedRecords(pendingFinishSnapshot,[pendingFinish],[
+  {recordType:'finish',id:'I-101-602',changeType:'modified',record:incomingCarrier},
+  {recordType:'finish',id:'I-101-602',changeType:'removed'}
+]);
+assert.equal(protectedFinish.snapshot.finishRecords.find(row=>row.finishId==='I-101-101').roomName,
+  'オフライン','local unsent wins remote and removed cannot erase it');
+assert.equal(protectedFinish.skipped,1);
+
+const finishRemoved=planC8ReceivedRecords(finishSnapshot,[],[
+  {recordType:'finish',id:'I-101-602',changeType:'removed'}
+]);
+assert.equal(finishRemoved.snapshot.finishRecords.find(row=>row.finishId==='I-101-101').roomName,
+  '','deleting sparse room-carrier record restores default room name');
+assert.ok(finishRemoved.snapshot.finishRecords.some(row=>row.finishId==='I-101-603'));
+assert.throws(()=>planC8ReceivedRecords(snap,q,[{recordType:'unknown',id:'F1',changeType:'removed'}]),/未対応/);
 assert.throws(()=>planC8ReceivedRecords(snap,q,[{recordType:'photo',id:'P1',changeType:'modified',record:{photoId:'WRONG'}}]),/一致しません/);
 assert.throws(()=>planC8ReceivedRecords(snap,q,[],()=>Promise.resolve({})),/同期的/);
 
@@ -75,4 +117,4 @@ await assert.rejects(()=>retry.receive(2,[{
 assert.deepEqual(memory.get('A'),saved,'capacity failure cannot advance cursor or data');
 assert.equal(retry.isBlocked(),true);
 await assert.rejects(()=>retry.close(),/閉じられません/);
-console.log('C8 receive planner: material/photo field merge, pending preservation, cursor atomicity, unsupported finish guard, rollback PASS');
+console.log('C8 receive planner: finish sparse structure and room carrier, material/photo merge, pending protection, cursor, rollback PASS');
