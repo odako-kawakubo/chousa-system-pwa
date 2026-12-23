@@ -13,7 +13,7 @@ import {
   todayMaterialIsoDate
 } from './material-list-persistence.js';
 
-export function updateMaterialControlValue(control) {
+export async function updateMaterialControlValue(control) {
   const materialId = control?.dataset?.materialId;
   const field = control?.dataset?.field;
   const record = materialRecordStore.get(materialId);
@@ -56,11 +56,11 @@ export function updateMaterialControlValue(control) {
       return { changed: false, materialId };
   }
 
-  const saved = setAndPersistMaterialRecord(record, next, 'material-control-edit');
+  const saved = await setAndPersistMaterialRecord(record, next, 'material-control-edit');
   return { changed: saved !== record, materialId, record: saved };
 }
 
-export function updateMaterialSampleParts(materialId, selectedValues = []) {
+export async function updateMaterialSampleParts(materialId, selectedValues = []) {
   const record = materialRecordStore.get(materialId);
   if (!record) return { changed: false, materialId, selected: [] };
 
@@ -70,7 +70,7 @@ export function updateMaterialSampleParts(materialId, selectedValues = []) {
     return { changed: false, materialId, selected };
   }
 
-  const saved = setAndPersistMaterialRecord(record, {
+  const saved = await setAndPersistMaterialRecord(record, {
     ...record,
     samplePart: selected
   });
@@ -78,7 +78,7 @@ export function updateMaterialSampleParts(materialId, selectedValues = []) {
   return { changed: saved !== record, materialId, selected, record: saved };
 }
 
-export function updateMaterialNameValue(materialId, rawValue) {
+export async function updateMaterialNameValue(materialId, rawValue) {
   const record = materialRecordStore.get(materialId);
   if (!record) return { changed: false, refreshList: true, materialId };
 
@@ -112,7 +112,7 @@ export function updateMaterialNameValue(materialId, rawValue) {
   }
 
   const parsed = splitBaseNameAndSuffix(normalized);
-  const saved = setAndPersistMaterialRecord(record, {
+  const saved = await setAndPersistMaterialRecord(record, {
     ...record,
     name: normalized,
     baseName: parsed.baseName,
@@ -126,7 +126,7 @@ export function updateMaterialNameValue(materialId, rawValue) {
   return { changed: saved !== record, refreshConnected: true, materialId, record: saved };
 }
 
-export function updateMaterialNoteValue(materialId, rawValue) {
+export async function updateMaterialNoteValue(materialId, rawValue) {
   const record = materialRecordStore.get(materialId);
   if (!record) return { changed: false, refreshList: true, materialId };
 
@@ -135,7 +135,7 @@ export function updateMaterialNoteValue(materialId, rawValue) {
     return { changed: false, refreshList: true, materialId };
   }
 
-  const saved = setAndPersistMaterialRecord(record, {
+  const saved = await setAndPersistMaterialRecord(record, {
     ...record,
     note
   }, 'material-note-edit');
@@ -143,7 +143,7 @@ export function updateMaterialNoteValue(materialId, rawValue) {
   return { changed: saved !== record, refreshConnected: true, materialId, record: saved };
 }
 
-export function updateMaterialAnalysisTextValue(materialId, field, rawValue) {
+export async function updateMaterialAnalysisTextValue(materialId, field, rawValue) {
   if (!['analysisResult', 'remarks'].includes(field)) {
     return { changed: false, refreshList: true, materialId };
   }
@@ -156,7 +156,7 @@ export function updateMaterialAnalysisTextValue(materialId, field, rawValue) {
     return { changed: false, refreshList: true, materialId };
   }
 
-  const saved = setAndPersistMaterialRecord(record, {
+  const saved = await setAndPersistMaterialRecord(record, {
     ...record,
     [field]: value
   }, field === 'analysisResult'

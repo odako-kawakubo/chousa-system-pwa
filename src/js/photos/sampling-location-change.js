@@ -487,7 +487,7 @@ export async function requestSamplingLocationChange({
 
   const photos = branchPhotos(material.materialId, branch);
   if (!photos.length) {
-    const savedMaterial = setAndPersistMaterialRecord(
+    const savedMaterial = await setAndPersistMaterialRecord(
       material,
       updatedMaterialForLocation(material, branch, next, stableKey),
       'sampling-location-no-photo'

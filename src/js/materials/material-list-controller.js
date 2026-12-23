@@ -411,17 +411,17 @@ function activateTextDisplay(display) {
 /**
  * 編集UIの値を種類別の更新関数へ渡し、保存後に表示状態へ戻す。建材名/備考/分析欄で更新規則が異なる。
  */
-function commitTextEditor(input) {
+async function commitTextEditor(input) {
   if (!materialInteractionAllowed('text', input)) {
     refreshMaterialList();
     return;
   }
   const materialId = input.dataset.materialId;
   const kind = input.dataset.editorKind;
-  if (kind === 'name') updateMaterialName(materialId, input.value);
-  else if (kind === 'note') updateMaterialNote(materialId, input.value);
-  else if (kind === 'analysisResult') updateMaterialAnalysisText(materialId, 'analysisResult', input.value);
-  else if (kind === 'remarks') updateMaterialAnalysisText(materialId, 'remarks', input.value);
+  if (kind === 'name') await updateMaterialName(materialId, input.value);
+  else if (kind === 'note') await updateMaterialNote(materialId, input.value);
+  else if (kind === 'analysisResult') await updateMaterialAnalysisText(materialId, 'analysisResult', input.value);
+  else if (kind === 'remarks') await updateMaterialAnalysisText(materialId, 'remarks', input.value);
   else refreshMaterialList();
 }
 
@@ -451,9 +451,9 @@ function activateNativeControl(control) {
  * Q-01: 建材通常編集の端末保存失敗をUIへ伝え、実際のStore値で行を復元する。
  * 圏外でも未送信キューへの永続保存が成功すれば編集を続行する。
  */
-function runMaterialListEdit(edit, materialId) {
+async function runMaterialListEdit(edit, materialId) {
   try {
-    return edit();
+    return await edit();
   } catch (error) {
     console.error('建材リストの端末保存に失敗しました', error);
     window.alert(error?.message || '建材の変更を保存できませんでした。');
@@ -501,7 +501,7 @@ async function updateMaterialControl(control) {
     return;
   }
 
-  const result = runMaterialListEdit(() => updateMaterialControlValue(control), materialId);
+  const result = await runMaterialListEdit(() => updateMaterialControlValue(control), materialId);
   if (!result?.changed) return;
 
   // 分析要否はツールバー集計も変わるため全体更新。それ以外は行だけ差し替える。
@@ -515,7 +515,7 @@ async function updateMaterialControl(control) {
 /**
  * 採取部位の複数checkboxを配列へ集約してedit-actionsへ渡す。保存後はsummary表示とRecord Viewを更新する。
  */
-function updateSamplePartsFromChecklist(materialId) {
+async function updateSamplePartsFromChecklist(materialId) {
   if (!rootElement) return;
 
   const inputs = [...rootElement.querySelectorAll('[data-material-multi-part]')]
@@ -530,7 +530,7 @@ function updateSamplePartsFromChecklist(materialId) {
     .map((input) => String(input.value || '').trim())
     .filter(Boolean);
 
-  const result = runMaterialListEdit(() => updateMaterialSampleParts(materialId, selected), materialId);
+  const result = await runMaterialListEdit(() => updateMaterialSampleParts(materialId, selected), materialId);
   if (!result?.changed) return;
 
   const details = inputs[0]?.closest('[data-material-multi-select]');
@@ -552,8 +552,8 @@ function updateSamplePartsFromChecklist(materialId) {
 /**
  * 建材名称変更をedit-actionsへ委譲し、重複/未入力エラーをUI表示する。成功時は仕上表等の関連画面も更新する。
  */
-function updateMaterialName(materialId, rawValue) {
-  const result = runMaterialListEdit(() => updateMaterialNameValue(materialId, rawValue), materialId);
+async function updateMaterialName(materialId, rawValue) {
+  const result = await runMaterialListEdit(() => updateMaterialNameValue(materialId, rawValue), materialId);
   if (!result) return;
   if (result.error) window.alert(result.error);
   if (result.refreshConnected) {
@@ -566,8 +566,8 @@ function updateMaterialName(materialId, rawValue) {
 /**
  * 調査備考の更新をedit-actionsへ委譲し、変更があれば関連画面を再描画する。
  */
-function updateMaterialNote(materialId, rawValue) {
-  const result = runMaterialListEdit(() => updateMaterialNoteValue(materialId, rawValue), materialId);
+async function updateMaterialNote(materialId, rawValue) {
+  const result = await runMaterialListEdit(() => updateMaterialNoteValue(materialId, rawValue), materialId);
   if (!result) return;
   if (result.refreshConnected) {
     refreshConnectedViews();
@@ -579,8 +579,8 @@ function updateMaterialNote(materialId, rawValue) {
 /**
  * 分析結果/分析備考の文字列更新をedit-actionsへ渡す。保存後は一覧とRecord Viewを同期表示する。
  */
-function updateMaterialAnalysisText(materialId, field, rawValue) {
-  const result = runMaterialListEdit(() => updateMaterialAnalysisTextValue(materialId, field, rawValue), materialId);
+async function updateMaterialAnalysisText(materialId, field, rawValue) {
+  const result = await runMaterialListEdit(() => updateMaterialAnalysisTextValue(materialId, field, rawValue), materialId);
   if (!result) return;
   if (result.refreshList) refreshMaterialList();
   if (result.refreshRecordView) refreshRecordView();

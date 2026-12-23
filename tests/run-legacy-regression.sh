@@ -1123,8 +1123,8 @@ fi
 # Material Listの編集ルールをcontrollerから分離
 test -f src/js/materials/material-list-edit-actions.js
 grep -q "from './material-list-edit-actions.js'" src/js/materials/material-list-controller.js || { echo "material list controller does not use edit actions module"; exit 1; }
-grep -q "export function updateMaterialControlValue" src/js/materials/material-list-edit-actions.js || { echo "material control edit API missing"; exit 1; }
-grep -q "export function updateMaterialNameValue" src/js/materials/material-list-edit-actions.js || { echo "material name edit API missing"; exit 1; }
+grep -q "export async function updateMaterialControlValue" src/js/materials/material-list-edit-actions.js || { echo "material control async edit API missing"; exit 1; }
+grep -q "export async function updateMaterialNameValue" src/js/materials/material-list-edit-actions.js || { echo "material name async edit API missing"; exit 1; }
 grep -q "export function applyMaterialSamplingAutofill" src/js/materials/material-list-edit-actions.js || { echo "material autofill edit API missing"; exit 1; }
 if grep -q "normalizeMaterialName\|splitBaseNameAndSuffix\|setAndPersistMaterialRecord\|applySingleRecordSamplingAutofill" src/js/materials/material-list-controller.js; then
   echo "material list controller still owns edit rules"
@@ -1145,7 +1145,7 @@ fi
 # Material Listの保存責務をedit-actions経由で分離
 test -f src/js/materials/material-list-persistence.js
 grep -q "from './material-list-persistence.js'" src/js/materials/material-list-edit-actions.js || { echo "material list edit actions do not use persistence module"; exit 1; }
-grep -q "export function setAndPersistMaterialRecord" src/js/materials/material-list-persistence.js || { echo "material list persistence API missing"; exit 1; }
+grep -q "export async function setAndPersistMaterialRecord" src/js/materials/material-list-persistence.js || { echo "material list async persistence API missing"; exit 1; }
 grep -q "export function changedMaterialBusinessFields" src/js/materials/material-list-persistence.js || { echo "material business field diff API missing"; exit 1; }
 if grep -q "touchFieldEditedAt\|persistMaterialForProject" src/js/materials/material-list-controller.js src/js/materials/material-list-edit-actions.js; then
   echo "material list controller/edit actions still own persistence primitives"

@@ -12,6 +12,7 @@ const MATERIAL_META_FIELDS = new Set([
   'updatedAt', 'updatedDevice', 'fieldEditedAt', 'color', 'photoCount',
   'materialNo', 'inputId', 'baseName', 'suffixLetter', 'systemMemo'
 ]);
+const pendingMaterialEdits = new Set();
 
 export function changedMaterialBusinessFields(previous, next) {
   const keys = new Set([
@@ -30,7 +31,7 @@ export function changedMaterialBusinessFields(previous, next) {
   });
 }
 
-export function setAndPersistMaterialRecord(
+export async function setAndPersistMaterialRecord(
   previous,
   candidate,
   source = 'material-list-edit'
@@ -46,22 +47,35 @@ export function setAndPersistMaterialRecord(
   // 編集を「保存済み」として画面へ反映する前に、未送信キューを端末へ確定する。
   // 通信が圏外でもキューへの永続保存が成功すれば編集を続行できる。
   const project = getCurrentProject();
-  if (!project?.isSample) {
-    try {
-      const result = queueRelatedRecordsForProject(project, [{
-        recordType: 'material',
-        recordId: next.materialId,
-        operation: 'set',
-        record: next
-      }], source);
-      if (result?.queuedCount !== 1) throw new Error('未送信キューへの登録が確認できませんでした。');
-    } catch (error) {
-      throw new Error('建材の変更を端末へ保存できませんでした。変更前の内容を保持しています。', { cause: error });
-    }
+  const pendingKey = `${project?.projectId || ''}|${next.materialId}`;
+  if (pendingMaterialEdits.has(pendingKey)) {
+    throw new Error('この建材の保存処理が完了するまでお待ちください。');
   }
-  // 保存に失敗した場合はStoreに触れない。サンプル案件は従来どおり外部同期しない。
-  materialRecordStore.set(next);
-  return next;
+  pendingMaterialEdits.add(pendingKey);
+  try {
+    if (!project?.isSample) {
+      try {
+        const result = await queueRelatedRecordsForProject(project, [{
+          recordType: 'material',
+          recordId: next.materialId,
+          operation: 'set',
+          record: next
+        }], source);
+        if (result?.queuedCount !== 1) throw new Error('未送信キューへの登録が確認できませんでした。');
+      } catch (error) {
+        throw new Error('建材の変更を端末へ保存できませんでした。変更前の内容を保持しています。', { cause: error });
+      }
+    }
+    if (getCurrentProject()?.projectId !== project?.projectId ||
+      materialRecordStore.get(next.materialId) !== previous) {
+      throw new Error('保存中に案件または建材の状態が変わりました。再読込してください。');
+    }
+    // 保存に失敗した場合はStoreに触れない。サンプル案件は従来どおり外部同期しない。
+    materialRecordStore.set(next);
+    return next;
+  } finally {
+    pendingMaterialEdits.delete(pendingKey);
+  }
 }
 
 export function appendMaterialSystemMemo(currentMemo, line) {

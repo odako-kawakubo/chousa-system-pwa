@@ -42,7 +42,7 @@ let currentProject = project;
 const listSource = read('src/js/materials/material-list-persistence.js');
 const listStart = listSource.indexOf('const MATERIAL_META_FIELDS');
 assert.ok(listStart >= 0);
-const listBody = listSource.slice(listStart).replaceAll('export function ', 'function ');
+const listBody = listSource.slice(listStart).replaceAll('export async function ', 'async function ').replaceAll('export function ', 'function ');
 const {setAndPersistMaterialRecord, changedMaterialBusinessFields} = new Function(
  'materialRecordStore','getCurrentProject','touchFieldEditedAt','queueRelatedRecordsForProject',
  'getMaterialDisplayNo','persistMaterialForProject',
@@ -61,11 +61,11 @@ let notifications=0;
 const off=materialRecordStore.subscribe(()=>{notifications++});
 
 assert.deepEqual(changedMaterialBusinessFields(oldRef,{...oldRef}),[]);
-const noOp=setAndPersistMaterialRecord(oldRef,{...oldRef},'material-note-edit');
+const noOp=await setAndPersistMaterialRecord(oldRef,{...oldRef},'material-note-edit');
 assert.strictEqual(noOp,oldRef);
 assert.equal(syncCalls,0);
 
-const saved=setAndPersistMaterialRecord(oldRef,{...oldRef,note:'変更済み'},'material-note-edit');
+const saved=await setAndPersistMaterialRecord(oldRef,{...oldRef,note:'変更済み'},'material-note-edit');
 assert.equal(saved.materialId,'R001');
 assert.equal(saved.note,'変更済み');
 assert.ok(Number(saved.fieldEditedAt.note)>0);
@@ -84,7 +84,7 @@ const previous=materialRecordStore.get('R001');
 const previousQueue=storageMap.get('chousa-firestore-unsent-v0161c');
 const beforeNotices=notifications;
 failWrite=true;
-assert.throws(()=>setAndPersistMaterialRecord(previous,{...previous,note:'保存できない'},'material-note-edit'),/端末へ保存できませんでした/);
+await assert.rejects(setAndPersistMaterialRecord(previous,{...previous,note:'保存できない'},'material-note-edit'),/端末へ保存できませんでした/);
 failWrite=false;
 assert.strictEqual(materialRecordStore.get('R001'),previous,'failed edit never appears as saved');
 assert.equal(notifications,beforeNotices,'failed edit must not notify Store subscribers');
@@ -93,19 +93,19 @@ assert.equal(listUnsent({projectId:project.projectId})[0].record.note,'変更済
 console.log('Q-01 quota/write error keeps prior Store and prior durable queue PASS');
 
 failRead=true;
-assert.throws(()=>setAndPersistMaterialRecord(previous,{...previous,note:'読込不可'},'material-note-edit'),/端末へ保存できませんでした/);
+await assert.rejects(setAndPersistMaterialRecord(previous,{...previous,note:'読込不可'},'material-note-edit'),/端末へ保存できませんでした/);
 failRead=false;
 assert.strictEqual(materialRecordStore.get('R001'),previous);
 assert.equal(notifications,beforeNotices);
 console.log('Q-01 queue read error keeps prior Store PASS');
 
 currentProject={environment:'test',isSample:false};
-assert.throws(()=>setAndPersistMaterialRecord(previous,{...previous,note:'案件不明'},'material-note-edit'),/端末へ保存できませんでした/);
+await assert.rejects(setAndPersistMaterialRecord(previous,{...previous,note:'案件不明'},'material-note-edit'),/端末へ保存できませんでした/);
 assert.strictEqual(materialRecordStore.get('R001'),previous);
 currentProject=project;
 
 // New edits on the same material replace the durable pending payload, not the material ID.
-const renamed=setAndPersistMaterialRecord(previous,{...previous,name:'既存建材B'},'material-name-edit');
+const renamed=await setAndPersistMaterialRecord(previous,{...previous,name:'既存建材B'},'material-name-edit');
 assert.equal(renamed.materialId,'R001');
 pending=listUnsent({projectId:project.projectId});
 assert.equal(pending.length,1);
@@ -123,7 +123,7 @@ console.log('Q-01 offline queued edits survive Store reset/restart; R ID stable 
 currentProject={projectId:'Q01-SAMPLE',isSample:true};
 failWrite=true;
 const samplePrior=materialRecordStore.get('R001');
-const sampleNext=setAndPersistMaterialRecord(samplePrior,{...samplePrior,note:'サンプル用'},'sample-test');
+const sampleNext=await setAndPersistMaterialRecord(samplePrior,{...samplePrior,note:'サンプル用'},'sample-test');
 failWrite=false;
 assert.equal(sampleNext.note,'サンプル用');
 assert.equal(listUnsent({projectId:'Q01-SAMPLE'}).length,0,'sample must not reach Firestore queue');
@@ -134,9 +134,9 @@ console.log('Q-01 sample remains isolated from external persistence PASS');
 // Exercise actual edit-actions functions against the corrected persistence function.
 const actionSource=read('src/js/materials/material-list-edit-actions.js');
 function action(name,deps){
- const start=actionSource.indexOf('export function '+name+'(');
+ const start=actionSource.indexOf('export async function '+name+'(');
  assert.ok(start>=0, name);
- const end=actionSource.indexOf('\nexport function ',start+9);
+ const end=actionSource.indexOf('\nexport ',start+9);
  const body=actionSource.slice(start,end===-1?undefined:end).replace(/^export /,'');
  return new Function(...Object.keys(deps),body+'\nreturn '+name+';')(...Object.values(deps));
 }
@@ -159,7 +159,7 @@ for (const edit of [
  ()=>editParts('R001',['壁']),
  ()=>editControl({dataset:{materialId:'R001',field:'level'},value:'地上'})
 ]) {
- assert.throws(edit,/端末へ保存できませんでした/);
+ await assert.rejects(edit(),/端末へ保存できませんでした/);
  assert.strictEqual(materialRecordStore.get('R001'),snapshotBefore);
 }
 failWrite=false;
@@ -167,7 +167,7 @@ console.log('Q-01 actual name/note/analysis/part/control edits reject storage fa
 
 // The controller catches a storage rejection and restores the actual Store-backed row.
 const controllerSource=read('src/js/materials/material-list-controller.js');
-const guardStart=controllerSource.indexOf('function runMaterialListEdit(');
+const guardStart=controllerSource.indexOf('async function runMaterialListEdit(');
 const guardEnd=controllerSource.indexOf('\n/**',guardStart);
 assert.ok(guardStart>=0 && guardEnd>guardStart);
 let alertText='',repainted='',refreshed=0;
@@ -181,10 +181,31 @@ const runMaterialListEdit = new Function(
  ()=>{refreshed++;},
  {error:()=>{}}
 );
-assert.equal(runMaterialListEdit(()=>{throw Error('テスト保存失敗');},'R001'),null);
+assert.equal(await runMaterialListEdit(async()=>{throw Error('テスト保存失敗');},'R001'),null);
 assert.match(alertText,/テスト保存失敗/);
 assert.equal(repainted,'R001');
 assert.equal(refreshed,1);
-assert.equal(runMaterialListEdit(()=>42,'R001'),42);
+assert.equal(await runMaterialListEdit(async()=>42,'R001'),42);
+// A future IndexedDB commit may settle later. The visible Record must wait.
+let resolveDeferred;
+const deferredQueue=()=>new Promise(resolve=>{resolveDeferred=resolve;});
+const deferredSave = new Function(
+ 'materialRecordStore','getCurrentProject','touchFieldEditedAt','queueRelatedRecordsForProject',
+ 'getMaterialDisplayNo','persistMaterialForProject',
+ listBody + '\nreturn setAndPersistMaterialRecord;'
+)(materialRecordStore,()=>currentProject,touchFieldEditedAt,deferredQueue,
+  record=>record.materialNo,()=>{});
+const beforeDeferred=materialRecordStore.get('R001');
+const deferredEdit=deferredSave(beforeDeferred,{...beforeDeferred,note:'遅延確定'},'deferred-test');
+assert.strictEqual(materialRecordStore.get('R001'),beforeDeferred);
+resolveDeferred({queuedCount:1});
+const afterDeferred=await deferredEdit;
+assert.strictEqual(materialRecordStore.get('R001'),afterDeferred);
+const pendingSwitch=deferredSave(afterDeferred,{...afterDeferred,note:'別案件へ移動中'},'deferred-switch');
+currentProject={projectId:'OTHER',environment:'test'};
+resolveDeferred({queuedCount:1});
+await assert.rejects(pendingSwitch,/保存中に案件/);
+assert.strictEqual(materialRecordStore.get('R001'),afterDeferred);
+currentProject=project;
 off();
-console.log('Q-01 UI visibly warns and refreshes actual saved value; success continues PASS');
+console.log('Q-01 UI waits for durable save, blocks stale project state, and restores failure PASS');
