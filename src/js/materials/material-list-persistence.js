@@ -81,6 +81,8 @@ export async function setAndPersistMaterialRecord(
     }
     // 保存に失敗した場合はStoreに触れない。サンプル案件は従来どおり外部同期しない。
     materialRecordStore.set(next);
+    // キューとStoreが揃ったので、同期処理のACK確認から案件Snapshotを保存できる。
+    pendingMaterialEdits.delete(pendingKey);
     pendingSync?.();
     return next;
   } finally {

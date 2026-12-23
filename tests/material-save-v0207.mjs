@@ -14,6 +14,8 @@ const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf
 const storageMap = new Map();
 let failRead = false, failWrite = false, syncCalls = 0, idCounter = 0;
 const syncSeen = [];
+const syncPending = [];
+let checkPending = () => false;
 globalThis.localStorage = {
   getItem(key) { if (failRead) throw Error('simulated-read-failure'); return storageMap.has(key) ? storageMap.get(key) : null; },
   setItem(key, value) { if (failWrite) throw Error('simulated-quota-exceeded'); storageMap.set(key, value); },
@@ -39,6 +41,7 @@ const queueRelatedRecordsForProject = new Function(
   () => {
     syncCalls++;
     syncSeen.push(materialRecordStore.get('R001')?.note);
+    syncPending.push(checkPending());
     return Promise.resolve({ok:false,reason:'network-offline'});
   }
 );
@@ -48,13 +51,14 @@ const listSource = read('src/js/materials/material-list-persistence.js');
 const listStart = listSource.indexOf('const MATERIAL_META_FIELDS');
 assert.ok(listStart >= 0);
 const listBody = listSource.slice(listStart).replaceAll('export async function ', 'async function ').replaceAll('export function ', 'function ');
-const {setAndPersistMaterialRecord, changedMaterialBusinessFields} = new Function(
+const {setAndPersistMaterialRecord, changedMaterialBusinessFields, hasPendingMaterialEdits} = new Function(
  'materialRecordStore','getCurrentProject','touchFieldEditedAt','queueRelatedRecordsForProject',
  'getMaterialDisplayNo','persistMaterialForProject',
- listBody + '\nreturn {setAndPersistMaterialRecord,changedMaterialBusinessFields};'
+ listBody + '\nreturn {setAndPersistMaterialRecord,changedMaterialBusinessFields,hasPendingMaterialEdits};'
 )(materialRecordStore,()=>currentProject,touchFieldEditedAt,queueRelatedRecordsForProject,
   record=>record.materialNo,()=>{throw Error('old per-record save must not run on Q-01 direct edits');}
 );
+checkPending=()=>hasPendingMaterialEdits(project.projectId);
 
 const sampleBase = createMaterialRecord({
   materialId:'R001',inputId:1,materialNo:1,status:'active',name:'既存建材A',
@@ -78,6 +82,7 @@ assert.strictEqual(materialRecordStore.get('R001'),saved);
 assert.equal(notifications,1);
 assert.equal(syncCalls,1,'sync is scheduled, not required for offline edit');
 assert.equal(syncSeen[0],'変更済み','network phase starts after Store publication');
+assert.equal(syncPending[0],false,'ACK guard sees a settled material edit');
 let pending=listUnsent({projectId:project.projectId});
 assert.equal(pending.length,1);
 assert.equal(pending[0].recordId,'R001');
