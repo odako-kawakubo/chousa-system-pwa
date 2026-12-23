@@ -27,6 +27,7 @@ import {
   subscribeFinishChangeLog,
   deleteTestProjectCompletely,
   retryUnsentBatch,
+  sendC8QueueBatch,
   BULK_SYNC_BATCH_SIZE,
   setCommittedEntriesDurabilityGuard
 } from '../firestore/firestore-repository.js';
@@ -487,6 +488,38 @@ export async function syncQueuedProjectMetadataOnRecovery(project) {
 export async function syncQueuedRecordsOnRecovery(project) {
   return syncQueuedRecords(project);
 }
+
+/**
+ * C8-only sync adapter. The IndexedDB session supplies pending records and
+ * ACKs them after a confirmed Firestore commit. Do not use the legacy
+ * listUnsent/retryUnsentForProject path for an active C8 session.
+ *
+ * This entry is not activated by the existing project controller until the
+ * remaining UI/metadata/receive cutover is complete.
+ */
+export async function syncC8QueuedRecordsOnRecovery(project, session, {
+  sendBatch = sendC8QueueBatch, batchSize = BULK_SYNC_BATCH_SIZE
+} = {}) {
+  const projectId=String(project?.projectId||'');
+  const state=session?.state?.();
+  const storedProject=state?.snapshot?.project;
+  if (!projectId || !storedProject ||
+    storedProject.projectId!==projectId ||
+    (storedProject.environment==='test'?'test':'production')!==
+      (project.environment==='test'?'test':'production') ||
+    typeof session.sendPending!=='function') {
+    throw new Error('C8同期対象の案件・環境・保存セッションが一致しません。');
+  }
+  if (!canUseFirestoreForProject(projectId)) {
+    return {ok:false,completed:false,remoteCommitted:false,
+      remaining:state.unsent.length,reason:'offline'};
+  }
+  const result=await session.sendPending(sendBatch,{batchSize});
+  return {...result,ok:Boolean(result.completed || result.remoteCommitted),
+    reason:result.error ? 'send-failed' : ''};
+}
+
+
 
 /**
  * 案件メタデータをFirestoreへ保存する同期adapter。
