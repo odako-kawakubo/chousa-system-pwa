@@ -15,6 +15,7 @@ import {
 } from '../finish-table/finish-table-refresh-guard.js';
 import { resetFinishTableScrollState } from '../finish-table/finish-table-scroll-state.js';
 import { prepareMaterialListProjectData, refreshMaterialList } from '../materials/material-list-controller.js';
+import { hasPendingMaterialEdits } from '../materials/material-list-persistence.js';
 import { refreshMaterialOperations } from '../materials/material-operations-controller.js';
 import { refreshRecordView } from '../record-view/record-view-controller.js';
 import { refreshPhotoTab, resetPhotoUiStateForProject } from '../photos/photo-controller.js';
@@ -27,6 +28,9 @@ import { activateProjectSyncStatus } from '../sync/sync-status.js';
 export function saveCurrentProjectSessionWithStatus() {
   const project = getCurrentProject();
   if (!project?.projectId) return { snapshot: null, persisted: true, skipped: true };
+  if (hasPendingMaterialEdits(project.projectId)) {
+    return { snapshot: null, persisted: false, pendingMaterialEdit: true };
+  }
   return saveProjectSnapshotWithStatus({
     project,
     finishRecords: finishRecordStore.exportSnapshot(),
@@ -140,8 +144,11 @@ export function openProjectSession({ project, finishRecords = [], materialRecord
 }
 
 export function closeProjectSession() {
-  if (!saveCurrentProjectSessionWithStatus().persisted) {
-    window.alert('案件データの端末保存に失敗しました。案件を閉じずに保持します。');
+  const saved = saveCurrentProjectSessionWithStatus();
+  if (!saved.persisted) {
+    window.alert(saved.pendingMaterialEdit
+      ? '建材の保存が完了してから案件を閉じてください。'
+      : '案件データの端末保存に失敗しました。案件を閉じずに保持します。');
     return false;
   }
   resetFinishTableExternalRefresh();

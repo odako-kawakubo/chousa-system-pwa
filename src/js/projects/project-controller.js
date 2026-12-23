@@ -817,7 +817,9 @@ export async function setProjectManualOfflineMode(enabled) {
   const current = getCurrentProject();
 
   if (next) {
-    saveCurrentProjectSession();
+    if (!saveCurrentProjectSessionWithStatus().persisted) {
+      throw new Error('建材の保存が完了してからオフラインモードを切り替えてください。');
+    }
     stopProjectRecordStream();
     setManualOffline(true);
     return;

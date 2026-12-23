@@ -14,6 +14,11 @@ const MATERIAL_META_FIELDS = new Set([
 ]);
 const pendingMaterialEdits = new Set();
 
+export function hasPendingMaterialEdits(projectId) {
+  const prefix = `${String(projectId || '')}|`;
+  return Boolean(projectId) && [...pendingMaterialEdits].some(key => key.startsWith(prefix));
+}
+
 export function changedMaterialBusinessFields(previous, next) {
   const keys = new Set([
     ...Object.keys(previous || {}),

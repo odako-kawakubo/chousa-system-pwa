@@ -231,22 +231,27 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const end=source.indexOf('function refreshDerivedFinishInputIds(',start);
   const close=source.indexOf('export function closeProjectSession(');
   assert.ok(start>=0 && end>start && close>end);
-  let persisted=false, current={projectId:'P'}, resets=0, alerts=0;
+  let persisted=false, pending=false, current={projectId:'P'}, resets=0, alerts=0;
   const records={exportSnapshot:()=>[]};
-  const api=new Function('getCurrentProject','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
+  const api=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
     (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {saveCurrentProjectSessionWithStatus,closeProjectSession};')(
-    ()=>current,options=>({snapshot:options,persisted}),records,records,records,
+    ()=>current,()=>pending,options=>({snapshot:options,persisted}),records,records,records,
     ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
   assert.equal(api.closeProjectSession(),false);
   assert.equal(current.projectId,'P');
   assert.equal(resets,0);
   assert.equal(alerts,1);
   persisted=true;
+  pending=true;
+  assert.equal(api.closeProjectSession(),false);
+  assert.equal(current.projectId,'P');
+  assert.equal(resets,0);
+  pending=false;
   assert.equal(api.closeProjectSession(),true);
   assert.equal(current,null);
   assert.equal(resets,3);
   assert.equal(api.saveCurrentProjectSessionWithStatus().skipped,true);
-  console.log('Session close retains current data on snapshot failure PASS');
+  console.log('Session close retains current data on snapshot failure or pending edit PASS');
 }
 
 {

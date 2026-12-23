@@ -189,18 +189,21 @@ assert.equal(await runMaterialListEdit(async()=>42,'R001'),42);
 // A future IndexedDB commit may settle later. The visible Record must wait.
 let resolveDeferred;
 const deferredQueue=()=>new Promise(resolve=>{resolveDeferred=resolve;});
-const deferredSave = new Function(
+const deferredModule = new Function(
  'materialRecordStore','getCurrentProject','touchFieldEditedAt','queueRelatedRecordsForProject',
  'getMaterialDisplayNo','persistMaterialForProject',
- listBody + '\nreturn setAndPersistMaterialRecord;'
+ listBody + '\nreturn {setAndPersistMaterialRecord,hasPendingMaterialEdits};'
 )(materialRecordStore,()=>currentProject,touchFieldEditedAt,deferredQueue,
   record=>record.materialNo,()=>{});
+const deferredSave=deferredModule.setAndPersistMaterialRecord;
 const beforeDeferred=materialRecordStore.get('R001');
 const deferredEdit=deferredSave(beforeDeferred,{...beforeDeferred,note:'遅延確定'},'deferred-test');
 assert.strictEqual(materialRecordStore.get('R001'),beforeDeferred);
+assert.equal(deferredModule.hasPendingMaterialEdits(project.projectId),true);
 resolveDeferred({queuedCount:1});
 const afterDeferred=await deferredEdit;
 assert.strictEqual(materialRecordStore.get('R001'),afterDeferred);
+assert.equal(deferredModule.hasPendingMaterialEdits(project.projectId),false);
 const pendingSwitch=deferredSave(afterDeferred,{...afterDeferred,note:'別案件へ移動中'},'deferred-switch');
 currentProject={projectId:'OTHER',environment:'test'};
 resolveDeferred({queuedCount:1});
