@@ -8,7 +8,7 @@ import * as materialRecordStore from '../store/material-record-store.js';
 import { buildMaterialSampleName, normalizeMaterialSampleName } from '../materials/material-sample-name.js';
 import { getCurrentProject } from '../projects/project-store.js';
 import { touchFieldEditedAt } from '../sync/field-edit-meta.js';
-import { commitMaterialRecordBatch } from '../materials/material-list-persistence.js';
+import { commitMaterialRecordBatchDurably } from '../materials/material-list-persistence.js';
 import { refreshMaterialList } from '../materials/material-list-controller.js';
 import { refreshRecordView } from '../record-view/record-view-controller.js';
 
@@ -235,7 +235,7 @@ async function applyMatches() {
         fieldEditedAt: touchFieldEditedAt(base.fieldEditedAt, ['analysisResult','remarks'])
       });
     });
-    commitMaterialRecordBatch([...updates.values()], 'analysis-result-import');
+    await commitMaterialRecordBatchDurably([...updates.values()], 'analysis-result-import');
     refreshMaterialList();
     refreshRecordView();
     setMessage(`${updates.size}件を反映しました。`);

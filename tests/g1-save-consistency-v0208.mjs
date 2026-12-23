@@ -8,13 +8,14 @@ const read = path => readFileSync(new URL('../'+path, import.meta.url), 'utf8');
 
 const materialSource = read('src/js/materials/material-list-persistence.js');
 const begin = materialSource.indexOf('export function commitMaterialRecordBatch(');
-const stop = materialSource.indexOf('/**\n * active建材', begin);
+const stop = materialSource.indexOf('/** 分析結果など非同期', begin);
 assert.ok(begin >= 0 && stop > begin);
 let records = [{materialId:'R001',materialNo:2,part:'旧部位',usageLocation:'旧室'}];
 let fail = false, batches = [], publications = 0;
 const project = {projectId:'G1-TEST',environment:'test'};
 const materialRecordStore = {
   getAll:()=>records,
+  get:id=>records.find(record=>record.materialId===id),
   batch:fn=>{publications++;fn();},
   set:record=>{records=records.filter(r=>r.materialId!==record.materialId).concat(record);},
 };
@@ -38,6 +39,40 @@ assert.equal(records[0].materialNo,1);
 assert.equal(batches.at(-1).entries[0].recordId,'R001');
 assert.equal(publications,1);
 console.log('G1 Q-02 batch failure leaves Store unchanged PASS');
+
+// A delayed durable write must not publish analysis results or start network sync.
+const asyncStart = materialSource.indexOf('export async function commitMaterialRecordBatchDurably(');
+const asyncEnd = materialSource.indexOf('/** Store更新前', asyncStart);
+assert.ok(asyncStart >= 0 && asyncEnd > asyncStart);
+const pending = new Set();
+let settleQueue, syncStarted = 0;
+const asyncBatch = new Function('getCurrentProject','queueRelatedRecordsForProject',
+  'materialRecordStore','pendingMaterialEdits','hasPendingMaterialEdits',
+  materialSource.slice(asyncStart,asyncEnd).replace(/^export /,'')+'\nreturn commitMaterialRecordBatchDurably;'
+)(()=>project, () => new Promise(resolve => { settleQueue = resolve; }), materialRecordStore,
+  pending, id => [...pending].some(key => key.startsWith(`${id}|`)));
+const beforeAsync = records[0];
+const nextAsync = {...beforeAsync, analysisResult:'含有'};
+const waiting = asyncBatch([nextAsync], 'analysis-result-import');
+assert.equal(records[0], beforeAsync);
+assert.equal(pending.size, 1);
+await Promise.resolve();
+assert.equal(records[0], beforeAsync);
+settleQueue({queuedCount:1,startSync:()=>{syncStarted++;}});
+await waiting;
+assert.equal(records[0].analysisResult, '含有');
+assert.equal(syncStarted, 1);
+assert.equal(pending.size, 0);
+
+const rejected = new Function('getCurrentProject','queueRelatedRecordsForProject',
+  'materialRecordStore','pendingMaterialEdits','hasPendingMaterialEdits',
+  materialSource.slice(asyncStart,asyncEnd).replace(/^export /,'')+'\nreturn commitMaterialRecordBatchDurably;'
+)(()=>project, () => Promise.reject(Error('quota')), materialRecordStore,
+  pending, id => [...pending].some(key => key.startsWith(`${id}|`)));
+await assert.rejects(rejected([{...records[0], analysisResult:'不含有'}]), /端末へ保存できませんでした/);
+assert.equal(records[0].analysisResult, '含有');
+assert.equal(pending.size, 0);
+console.log('G1 Q-06 delayed/rejected analysis batch does not publish early PASS');
 
 // Derived material records must be computed from the candidate finish state.
 const usageSource=read('src/js/finish-table/material-usage-derived.js');
@@ -103,7 +138,7 @@ const as=analysis.indexOf('async function applyMatches()');
 const ae=analysis.indexOf('async function handleFile(',as);
 assert.ok(as>=0&&ae>as);
 const applyBlock=analysis.slice(as,ae);
-assert.match(applyBlock,/commitMaterialRecordBatch\(\[\.\.\.updates\.values\(\)\]/);
+assert.match(applyBlock,/await commitMaterialRecordBatchDurably\(\[\.\.\.updates\.values\(\)\]/);
 assert.doesNotMatch(applyBlock,/persistMaterialForProject/);
 assert.doesNotMatch(applyBlock,/materialRecordStore\.set\(/);
 console.log('G1 Q-06 analysis import uses batch persistence before Store PASS');

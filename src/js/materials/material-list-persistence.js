@@ -53,8 +53,8 @@ export async function setAndPersistMaterialRecord(
   // 通信が圏外でもキューへの永続保存が成功すれば編集を続行できる。
   const project = getCurrentProject();
   const pendingKey = `${project?.projectId || ''}|${next.materialId}`;
-  if (pendingMaterialEdits.has(pendingKey)) {
-    throw new Error('この建材の保存処理が完了するまでお待ちください。');
+  if (hasPendingMaterialEdits(project?.projectId)) {
+    throw new Error('建材の保存処理が完了するまでお待ちください。');
   }
   pendingMaterialEdits.add(pendingKey);
   let pendingSync = null;
@@ -130,6 +130,44 @@ export function commitMaterialRecordBatch(records, source = 'material-batch') {
   }
   materialRecordStore.batch(() => records.forEach(record => materialRecordStore.set(record)));
   return records;
+}
+
+/** 分析結果など非同期の一括編集では、キューの確定後だけStoreを更新する。 */
+export async function commitMaterialRecordBatchDurably(records, source = 'material-batch') {
+  if (!records.length) return [];
+  const project = getCurrentProject();
+  if (!project?.projectId) throw new Error('案件を開いてから建材を変更してください。');
+  const key = `${project.projectId}|batch`;
+  if (hasPendingMaterialEdits(project.projectId)) {
+    throw new Error('建材の保存処理が完了するまでお待ちください。');
+  }
+  pendingMaterialEdits.add(key);
+  let startSync = null;
+  try {
+    const before = records.map(record => materialRecordStore.get(record.materialId));
+    if (before.some(record => !record)) throw new Error('建材の状態を確認できません。');
+    if (!project.isSample) {
+      try {
+        const result = await queueRelatedRecordsForProject(project, records.map(record => ({
+          recordType: 'material', recordId: record.materialId, operation: 'set', record
+        })), source, { deferSync: true });
+        if (result?.queuedCount !== records.length) throw new Error('未送信キューの件数が一致しません。');
+        startSync = result.startSync || null;
+      } catch (error) {
+        throw new Error('建材の一括変更を端末へ保存できませんでした。変更前の内容を保持しています。', { cause: error });
+      }
+    }
+    if (getCurrentProject()?.projectId !== project.projectId ||
+      records.some((record, index) => materialRecordStore.get(record.materialId) !== before[index])) {
+      throw new Error('保存中に案件または建材の状態が変わりました。再読込してください。');
+    }
+    materialRecordStore.batch(() => records.forEach(record => materialRecordStore.set(record)));
+    pendingMaterialEdits.delete(key);
+    startSync?.();
+    return records;
+  } finally {
+    pendingMaterialEdits.delete(key);
+  }
 }
 
 /** Store更新前に採取自動補完の編集時刻を確定する。 */
