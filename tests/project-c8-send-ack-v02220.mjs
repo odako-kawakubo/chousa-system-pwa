@@ -9,7 +9,7 @@ const entry=(id,group='')=>({key:'A|material|'+id,projectId:'A',environment:'tes
  meta:group?{relatedOperationId:group}:{}});
 function fixture(entries=[entry('M1')]){
  let state={revision:1,snapshot:{project:{projectId:'A',environment:'test'},
-   finishRecords:[],materialRecords:entries.map(e=>e.record),photoRecords:[],syncMeta:{}},
+   finishRecords:[],materialRecords:entries.filter(e=>e.recordType==='material').map(e=>e.record),photoRecords:[],syncMeta:{}},
    unsent:clone(entries)};
  let failAck=false;
  const persistence={
