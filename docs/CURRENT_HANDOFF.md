@@ -848,6 +848,17 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ---
 
+### 【C8仕上表疎Record受信計画（2026-12-23／本スレッド担当・develop一部実装／C8未完了）】
+
+- **承認範囲**：ユーザー「うん次行こう」により、前記④（保存先を統一する前段として仕上表の受信・未送信保護・同期カーソルの原子確定）を継続。既存のC8 Firestore-first方針と保存データ保護を優先し、レビュー・本番公開、旧データ削除、写真本体/OneDriveの仕様変更、実業務Firestoreへの試験書込は承認されていない。
+- **着手時確認**：developのAGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSを順に取得。GitHubファイル読み書き・Actions結果取得可能。develop pushはNode22/24自動テストのみで公開なし。
+- **原因と対処**：従来の`project-record-apply.js`は既知仕上疎Record cache、未送信キュー、UI Storeを受信中に直接変更してからlocalStorage Snapshotを保存するため、そのままC8非同期保存へ置換すると失敗時にデータとcursorが乖離する。Firestore上のfinishは疎レコードなので、全セルRecordを直接受信差分へ変換せず、`finish-sparse-structure.js`の`sparseFinishRecordsFromFull`／`restoreFinishRecordsFromSparse`を再利用する設計で`project-c8-receive-plan.js`を改訂。確定Snapshotから疎基準を作り、受信変更・未送信保護とフィールド別競合マージを計画後、602部屋共通情報・603以降の追加行等を復元してから既存C8 `session.receive`→`durable.replace`の同一保存境界でカーソルと一緒に確定する。旧UI/キャッシュへの書込やFirestore通信をplanner内で行わない。
+- **コード・テスト**：`src/js/projects/project-c8-receive-plan.js`と`tests/project-c8-receive-plan-v02220.mjs`を改訂し、602代表セルからの部屋名伝播、603追加行保持、未送信編集と受信removed保護、疎削除時の初期値復元を検証。コード/テストコミット `8a00ee1dac635d3df2bcc2df07d756c19580bd84` の[Actions 51269674724](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51269674724)はNode.js22/24 completed/success。続いて`tests/record-persistence-atomic-v02215.mjs`で実C5模擬IndexedDBトランザクションにより仕上受信→再起動→容量失敗rollback・cursor不変を検証。結合テスト追加コミット `6dc08d92ddcaaeb6472ea9242261fb86c3eb04bf` の[Actions 51269858408](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51269858408)もNode22/24 completed/success。既存検証の削除・緩和なし。
+- **残る統合・停止境界**：本実装は**独立C8受信Plannerのみ**。通常UIは旧`project-record-apply.js`の副作用付き受信および旧`project-store.js`／`unsent-queue.js`に依存し、Firestore送信・ACK、起動復元、案件一覧、仕上既知疎cacheの扱いもlocalStorage側のまま。新plannerだけを実画面で起動すると未送信・既知疎cache・cursorの正本が分岐しデータ破損の危険があるため、`DEVELOPMENT_RULES.md` 6.2により部分的な実切替は未実施。**localStorage全案件保存停止／C8容量改善／C8完了は未達**。残作業：全編集画面→C8 session確定、Firestore Record/metadata送信とACK/受信cursor→C8原子保存、finish既知疎cacheのC8セッションにおける一元化、案件一覧/起動/圏外復帰/切替の同時接続、旧影保存停止と端末容量・再起動・競合回帰。実端末・実Firestore/OneDriveは未確認。レビュー/current・mainに変更なし。
+- **HANDOFFの更新対象**：本担当の新ブロック追記のみ。他の作業の記録と過去のC8履歴を保持。
+
+---
+
 ### v0.2.2.19 C8前半 C5保存復元・切替準備ゲート（2026-12-18／本スレッド担当／承認済み・作業中）
 - **承認範囲**：直前提示したC8前半の変更点（旧localStorage全案件保存・未送信キュー・Firestore ACK/同期カーソルの実運用を維持し、C5 IndexedDB保存/再復元一致・未送信整合・途中競合・失敗で安全に切替保留とする読み取り専用条件を整備、連続編集・再起動・保存中断・容量障害・不整合を外部非接続で自動検証）についてユーザー「うんすすめていこうか」でdevelop実装・CIを承認。レビュー公開・本番公開・旧データ削除・localStorage書込停止・ACK/カーソル移管・Firebase/OneDriveへの試験書込は未承認。
 - **開始状態**：AGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSをdevelopから順に確認。develop `78d9e30af428528ade385fca705435356dea1fc0`（Actions 50214768748成功）、review/current `ece5b4c08fc3a81de49bf768855862779632007e` v0.2.2.18、main `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579` v0.2.2。GitHub読み取り/更新とActions結果・ログ取得可能。develop pushはNode22/24 CIのみで公開なし。
