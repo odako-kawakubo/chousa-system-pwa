@@ -13,6 +13,7 @@ import { putUnsentBatch, listUnsent } from '../src/js/sync/unsent-queue.js';
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const storageMap = new Map();
 let failRead = false, failWrite = false, syncCalls = 0, idCounter = 0;
+const syncSeen = [];
 globalThis.localStorage = {
   getItem(key) { if (failRead) throw Error('simulated-read-failure'); return storageMap.has(key) ? storageMap.get(key) : null; },
   setItem(key, value) { if (failWrite) throw Error('simulated-quota-exceeded'); storageMap.set(key, value); },
@@ -35,7 +36,11 @@ const queueRelatedRecordsForProject = new Function(
   projectId => projectId + ':mock:' + (++idCounter),
   putUnsentBatch,
   project => project.environment === 'test' ? 'test' : 'production',
-  () => { syncCalls++; return Promise.resolve({ok:false,reason:'network-offline'}); }
+  () => {
+    syncCalls++;
+    syncSeen.push(materialRecordStore.get('R001')?.note);
+    return Promise.resolve({ok:false,reason:'network-offline'});
+  }
 );
 const project = {projectId:'Q01-OFFLINE',isSample:false,environment:'test'};
 let currentProject = project;
@@ -72,6 +77,7 @@ assert.ok(Number(saved.fieldEditedAt.note)>0);
 assert.strictEqual(materialRecordStore.get('R001'),saved);
 assert.equal(notifications,1);
 assert.equal(syncCalls,1,'sync is scheduled, not required for offline edit');
+assert.equal(syncSeen[0],'変更済み','network phase starts after Store publication');
 let pending=listUnsent({projectId:project.projectId});
 assert.equal(pending.length,1);
 assert.equal(pending[0].recordId,'R001');

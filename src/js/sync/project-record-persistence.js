@@ -303,7 +303,7 @@ export function persistPhotoForProject(project, record, source = 'photo-unspecif
 }
 
 /** Local commit of a related record group; network recovery follows independently. */
-export function queueRelatedRecordsForProject(project, entries, source = 'related-records') {
+export function queueRelatedRecordsForProject(project, entries, source = 'related-records', { deferSync = false } = {}) {
   if (!shouldSyncProject(project)) return {queuedCount:0,skippedCount:entries.length};
   if (!entries.length) return {queuedCount:0,skippedCount:0};
 
@@ -324,12 +324,17 @@ export function queueRelatedRecordsForProject(project, entries, source = 'relate
       relatedOperationSource: source
     }
   })));
-  void syncQueuedRecordsOnRecovery(project).then(result => {
-    if (!result?.ok && !['manual-offline','network-offline'].includes(result?.reason)) {
-      console.warn('Related record synchronization incomplete', source, result);
-    }
-  }).catch(error => console.warn('Related record synchronization failed', source, error));
-  return {queuedCount:saved.length,skippedCount:0,relatedOperationId};
+  const startSync = () => {
+    void syncQueuedRecordsOnRecovery(project).then(result => {
+      if (!result?.ok && !['manual-offline','network-offline'].includes(result?.reason)) {
+        console.warn('Related record synchronization incomplete', source, result);
+      }
+    }).catch(error => console.warn('Related record synchronization failed', source, error));
+  };
+  if (!deferSync) startSync();
+  return deferSync
+    ? {queuedCount:saved.length,skippedCount:0,relatedOperationId,startSync}
+    : {queuedCount:saved.length,skippedCount:0,relatedOperationId};
 }
 
 export const PROJECT_BULK_SYNC_BATCH_SIZE = BULK_SYNC_BATCH_SIZE;

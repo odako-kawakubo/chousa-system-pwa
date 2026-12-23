@@ -57,6 +57,7 @@ export async function setAndPersistMaterialRecord(
     throw new Error('この建材の保存処理が完了するまでお待ちください。');
   }
   pendingMaterialEdits.add(pendingKey);
+  let pendingSync = null;
   try {
     if (!project?.isSample) {
       try {
@@ -65,8 +66,11 @@ export async function setAndPersistMaterialRecord(
           recordId: next.materialId,
           operation: 'set',
           record: next
-        }], source);
+        }], source, { deferSync: true });
         if (result?.queuedCount !== 1) throw new Error('未送信キューへの登録が確認できませんでした。');
+        // 画面Storeへの反映後にだけネットワーク処理を始める。
+        // 保存途中で案件が変わった場合はキューを残して復帰時に送る。
+        pendingSync = result.startSync || null;
       } catch (error) {
         throw new Error('建材の変更を端末へ保存できませんでした。変更前の内容を保持しています。', { cause: error });
       }
@@ -77,6 +81,7 @@ export async function setAndPersistMaterialRecord(
     }
     // 保存に失敗した場合はStoreに触れない。サンプル案件は従来どおり外部同期しない。
     materialRecordStore.set(next);
+    pendingSync?.();
     return next;
   } finally {
     pendingMaterialEdits.delete(pendingKey);
