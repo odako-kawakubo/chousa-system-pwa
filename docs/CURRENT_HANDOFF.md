@@ -870,6 +870,17 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ---
 
+### 【C8通常UI統合の現行依存解析・metadata送信安全対策（2026-12-23／本スレッド担当・develop／実切替は安全停止）】
+
+- **承認・確認**：ユーザー「うんお願い」は直前提示したC8通常画面の編集/受信/ACKとIndexedDB保存セッションの接続を続ける承認。develop上のAGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSを指定順に再取得。GitHub読み書き・Actionsログ取得可能。develop pushの現行`.github/workflows/test-work.yml`はNode22/24 CIのみで公開なし。着手HEAD `caf37c7cf3a0d1a0f97e1d10d28f7b57d54cf525`、Actions 51271264324 success。
+- **通常UI依存の事実**：`project-store.js`の`saveProjectSnapshotWithStatus`が同期戻り値`persisted`を返してlocalStorage全案件保存と影保存を行う。`project-session.js`の保存・終了、`project-controller.js`の案件起動/Firestore復元/Realtime変更/metadata受信/同期cursor、`project-record-apply.js`のUI Record Store変更がこの同期保存契約に依存。`materials/material-list-persistence.js`等はまず旧`unsent-queue.js`を確定し画面Storeを更新する。`project-record-persistence.js`の既知finish疎cache・metadataキューも旧方式。既存UIにC8 IndexedDBの非同期APIを一部だけ挿すと、完了前にUIが確定扱いになる／未送信キュー・ACK・cursor・案件切替が分岐する危険がある。**全編集経路の非同期・原子確定への同時整合が必要で、実UIに新経路を部分的に有効化していない**。
+- **今回判明した送信リスクと修正**：C8独立`sendPending`は、`recordType=project`の未送信全件metadataを先行送信し得るが、従来の`syncQueuedProjectMetadata`が行うFirestore既存Document照合・全件から差分への変換をC8では未移管だった。全件再送は他端末の案件metadataを上書きし得るため、`project-c8-session-runtime.js`の送信前と`firestore-repository.js`のC8 transportの**両方で**、`partialProjectMetadata===true`でないproject全件再送を拒否するfail-closed保護を追加。安全な部分更新は許容し、拒否時は未送信を保持して再送未確定と返す。従来の送信経路は変更しない。将来、初回案件作成の全件metadata送信をC8に移行するにはFirestore存在/createdAt/変更差分の正式な事前照合を実装する必要がある。
+- **変更コミット/テスト**：sessionガード`df1f3cf24745fa51f9c591936fc8012511ff237a`、テストfixture修正`8e3f177720f1685c2e7b47c208e72c3dd085252b`、Firestore transport二重ガード`25d976671c8dab795823ece0db5ae20efeacc0d2`、同期例外のテスト形式を正した`f343f049c3fd5c23d94e506a6705c5b1ff419218`。追加テストは、未検証全件metadata送信の遮断/キュー維持と安全な部分metadata送信を、C8 session・transport両経路で検証。途中CIでfixtureがproject metadataをmaterialRecordsに混入させた形式不正、同期例外に対する`assert.rejects`誤用で不合格。実装の保護検査は緩和せずテストfixture/期待形式を修正し、最終[Actions 51272716484](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51272716484)はNode22/24 completed/success。外部非接続の自動テストのみ。
+- **停止条件（DEVELOPMENT_RULES 6.2-2）**：通常画面で新経路を有効化する変更は、旧同期APIと新非同期APIが同居した現状では、未送信消失・ACK誤確定・Firestoreとの不整合を生じ得るため**データ破損リスクにより停止**。ただしC8の独立部品・コード/テスト自体は安全対策を反映済み。今後の安全な実装順は、①UI編集・案件metadata・写真関連Record・既知finish疎cacheの保存境界を1つの非同期C8セッションに集約 ②Firestore受信/cursor・送信/ACK・案件切替と画面Store確定を同一保存契約へ接続 ③圏外起動・既存未送信保護・複数タブ競合・容量失敗・再起動をモック/実機で確認 ④一括切替後に旧localStorage全案件書込と旧影保存を整理。部分的なLive切替はしない。実環境Firebase/OneDrive・実機テストは未実施、review/current・main公開なし。C8全体・容量改善は未完了。
+- **更新範囲**：この担当ブロックのみ追加。過去のC8作業・他担当ブロックは残す。
+
+---
+
 ### v0.2.2.19 C8前半 C5保存復元・切替準備ゲート（2026-12-18／本スレッド担当／承認済み・作業中）
 - **承認範囲**：直前提示したC8前半の変更点（旧localStorage全案件保存・未送信キュー・Firestore ACK/同期カーソルの実運用を維持し、C5 IndexedDB保存/再復元一致・未送信整合・途中競合・失敗で安全に切替保留とする読み取り専用条件を整備、連続編集・再起動・保存中断・容量障害・不整合を外部非接続で自動検証）についてユーザー「うんすすめていこうか」でdevelop実装・CIを承認。レビュー公開・本番公開・旧データ削除・localStorage書込停止・ACK/カーソル移管・Firebase/OneDriveへの試験書込は未承認。
 - **開始状態**：AGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSをdevelopから順に確認。develop `78d9e30af428528ade385fca705435356dea1fc0`（Actions 50214768748成功）、review/current `ece5b4c08fc3a81de49bf768855862779632007e` v0.2.2.18、main `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579` v0.2.2。GitHub読み取り/更新とActions結果・ログ取得可能。develop pushはNode22/24 CIのみで公開なし。
