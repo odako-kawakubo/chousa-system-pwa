@@ -5,6 +5,7 @@ import { createAtomicRecordStore, ATOMIC_RECORD_DB } from '../src/js/projects/re
 import { createC8DurableProjectStore, C8_PRIMARY_DB } from '../src/js/projects/project-c8-durable-store.js';
 import { createC8LegacyTransition } from '../src/js/projects/project-c8-legacy-transition.js';
 import { createC8ProjectSession } from '../src/js/projects/project-c8-session-runtime.js';
+import { openC8Project } from '../src/js/projects/project-c8-opening.js';
 import { prepareUnsentBatch } from '../src/js/sync/unsent-queue.js';
 
 function fakeIndexedDB(expectedDbName=ATOMIC_RECORD_DB) {
@@ -352,6 +353,46 @@ assert.deepEqual(preparedProjectQueue.queue[0].record,{projectName:'new'});
 assert.deepEqual(preparedProjectQueue.queue[0].meta.subsequentPatch,{projectName:'new'});
 assert.equal(preparedProjectQueue.queue[0].meta.partialProjectMetadata,false);
 assert.deepEqual(initialProjectQueue.record,{projectName:'old'},'queue planning must not mutate its source');
+// Firestore-first C8 opening through real atomic IndexedDB transactions:
+// first full download, offline reopening and subsequent edit/ACK use one durable DB.
+const firestoreFactory=fakeIndexedDB(C8_PRIMARY_DB);
+const firestoreDurable=createC8DurableProjectStore({
+  persistence:createAtomicRecordStore({idbFactory:firestoreFactory,dbName:C8_PRIMARY_DB})
+});
+let firestoreReads=0;
+const firestoreSnapshot=fixture('C8-FIRESTORE');
+const emptyLegacyStorage={
+  getItem(){return null;},
+  setItem(){throw Error('legacy write is forbidden');},
+  removeItem(){throw Error('legacy delete is forbidden');}
+};
+const openFromFirestore=async loadFullSnapshot=>openC8Project({
+  projectId:'C8-FIRESTORE',storage:emptyLegacyStorage,durable:firestoreDurable,loadFullSnapshot
+});
+const firstFirestoreOpen=await openFromFirestore(async id=>{
+  firestoreReads++;
+  assert.equal(id,'C8-FIRESTORE');
+  return {complete:true,snapshot:firestoreSnapshot};
+});
+assert.equal(firstFirestoreOpen.source,'firestore');
+assert.equal(firstFirestoreOpen.revision,1);
+const queuedFirestore=entry('C8-FIRESTORE','C8-FIRESTORE-F0','offline-edited');
+const committedFirestore=await firstFirestoreOpen.session.edit(1,snapshot=>{
+  snapshot.finishRecords[0].name='offline-edited';
+  return {snapshot,queuePuts:[queuedFirestore]};
+});
+assert.equal(committedFirestore.state.revision,2);
+assert.equal(committedFirestore.state.unsent.length,1);
+await firstFirestoreOpen.session.close();
+const reopenedFirestore=await openFromFirestore(undefined);
+assert.equal(reopenedFirestore.source,'indexeddb');
+assert.equal(firestoreReads,1,'offline reopening may not redownload and overwrite pending changes');
+assert.equal(reopenedFirestore.snapshot.finishRecords[0].name,'offline-edited');
+assert.equal(reopenedFirestore.unsent.length,1);
+const acknowledgedFirestore=await reopenedFirestore.session.acknowledge(reopenedFirestore.unsent);
+assert.equal(acknowledgedFirestore.acknowledged,true);
+assert.equal((await firestoreDurable.restore('C8-FIRESTORE')).unsent.length,0);
+await reopenedFirestore.session.close();
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
