@@ -118,6 +118,21 @@ assert.equal(safeMetadata.completed,true);
 assert.equal(partialMetadata.state.unsent.length,0);
 
 const source=readFileSync(new URL('../src/js/firestore/firestore-repository.js',import.meta.url),'utf8');
+const c8Start=source.indexOf('export function sendC8QueueBatch(entries = [])');
+const c8End=source.indexOf('async function commitRecordEntries(',c8Start);
+assert.ok(c8Start>=0 && c8End>c8Start);
+let c8Writes=0;
+const sendDirect=new Function('enqueueRepositoryWrite','canUseFirestore','commitRemoteRecordEntries',
+  source.slice(c8Start,c8End).replace(/^export /,'')+';return sendC8QueueBatch;')(
+  fn=>fn(),()=>true,async()=>{c8Writes++;}
+);
+await assert.rejects(sendDirect([metadata]),/Firestore照合/);
+assert.equal(c8Writes,0);
+assert.equal((await sendDirect([{
+  ...metadata,record:{projectName:'changed'},meta:{partialProjectMetadata:true}
+}])).remoteCommitted,true);
+assert.equal(c8Writes,1);
+
 const transport=source.split('export function sendC8QueueBatch')[1]?.split('async function commitRecordEntries')[0]||'';
 assert.match(transport,/enqueueRepositoryWrite/);
 assert.match(transport,/commitRemoteRecordEntries/);

@@ -279,6 +279,13 @@ export function sendC8QueueBatch(entries = []) {
       !['project','finish','material','photo'].includes(e?.recordType)) {
       throw new Error('C8送信対象の案件・環境・キーが不正です。');
     }
+    // Full legacy metadata can overwrite another device's project fields.
+    // Until a Firestore createdAt/revision preflight is implemented, permit
+    // only explicit partial metadata patches through the C8 transport.
+    if(e.recordType==='project' &&
+      (e.operation!=='set' || e.meta?.partialProjectMetadata!==true)) {
+      throw new Error('C8案件metadataの全件再送にはFirestore照合が必要です。');
+    }
     writes+=e.recordType==='finish'?2:1;
     seen.add(key);
   }
