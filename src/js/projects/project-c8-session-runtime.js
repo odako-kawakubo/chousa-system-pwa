@@ -130,6 +130,17 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
       if (!entries.length) {
         return {state:before,remoteCommitted:false,sent:0,remaining:0,completed:true};
       }
+      // Full legacy project snapshots are not safe to replay onto an existing
+      // Firestore document: they can silently overwrite another device's
+      // metadata. The legacy recovery path first compares createdAt and
+      // narrows such entries to their subsequent patch. Until that preflight
+      // is moved to C8, stop rather than sending an unsafe full update.
+      if (entries.some(item=>item.recordType==='project' &&
+          item.operation==='set' && item.meta?.partialProjectMetadata!==true)) {
+        return {state:before,remoteCommitted:false,sent:0,
+          remaining:before.unsent.length,completed:false,
+          error:new Error('案件全件の未送信を安全に再送できません。Firestore側の照合が必要です。')};
+      }
       const writes=entries.reduce((n,item)=>n+(item.recordType==='finish'?2:1),0);
       if(writes>450)throw new Error('関連Recordの送信数がFirestore上限を超えます。');
       let remote;

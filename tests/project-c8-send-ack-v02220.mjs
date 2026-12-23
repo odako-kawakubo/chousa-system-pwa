@@ -87,6 +87,36 @@ assert.equal(grouped.state.unsent[0].recordId,'M3');
 assert.deepEqual(selectUnsentRetryEntries([entry('M1','X'),entry('M2','X')],[entry('M1','X')],1)
  .map(x=>x.recordId),['M1','M2']);
 
+// C8 must not send a full legacy project metadata snapshot over an existing
+// remote project; only explicitly partial metadata patches are transportable.
+const metadata={
+  key:'A|project|A',projectId:'A',environment:'test',
+  recordType:'project',recordId:'A',operation:'set',
+  record:{projectName:'old copy'},meta:{partialProjectMetadata:false}
+};
+const fullMetadata=fixture([metadata]);
+await fullMetadata.session.open();
+let unsafeCalls=0;
+const refused=await fullMetadata.session.sendPending(async()=>{
+  unsafeCalls++;return {remoteCommitted:true,sent:1};
+});
+assert.equal(refused.remoteCommitted,false);
+assert.match(refused.error.message,/Firestore側の照合/);
+assert.equal(unsafeCalls,0,'unsafe full project write must never reach network');
+assert.equal(fullMetadata.state.unsent.length,1);
+assert.equal(fullMetadata.session.isBlocked(),false);
+
+const partialMetadata=fixture([{
+  ...metadata,record:{projectName:'changed'},meta:{partialProjectMetadata:true}
+}]);
+await partialMetadata.session.open();
+const safeMetadata=await partialMetadata.session.sendPending(async items=>{
+  assert.equal(items[0].meta.partialProjectMetadata,true);
+  return {remoteCommitted:true,sent:items.length};
+});
+assert.equal(safeMetadata.completed,true);
+assert.equal(partialMetadata.state.unsent.length,0);
+
 const source=readFileSync(new URL('../src/js/firestore/firestore-repository.js',import.meta.url),'utf8');
 const transport=source.split('export function sendC8QueueBatch')[1]?.split('async function commitRecordEntries')[0]||'';
 assert.match(transport,/enqueueRepositoryWrite/);
