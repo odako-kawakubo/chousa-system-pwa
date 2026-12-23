@@ -126,7 +126,7 @@ const sendDirect=new Function('enqueueRepositoryWrite','canUseFirestore','commit
   source.slice(c8Start,c8End).replace(/^export /,'')+';return sendC8QueueBatch;')(
   fn=>fn(),()=>true,async()=>{c8Writes++;}
 );
-await assert.rejects(sendDirect([metadata]),/Firestore照合/);
+assert.throws(()=>sendDirect([metadata]),/Firestore照合/);
 assert.equal(c8Writes,0);
 assert.equal((await sendDirect([{
   ...metadata,record:{projectName:'changed'},meta:{partialProjectMetadata:true}
