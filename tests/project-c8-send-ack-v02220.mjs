@@ -93,4 +93,30 @@ assert.match(transport,/enqueueRepositoryWrite/);
 assert.match(transport,/commitRemoteRecordEntries/);
 assert.doesNotMatch(transport,/acknowledgeUnsentEntries|listUnsent|committedEntriesDurabilityGuard|localStorage/);
 assert.match(source,/async function commitRecordEntries\(entries = \[\]\) \{[\s\S]*await commitRemoteRecordEntries\(entries\)/);
+// Execute the actual sync adapter with an injected network boundary.
+// This verifies the production function's project/environment/offline guard
+// without contacting Firebase or the legacy localStorage queue.
+const adapterSource=readFileSync(new URL('../src/js/sync/project-record-persistence.js',import.meta.url),'utf8');
+const adapterStart=adapterSource.indexOf('export async function syncC8QueuedRecordsOnRecovery(');
+const adapterEnd=adapterSource.indexOf('\n/**',adapterStart);
+assert.ok(adapterStart>=0 && adapterEnd>adapterStart);
+let connection=true;
+const bridge=new Function('canUseFirestoreForProject','sendC8QueueBatch','BULK_SYNC_BATCH_SIZE',
+  adapterSource.slice(adapterStart,adapterEnd).replace(/^export /,'')+
+  ';return syncC8QueuedRecordsOnRecovery;')(()=>connection,
+  async entries=>({remoteCommitted:true,sent:entries.length}),50);
+const connected=fixture();
+await connected.session.open();
+await assert.rejects(bridge({projectId:'OTHER',environment:'test'},connected.session),/一致しません/);
+await assert.rejects(bridge({projectId:'A',environment:'production'},connected.session),/一致しません/);
+connection=false;
+const offlineBridge=await bridge({projectId:'A',environment:'test'},connected.session);
+assert.equal(offlineBridge.reason,'offline');
+assert.equal(connected.state.unsent.length,1);
+connection=true;
+const onlineBridge=await bridge({projectId:'A',environment:'test'},connected.session);
+assert.equal(onlineBridge.ok,true);
+assert.equal(onlineBridge.completed,true);
+assert.equal(connected.state.unsent.length,0);
+await connected.session.close();
 console.log('C8 remote send + IDB ACK: success, network/uncertain response, quota, concurrent edit, grouped batch PASS');
