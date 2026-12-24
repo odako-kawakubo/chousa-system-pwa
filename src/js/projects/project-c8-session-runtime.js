@@ -127,9 +127,9 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
   }
 
   /**
-   * Material/photo remote merge: compute the next records, pending queue and
-   * cursor from durable state, then commit once before exposing the result.
-   * Finish is rejected by the planner pending sparse-cache integration.
+   * Finish/material/photo remote merge: compute the next records, pending
+   * queue and cursor from durable state, then commit once before exposing
+   * the result. Finish sparse structure is rebuilt by the shared planner.
    */
   function receive(expectedRevision, changes, advanceSyncMeta = undefined) {
     return sequence(async before => {
