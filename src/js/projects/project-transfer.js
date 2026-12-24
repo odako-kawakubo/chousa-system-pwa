@@ -164,7 +164,11 @@ async function exportCurrentProject() {
     return;
   }
 
-  const entry = saveCurrentProjectSession();
+  const entry = await saveCurrentProjectSession();
+  if (getCurrentProject()?.projectId !== project.projectId) {
+    showStatus('案件が切り替わったため、書き出しを中止しました。', 'warn');
+    return;
+  }
   if (!entry) {
     showStatus('案件データを書き出せませんでした。', 'warn');
     return;
@@ -214,7 +218,7 @@ async function importProjectFile(file) {
       return;
     }
 
-    if (!saveCurrentProjectSessionWithStatus().persisted) {
+    if (!(await saveCurrentProjectSessionWithStatus()).persisted) {
       throw new Error('現在の案件データを端末へ保存できませんでした。');
     }
 

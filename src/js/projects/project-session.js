@@ -25,24 +25,29 @@ import { renderOutputTab } from '../output/output-controller.js';
 import * as boardSettingsStore from '../settings/board-settings-store.js';
 import { activateProjectSyncStatus } from '../sync/sync-status.js';
 
-export function saveCurrentProjectSessionWithStatus() {
+export async function saveCurrentProjectSessionWithStatus() {
   const project = getCurrentProject();
   if (!project?.projectId) return { snapshot: null, persisted: true, skipped: true };
   if (hasPendingMaterialEdits(project.projectId)) {
     return { snapshot: null, persisted: false, pendingMaterialEdit: true };
   }
-  return saveProjectSnapshotWithStatus({
-    project,
-    finishRecords: finishRecordStore.exportSnapshot(),
-    materialRecords: materialRecordStore.exportSnapshot(),
-    photoRecords: photoRecordStore.exportSnapshot(),
-    source: 'current-project-session'
-  });
+  try {
+    return await saveProjectSnapshotWithStatus({
+      project,
+      finishRecords: finishRecordStore.exportSnapshot(),
+      materialRecords: materialRecordStore.exportSnapshot(),
+      photoRecords: photoRecordStore.exportSnapshot(),
+      source: 'current-project-session'
+    });
+  } catch (error) {
+    console.error('案件セッションの端末保存に失敗しました', error);
+    return { snapshot: null, persisted: false, error };
+  }
 }
 
 // Keep the existing export contract for backup and diagnostic callers.
-export function saveCurrentProjectSession() {
-  return saveCurrentProjectSessionWithStatus().snapshot;
+export async function saveCurrentProjectSession() {
+  return (await saveCurrentProjectSessionWithStatus()).snapshot;
 }
 
 function refreshDerivedFinishInputIds() {
@@ -143,8 +148,10 @@ export function openProjectSession({ project, finishRecords = [], materialRecord
   return project;
 }
 
-export function closeProjectSession() {
-  const saved = saveCurrentProjectSessionWithStatus();
+export async function closeProjectSession() {
+  const closingProjectId = getCurrentProject()?.projectId || '';
+  const saved = await saveCurrentProjectSessionWithStatus();
+  if ((getCurrentProject()?.projectId || '') !== closingProjectId) return false;
   if (!saved.persisted) {
     window.alert(saved.pendingMaterialEdit
       ? '建材の保存が完了してから案件を閉じてください。'

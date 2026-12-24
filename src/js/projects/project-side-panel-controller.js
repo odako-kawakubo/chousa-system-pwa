@@ -86,7 +86,7 @@ async function createNewProject() {
   try {
     if (button) button.disabled = true;
     showNewProjectStatus('案件番号と初期仕上表を準備しています…');
-    if (!captureInitialProjectSession().persisted) {
+    if (!(await captureInitialProjectSession()).persisted) {
       throw new Error('現在の案件データを端末へ保存できませんでした。');
     }
     const snapshot = await createTemporaryProjectSnapshot({ projectName, address });
@@ -129,7 +129,12 @@ async function deleteProject(projectId) {
   if (!window.confirm(`${formatProjectLabel(project)}\n\n${scopeText}${unsentText}\n\n削除しますか？`)) return;
 
   try {
-    if (current?.projectId === id) captureInitialProjectSession();
+    if (current?.projectId === id && !(await captureInitialProjectSession()).persisted) {
+      throw new Error('現在の案件データを端末へ保存できませんでした。');
+    }
+    if (getCurrentProject()?.projectId !== current?.projectId) {
+      throw new Error('案件の切替中に削除できません。');
+    }
     if (testProject) await deleteTestProjectFromFirestore(project);
     const photoIds = (entry.photoRecords || []).map((record) => record?.photoId).filter(Boolean);
     try {

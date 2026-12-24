@@ -684,40 +684,48 @@ async function openFirestoreProjectSession(target) {
     });
 
     const stopMetadata = subscribeProjectMetadataForProject(project, {
-      onProject: (remoteProject) => {
-        if (token !== activeProjectStreamToken) return;
-        const current = getCurrentProject();
-        if (!current?.projectId || current.projectId !== project.projectId) return;
-        const localProjectPatch = listUnsent({ projectId: project.projectId })
-          .find((item) => item.recordType === 'project')?.record || {};
-        const projectUpdate = updateProjectFieldsWithStatus(project.projectId, {
-          ...remoteProject,
-          ...localProjectPatch,
-          ...(localProjectPatch.boardSettings ? { boardSettings: { ...(remoteProject.boardSettings || {}), ...localProjectPatch.boardSettings } } : {}),
-          buildings: { ...(current.buildings || {}), ...(remoteProject.buildings || {}), ...(localProjectPatch.buildings || {}) },
-          projectId: project.projectId,
-          environment: project.environment
-        });
-        if (!projectUpdate.persisted) {
-          markError(new Error('受信した案件情報を端末へ保存できませんでした。'));
-          return;
+      onProject: async (remoteProject) => {
+        try {
+          if (token !== activeProjectStreamToken) return;
+          const current = getCurrentProject();
+          if (!current?.projectId || current.projectId !== project.projectId) return;
+          const localProjectPatch = listUnsent({ projectId: project.projectId })
+            .find((item) => item.recordType === 'project')?.record || {};
+          const projectUpdate = updateProjectFieldsWithStatus(project.projectId, {
+            ...remoteProject,
+            ...localProjectPatch,
+            ...(localProjectPatch.boardSettings ? { boardSettings: { ...(remoteProject.boardSettings || {}), ...localProjectPatch.boardSettings } } : {}),
+            buildings: { ...(current.buildings || {}), ...(remoteProject.buildings || {}), ...(localProjectPatch.buildings || {}) },
+            projectId: project.projectId,
+            environment: project.environment
+          });
+          if (!projectUpdate.persisted) {
+            markError(new Error('受信した案件情報を端末へ保存できませんでした。'));
+            return;
+          }
+          const nextProject = projectUpdate.project;
+          if (!nextProject) return;
+          // 他端末で追加された空欄の棟も、メタデータ受信時にローカル構造へ復元する。
+          const remoteAddedBuilding = Object.keys(nextProject.buildings || {})
+            .some((id) => !Object.prototype.hasOwnProperty.call(current.buildings || {}, id));
+          if (remoteAddedBuilding) {
+            ensureDeclaredBuildingFinishRecords(nextProject);
+            if (!await saveCurrentProjectSession()) {
+              markError(new Error('追加された棟を端末へ保存できませんでした。'));
+              return;
+            }
+          }
+          if (token !== activeProjectStreamToken || getCurrentProject()?.projectId !== project.projectId) return;
+          boardSettingsStore.applyProjectMetadata(nextProject);
+          refreshSettingsTab();
+          syncDiagnosticLog('PROJECT_METADATA_REALTIME_APPLY', {
+            projectId: project.projectId,
+            projectNo: nextProject.projectNo,
+            projectName: nextProject.projectName
+          });
+        } catch (error) {
+          if (token === activeProjectStreamToken) markError(error);
         }
-        const nextProject = projectUpdate.project;
-        if (!nextProject) return;
-        // 他端末で追加された空欄の棟も、メタデータ受信時にローカル構造へ復元する。
-        const remoteAddedBuilding = Object.keys(nextProject.buildings || {})
-          .some((id) => !Object.prototype.hasOwnProperty.call(current.buildings || {}, id));
-        if (remoteAddedBuilding) {
-          ensureDeclaredBuildingFinishRecords(nextProject);
-          saveCurrentProjectSession();
-        }
-        boardSettingsStore.applyProjectMetadata(nextProject);
-        refreshSettingsTab();
-        syncDiagnosticLog('PROJECT_METADATA_REALTIME_APPLY', {
-          projectId: project.projectId,
-          projectNo: nextProject.projectNo,
-          projectName: nextProject.projectName
-        });
       },
       onState: ({ fromCache }) => {
         syncDiagnosticLog('PROJECT_METADATA_LISTENER_STATE', {
@@ -762,10 +770,11 @@ export async function openProjectById(projectId) {
   const current = getCurrentProject();
   if (!targetId || targetId === current?.projectId) return;
 
-  if (!saveCurrentProjectSessionWithStatus().persisted) {
+  if (!(await saveCurrentProjectSessionWithStatus()).persisted) {
     window.alert('現在の案件データを端末へ保存できませんでした。案件を切り替えずに保持します。');
     return;
   }
+  if (getCurrentProject()?.projectId !== current?.projectId) return;
   stopProjectRecordStream();
   const target = getProject(targetId);
   if (!target) return;
@@ -793,7 +802,7 @@ async function recoverCurrentProjectAfterNetworkReturn() {
   const current = getCurrentProject();
   if (!current?.projectId || current.isSample) return;
 
-  if (!saveCurrentProjectSessionWithStatus().persisted) {
+  if (!(await saveCurrentProjectSessionWithStatus()).persisted) {
     markError(new Error('通信復帰前の案件データの端末保存に失敗しました。'));
     return;
   }
@@ -817,7 +826,7 @@ export async function setProjectManualOfflineMode(enabled) {
   const current = getCurrentProject();
 
   if (next) {
-    if (!saveCurrentProjectSessionWithStatus().persisted) {
+    if (!(await saveCurrentProjectSessionWithStatus()).persisted) {
       throw new Error('建材の保存が完了してからオフラインモードを切り替えてください。');
     }
     stopProjectRecordStream();
@@ -825,7 +834,7 @@ export async function setProjectManualOfflineMode(enabled) {
     return;
   }
 
-  if (!saveCurrentProjectSessionWithStatus().persisted) {
+  if (!(await saveCurrentProjectSessionWithStatus()).persisted) {
     throw new Error('案件データの端末保存に失敗しました。');
   }
   setManualOffline(false);
@@ -843,7 +852,7 @@ export async function setProjectManualOfflineMode(enabled) {
 /**
  * アプリ起動時に現在案件の初期session状態を確定する。前回案件の復元や初期表示の基準を作る。
  */
-export function captureInitialProjectSession() {
+export async function captureInitialProjectSession() {
   return saveCurrentProjectSessionWithStatus();
 }
 
@@ -865,13 +874,19 @@ export function initializeProjectManagement() {
 
   if (document.documentElement.dataset.firestoreNetworkRecoveryBound !== '1') {
     document.documentElement.dataset.firestoreNetworkRecoveryBound = '1';
-    window.addEventListener('offline', () => {
+    window.addEventListener('offline', async () => {
       syncDiagnosticLog('BROWSER_OFFLINE_EVENT', {
         projectId: getCurrentProject()?.projectId || ''
       });
       if (isManualOffline()) return;
-      saveCurrentProjectSession();
-      stopProjectRecordStream();
+      try {
+        const saved = await saveCurrentProjectSessionWithStatus();
+        if (!saved.persisted) markError(new Error('圏外移行前の端末保存に失敗しました。'));
+      } catch (error) {
+        markError(error);
+      } finally {
+        stopProjectRecordStream();
+      }
     });
     window.addEventListener('online', () => {
       syncDiagnosticLog('BROWSER_ONLINE_EVENT', {

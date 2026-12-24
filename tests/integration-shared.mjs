@@ -227,9 +227,9 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 
 {
   const source=read('../src/js/projects/project-session.js');
-  const start=source.indexOf('export function saveCurrentProjectSessionWithStatus(');
+  const start=source.indexOf('export async function saveCurrentProjectSessionWithStatus(');
   const end=source.indexOf('function refreshDerivedFinishInputIds(',start);
-  const close=source.indexOf('export function closeProjectSession(');
+  const close=source.indexOf('export async function closeProjectSession(');
   assert.ok(start>=0 && end>start && close>end);
   let persisted=false, pending=false, current={projectId:'P'}, resets=0, alerts=0;
   const records={exportSnapshot:()=>[]};
@@ -237,21 +237,55 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
     (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {saveCurrentProjectSessionWithStatus,closeProjectSession};')(
     ()=>current,()=>pending,options=>({snapshot:options,persisted}),records,records,records,
     ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
-  assert.equal(api.closeProjectSession(),false);
+  assert.equal(await api.closeProjectSession(),false);
   assert.equal(current.projectId,'P');
   assert.equal(resets,0);
   assert.equal(alerts,1);
   persisted=true;
   pending=true;
-  assert.equal(api.closeProjectSession(),false);
+  assert.equal(await api.closeProjectSession(),false);
   assert.equal(current.projectId,'P');
   assert.equal(resets,0);
   pending=false;
-  assert.equal(api.closeProjectSession(),true);
+  assert.equal(await api.closeProjectSession(),true);
   assert.equal(current,null);
   assert.equal(resets,3);
-  assert.equal(api.saveCurrentProjectSessionWithStatus().skipped,true);
+  assert.equal((await api.saveCurrentProjectSessionWithStatus()).skipped,true);
   console.log('Session close retains current data on snapshot failure or pending edit PASS');
+
+  current={projectId:'P'};
+  let resolveSave;
+  const delayed=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
+    (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {closeProjectSession};')(
+    ()=>current,()=>false,()=>new Promise(resolve=>{resolveSave=resolve;}),records,records,records,
+    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
+  const pendingClose=delayed.closeProjectSession();
+  assert.equal(current.projectId,'P','a pending durable save cannot close the project');
+  resolveSave({persisted:false});
+  assert.equal(await pendingClose,false);
+  assert.equal(current.projectId,'P','a failed asynchronous save retains the project');
+  const successfulClose=delayed.closeProjectSession();
+  assert.equal(current.projectId,'P');
+  resolveSave({persisted:true});
+  assert.equal(await successfulClose,true);
+  assert.equal(current,null);
+
+  current={projectId:'P'};
+  const staleClose=delayed.closeProjectSession();
+  current={projectId:'Q'};
+  resolveSave({persisted:true});
+  assert.equal(await staleClose,false);
+  assert.equal(current.projectId,'Q','late save must not close a different project');
+
+  current={projectId:'P'};
+  const rejecting=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
+    (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {closeProjectSession};')(
+    ()=>current,()=>false,async()=>{throw Error('quota');},records,records,records,
+    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
+  const oldError=console.error;
+  try { console.error=()=>{}; assert.equal(await rejecting.closeProjectSession(),false); }
+  finally { console.error=oldError; }
+  assert.equal(current.projectId,'P','a rejected save cannot close the project');
 }
 
 {
@@ -261,12 +295,59 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const document={querySelector:()=>({querySelector:()=>null,prepend(){}}),createElement:()=>button};
   new Function('document','closeProjectSession','openHomePage',source+';ensureHomeReturnControl();')(
     document,()=>persisted,()=>navigations++);
-  click();
+  await click();
   assert.equal(navigations,0);
   persisted=true;
-  click();
+  await click();
+  assert.equal(navigations,1);
+  let finishClose;
+  new Function('document','closeProjectSession','openHomePage',source+';ensureHomeReturnControl();')(
+    document,()=>new Promise(resolve=>{finishClose=resolve;}),()=>navigations++);
+  const first=click();
+  assert.equal(button.disabled,true);
+  await click();
+  assert.equal(navigations,1,'double click cannot navigate before durable close');
+  finishClose(false);
+  await first;
+  assert.equal(button.disabled,false);
   assert.equal(navigations,1);
   console.log('Home navigation requires successful session close PASS');
+}
+
+{
+  const source=read('../src/js/projects/project-controller.js');
+  const start=source.indexOf('export async function openProjectById(');
+  const end=source.indexOf('\n/**',start);
+  assert.ok(start>=0 && end>start);
+  let resolveSave,stops=0,opens=0,alerts=0,currentId='P';
+  const open=new Function('getCurrentProject','saveCurrentProjectSessionWithStatus',
+    'stopProjectRecordStream','getProject','openProjectSession','markLocalOnly',
+    'openFirestoreProjectSession','markError','console','window',
+    source.slice(start,end).replace(/^export /,'')+';return openProjectById;')(
+    ()=>({projectId:currentId}),()=>new Promise(resolve=>{resolveSave=resolve;}),
+    ()=>stops++,()=>({project:{projectId:'T',isSample:true}}),()=>opens++,()=>{},
+    async()=>{throw Error('network must not run');},()=>{},console,{alert:()=>alerts++});
+  const blocked=open('T');
+  assert.equal(stops,0,'a pending save keeps the current subscription');
+  assert.equal(opens,0,'the target cannot open before saving');
+  resolveSave({persisted:false});
+  await blocked;
+  assert.equal(stops,0);
+  assert.equal(opens,0);
+  assert.equal(alerts,1);
+  const allowed=open('T');
+  assert.equal(opens,0);
+  resolveSave({persisted:true});
+  await allowed;
+  assert.equal(stops,1);
+  assert.equal(opens,1);
+  const stale=open('T');
+  currentId='Q';
+  resolveSave({persisted:true});
+  await stale;
+  assert.equal(stops,1,'a late save cannot stop a different project stream');
+  assert.equal(opens,1);
+  console.log('Project switching awaits the durable save before closing the old stream PASS');
 }
 
 {
