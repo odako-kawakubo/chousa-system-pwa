@@ -490,32 +490,58 @@ const editBaseline={project:{projectId:'C8-EDIT',environment:'test'},
   materialRecords:[{materialId:'C8-EDIT-M1',name:'old'}],
   photoRecords:[{photoId:'C8-EDIT-P1',name:'old'}],
   syncMeta:{}};
-await editDurable.initializeFromFirestore(editBaseline);
-const editSession=createC8ProjectSession('C8-EDIT',{durable:editDurable});
-await editSession.open();
+const noLegacyWrites={
+  getItem(){return null;},
+  setItem(){throw new Error('旧保存への書込は禁止');},
+  removeItem(){throw new Error('旧保存の削除は禁止');}
+};
+const editOpened=await openC8Project({projectId:'C8-EDIT',storage:noLegacyWrites,
+  durable:editDurable,loadFullSnapshot:async()=>({complete:true,snapshot:editBaseline})});
+assert.equal(editOpened.source,'firestore');
+const editSession=editOpened.session;
 const editCommitted=await editSession.editRecords(1,[
   {recordType:'finish',recordId:'C8-EDIT-F1',operation:'set',
-    record:{finishId:'C8-EDIT-F1',name:'new'},meta:{relatedOperationId:'edit-group'}},
+    record:{finishId:'C8-EDIT-F1',name:'new'}},
   {recordType:'material',recordId:'C8-EDIT-M1',operation:'set',
-    record:{materialId:'C8-EDIT-M1',name:'new'},meta:{relatedOperationId:'edit-group'}},
+    record:{materialId:'C8-EDIT-M1',name:'new'}},
   {recordType:'photo',recordId:'C8-EDIT-P1',operation:'set',
-    record:{photoId:'C8-EDIT-P1',name:'new'},meta:{relatedOperationId:'edit-group'}}
+    record:{photoId:'C8-EDIT-P1',name:'new'}}
 ]);
 assert.equal(editCommitted.state.revision,2);
 assert.deepEqual(editCommitted.state.unsent.map(x=>x.recordType),['finish','material','photo']);
 await editSession.close();
-const editRestart=createC8ProjectSession('C8-EDIT',{durable:editDurable});
-await editRestart.open();
+const editRestartOpened=await openC8Project({projectId:'C8-EDIT',storage:noLegacyWrites,
+  durable:editDurable});
+assert.equal(editRestartOpened.source,'indexeddb','offline restart does not fetch Firestore');
+const editRestart=editRestartOpened.session;
 assert.deepEqual(editRestart.state().snapshot.materialRecords[0],{materialId:'C8-EDIT-M1',name:'new'});
 assert.equal(editRestart.state().unsent.length,3);
+const groupedSent=await editRestart.sendPending(async entries=>{
+  assert.deepEqual(entries.map(entry=>entry.recordType),['finish','material','photo']);
+  return {remoteCommitted:true,sent:entries.length};
+},{batchSize:1});
+assert.equal(groupedSent.completed,true);
+assert.equal((await editDurable.restore('C8-EDIT')).unsent.length,0);
+const editReceived=await editRestart.receive(3,[{
+  recordType:'material',id:'C8-EDIT-M1',changeType:'modified',
+  record:{materialId:'C8-EDIT-M1',name:'remote',fieldEditedAt:{name:20}}
+}],meta=>({...meta,recordCursors:{...(meta.recordCursors||{}),material:20}}));
+assert.equal(editReceived.state.snapshot.materialRecords[0].name,'remote');
+assert.equal(editReceived.state.snapshot.syncMeta.recordCursors.material,20);
+await editRestart.close();
+const editAfterNetwork=createC8ProjectSession('C8-EDIT',{durable:editDurable});
+await editAfterNetwork.open();
+assert.equal(editAfterNetwork.state().snapshot.materialRecords[0].name,'remote');
+assert.equal(editAfterNetwork.state().snapshot.syncMeta.recordCursors.material,20);
+assert.equal(editAfterNetwork.state().unsent.length,0);
 const editBeforeAbort=await editDurable.restore('C8-EDIT');
 editFactory.failNext();
-await assert.rejects(editRestart.editRecords(editBeforeAbort.revision,[{
+await assert.rejects(editAfterNetwork.editRecords(editBeforeAbort.revision,[{
   recordType:'material',recordId:'C8-EDIT-M1',operation:'set',
   record:{materialId:'C8-EDIT-M1',name:'should-not-save'}
 }]),/simulated quota/);
 assert.deepEqual(await editDurable.restore('C8-EDIT'),editBeforeAbort);
-assert.equal(editRestart.isBlocked(),true);
+assert.equal(editAfterNetwork.isBlocked(),true);
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');

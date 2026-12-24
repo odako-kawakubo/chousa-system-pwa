@@ -122,24 +122,46 @@ const preparedFinish={finishId:'I-101-101',part:'wall',materialId:'M1'};
 const preparedMaterial={materialId:'M1',name:'edited'};
 const preparedPhoto={photoId:'P1',fileName:'after.jpg'};
 const edited=await sharedEdit.session.editRecords(1,[
- {recordType:'finish',recordId:'I-101-101',operation:'set',record:preparedFinish,
-  meta:{relatedOperationId:'shared'}},
- {recordType:'material',recordId:'M1',operation:'set',record:preparedMaterial,
-  meta:{relatedOperationId:'shared'}},
- {recordType:'photo',recordId:'P1',operation:'set',record:preparedPhoto,
-  meta:{relatedOperationId:'shared'}}
+ {recordType:'finish',recordId:'I-101-101',operation:'set',record:preparedFinish},
+ {recordType:'material',recordId:'M1',operation:'set',record:preparedMaterial},
+ {recordType:'photo',recordId:'P1',operation:'set',record:preparedPhoto}
 ]);
 assert.equal(edited.snapshot.finishRecords[0].finishId,'I-101-101');
 assert.equal(edited.snapshot.materialRecords[0].name,'edited');
 assert.equal(edited.snapshot.photoRecords[0].fileName,'after.jpg');
 assert.equal(edited.unsent.length,3);
-assert.equal(edited.unsent.filter(e=>e.meta?.relatedOperationId==='shared').length,3);
+const editGroup=edited.unsent.find(e=>e.recordId==='I-101-101').meta.relatedOperationId;
+assert.ok(editGroup);
+assert.equal(edited.unsent.filter(e=>e.meta?.relatedOperationId===editGroup).length,3);
 assert.equal(sharedEdit.state.revision,2);
 await sharedEdit.session.close();
 const sharedRestart=createC8ProjectSession('A',{durable:sharedEdit.durable});
 await sharedRestart.open();
 assert.equal(sharedRestart.state().snapshot.photoRecords[0].fileName,'after.jpg');
+const sentShared=await sharedRestart.sendPending(async items=>{
+ assert.deepEqual(items.map(item=>item.recordType).sort(),['finish','material','photo']);
+ return {remoteCommitted:true,sent:items.length};
+},{batchSize:1});
+assert.equal(sentShared.completed,true,'the related edit is never divided by batchSize');
+assert.equal(sharedRestart.state().unsent.length,0);
 await sharedRestart.close();
+
+const mismatchedGroup=fixture();
+await mismatchedGroup.session.open();
+await assert.rejects(mismatchedGroup.session.editRecords(1,[
+ {recordType:'material',recordId:'M1',operation:'set',record:{materialId:'M1'},meta:{relatedOperationId:'one'}},
+ {recordType:'photo',recordId:'P1',operation:'set',record:{photoId:'P1'},meta:{relatedOperationId:'two'}}
+]),/Operation ID/);
+assert.equal(mismatchedGroup.state.revision,1);
+
+const oversizedGroup=fixture();
+await oversizedGroup.session.open();
+await assert.rejects(oversizedGroup.session.editRecords(1,
+ Array.from({length:226},(_,i)=>({recordType:'finish',recordId:'F'+i,
+  operation:'set',record:{finishId:'F'+i,roomName:'edited'}}))
+),/Firestore上限/);
+assert.equal(oversizedGroup.state.revision,1);
+assert.equal(oversizedGroup.state.unsent.length,1);
 
 const finishReset=fixture();
 await finishReset.session.open();

@@ -7,6 +7,22 @@ import { copy, keyForQueue, same } from './project-atomic-reconciliation.js';
 import { prepareUnsentBatch, selectUnsentRetryEntries } from '../sync/unsent-queue.js';
 import { planC8ReceivedRecords, planC8ReceivedMetadata } from './project-c8-receive-plan.js';
 
+let relatedEditSequence = 0;
+const MAX_RELATED_WRITES = 450;
+
+function assertSendableGroups(entries) {
+  const costs = new Map();
+  for (const entry of entries) {
+    const group = String(entry.meta?.relatedOperationId || '');
+    if (!group) continue;
+    const cost = (costs.get(group) || 0) + (entry.recordType === 'finish' ? 2 : 1);
+    if (cost > MAX_RELATED_WRITES) {
+      throw new Error('関連Recordの送信数がFirestore上限を超えます。');
+    }
+    costs.set(group, cost);
+  }
+}
+
 export function createC8ProjectSession(projectId, { durable = createC8DurableProjectStore() } = {}) {
   const id = String(projectId || '');
   if (!id) throw new Error('案件IDがありません。');
@@ -57,6 +73,7 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
         throw new Error('未送信キューの案件IDが一致しません。');
       }
       const prepared = prepareUnsentBatch(before.unsent, queuePuts);
+      assertSendableGroups(prepared.queue);
       // A batch can contain successive changes to the same Record. Legacy
       // returns one result per input; one IndexedDB transaction writes only
       // the final value for each key.
@@ -77,6 +94,11 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
   function editRecords(expectedRevision, entries = []) {
     return edit(expectedRevision, snapshot => {
       if (!Array.isArray(entries) || !entries.length) throw new Error('C8編集Recordがありません。');
+      const suppliedGroups = new Set(entries.map(entry => String(entry?.meta?.relatedOperationId || '')).filter(Boolean));
+      if (suppliedGroups.size > 1) throw new Error('同一編集の関連Operation IDが一致しません。');
+      const groupId = entries.length > 1
+        ? ([...suppliedGroups][0] || `${id}:c8:${Date.now()}:${++relatedEditSequence}`)
+        : [...suppliedGroups][0] || '';
       const fields = {
         finish: ['finishRecords', 'finishId'],
         material: ['materialRecords', 'materialId'],
@@ -119,7 +141,8 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
         queuePuts.push({
           projectId, environment, recordType: kind, recordId,
           operation: entry.operation, record: copy(record),
-          ...(entry.meta ? {meta:copy(entry.meta)} : {})
+          ...(entry.meta || groupId ? {meta:{...copy(entry.meta || {}),
+            ...(groupId ? {relatedOperationId:groupId} : {})}} : {})
         });
       }
       return {snapshot,queuePuts};
