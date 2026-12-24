@@ -479,6 +479,43 @@ await assert.rejects(metadataRestart.receiveMetadata(metadataReloaded.revision,{
 assert.deepEqual(await metadataDurable.restore('C8-META'),metadataSaved,
   'failed metadata save cannot publish new buildings or remove pending data');
 assert.equal(metadataRestart.isBlocked(),true);
+// C8 real IDB multi-type edit integration: records + grouped unsent become
+// durable together, survive restart and stay unchanged on transaction abort.
+const editFactory=fakeIndexedDB(C8_PRIMARY_DB);
+const editDurable=createC8DurableProjectStore({
+  persistence:createAtomicRecordStore({idbFactory:editFactory,dbName:C8_PRIMARY_DB})
+});
+const editBaseline={project:{projectId:'C8-EDIT',environment:'test'},
+  finishRecords:[{finishId:'C8-EDIT-F1',name:'old'}],
+  materialRecords:[{materialId:'C8-EDIT-M1',name:'old'}],
+  photoRecords:[{photoId:'C8-EDIT-P1',name:'old'}],
+  syncMeta:{}};
+await editDurable.initializeFromFirestore(editBaseline);
+const editSession=createC8ProjectSession('C8-EDIT',{durable:editDurable});
+await editSession.open();
+const editCommitted=await editSession.editRecords(1,[
+  {recordType:'finish',recordId:'C8-EDIT-F1',operation:'set',
+    record:{finishId:'C8-EDIT-F1',name:'new'},meta:{relatedOperationId:'edit-group'}},
+  {recordType:'material',recordId:'C8-EDIT-M1',operation:'set',
+    record:{materialId:'C8-EDIT-M1',name:'new'},meta:{relatedOperationId:'edit-group'}},
+  {recordType:'photo',recordId:'C8-EDIT-P1',operation:'set',
+    record:{photoId:'C8-EDIT-P1',name:'new'},meta:{relatedOperationId:'edit-group'}}
+]);
+assert.equal(editCommitted.state.revision,2);
+assert.deepEqual(editCommitted.state.unsent.map(x=>x.recordType),['finish','material','photo']);
+await editSession.close();
+const editRestart=createC8ProjectSession('C8-EDIT',{durable:editDurable});
+await editRestart.open();
+assert.deepEqual(editRestart.state().snapshot.materialRecords[0],{materialId:'C8-EDIT-M1',name:'new'});
+assert.equal(editRestart.state().unsent.length,3);
+const editBeforeAbort=await editDurable.restore('C8-EDIT');
+editFactory.failNext();
+await assert.rejects(editRestart.editRecords(editBeforeAbort.revision,[{
+  recordType:'material',recordId:'C8-EDIT-M1',operation:'set',
+  record:{materialId:'C8-EDIT-M1',name:'should-not-save'}
+}]),/simulated quota/);
+assert.deepEqual(await editDurable.restore('C8-EDIT'),editBeforeAbort);
+assert.equal(editRestart.isBlocked(),true);
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
