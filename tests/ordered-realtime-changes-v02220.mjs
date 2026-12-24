@@ -94,4 +94,34 @@ await failureOther(['two']);
 assert.deepEqual(failedApplies,['one']);
 assert.equal(failedCursors.length,1);
 assert.match(failedErrors[0],/保存できません/);
+
+const metaStart=source.indexOf('export function subscribeProjectMetadataForProject(');
+const metaEnd=source.indexOf('\n/**',metaStart);
+assert.ok(metaStart>=0 && metaEnd>metaStart);
+const metadataFragment=source.slice(metaStart,metaEnd).replace(/^export /,'');
+let metadataNotify,metadataStops=0;
+const subscribeMetadata=new Function('createOrderedRealtimeChanges','shouldSyncProject',
+  'projectEnvironment','subscribeProjectMetadata',metadataFragment+
+  ';return subscribeProjectMetadataForProject;')(
+  createOrderedRealtimeChanges,()=>true,()=> 'test',
+  ({onProject})=>{metadataNotify=onProject;return ()=>metadataStops++;});
+let completeMetadata;
+const metadataWait=new Promise(resolve=>{completeMetadata=resolve;});
+const metadataApplied=[];
+const stopMetadata=subscribeMetadata({projectId:'P3'},{
+  onProject: remote=>{
+    metadataApplied.push(remote.name);
+    return remote.name==='first' ? metadataWait : undefined;
+  }
+});
+const firstMetadata=metadataNotify({name:'first'});
+const secondMetadata=metadataNotify({name:'second'});
+assert.deepEqual(metadataApplied,['first'],'the next metadata event waits for durable processing');
+completeMetadata();
+await Promise.all([firstMetadata,secondMetadata]);
+assert.deepEqual(metadataApplied,['first','second']);
+stopMetadata();
+await metadataNotify({name:'after-stop'});
+assert.deepEqual(metadataApplied,['first','second']);
+assert.equal(metadataStops,1);
 console.log('C8 ordered realtime: async durability before finish cursor, cross-type ordering, sync compatibility and stop PASS');

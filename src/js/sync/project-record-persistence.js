@@ -542,13 +542,21 @@ export function readProjectMetadataForProject(project) {
 /** 案件DocumentのRealtime購読adapter。 */
 export function subscribeProjectMetadataForProject(project, handlers = {}) {
   if (!shouldSyncProject(project)) return () => {};
-  return subscribeProjectMetadata({
+  const ordered = createOrderedRealtimeChanges({
+    apply: remoteProject => handlers.onProject?.(remoteProject),
+    onError: error => handlers.onError?.(error)
+  });
+  const unsubscribe = subscribeProjectMetadata({
     projectId: project.projectId,
     environment: projectEnvironment(project),
-    onProject: handlers.onProject,
+    onProject: remoteProject => ordered.dispatch(remoteProject),
     onState: handlers.onState,
     onError: handlers.onError
   });
+  return () => {
+    ordered.stop();
+    unsubscribe();
+  };
 }
 
 /**
