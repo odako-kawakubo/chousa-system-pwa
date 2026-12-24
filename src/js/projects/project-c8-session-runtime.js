@@ -69,6 +69,64 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
   }
 
   /**
+   * One durable edit boundary for UI-prepared finish/material/photo changes.
+   * UI Stores must only publish the returned Snapshot after this resolves.
+   * A finish sparse delete requires a reset-to-default full cell as its record;
+   * it is not a removal from the local full finish table.
+   */
+  function editRecords(expectedRevision, entries = []) {
+    return edit(expectedRevision, snapshot => {
+      if (!Array.isArray(entries) || !entries.length) throw new Error('C8編集Recordがありません。');
+      const fields = {
+        finish: ['finishRecords', 'finishId'],
+        material: ['materialRecords', 'materialId'],
+        photo: ['photoRecords', 'photoId']
+      };
+      const projectId = snapshot.project.projectId;
+      const environment = snapshot.project.environment === 'test' ? 'test' : 'production';
+      const seen = new Set();
+      const queuePuts = [];
+      for (const entry of entries) {
+        const kind = entry?.recordType;
+        const definition = fields[kind];
+        if (!definition || !['set','delete'].includes(entry?.operation)) {
+          throw new Error('C8編集のRecord種別・操作が不正です。');
+        }
+        if (entry.operation === 'delete' && kind !== 'finish') {
+          // Material/photo logical deletion must use its current tombstone
+          // business record; physical deletion is a separate approved flow.
+          throw new Error('C8建材・写真の物理削除はこの編集入口では扱いません。');
+        }
+        const [collection, idField] = definition;
+        const recordId = String(entry?.recordId || '');
+        const record = entry?.record;
+        const key = kind + '|' + recordId;
+        if (!recordId || !record || record[idField] !== recordId ||
+            seen.has(key) || (entry.projectId && entry.projectId !== projectId) ||
+            (entry.environment && entry.environment !== environment) ||
+            !Array.isArray(snapshot[collection])) {
+          throw new Error('C8編集RecordのID・案件・環境または重複が不正です。');
+        }
+        seen.add(key);
+        const rows = snapshot[collection];
+        const idx = rows.findIndex(row => row?.[idField] === recordId);
+        if (idx < 0) {
+          if (entry.operation === 'delete') {
+            throw new Error('C8仕上表の初期値へ戻す対象がありません。');
+          }
+          rows.push(copy(record));
+        } else rows[idx] = copy(record);
+        queuePuts.push({
+          projectId, environment, recordType: kind, recordId,
+          operation: entry.operation, record: copy(record),
+          ...(entry.meta ? {meta:copy(entry.meta)} : {})
+        });
+      }
+      return {snapshot,queuePuts};
+    });
+  }
+
+  /**
    * Material/photo remote merge: compute the next records, pending queue and
    * cursor from durable state, then commit once before exposing the result.
    * Finish is rejected by the planner pending sparse-cache integration.
@@ -184,5 +242,5 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
     blocked = true;
   }
 
-  return { open, edit, receive, receiveMetadata, acknowledge, sendPending, state, isBlocked, close };
+  return { open, edit, editRecords, receive, receiveMetadata, acknowledge, sendPending, state, isBlocked, close };
 }

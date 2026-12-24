@@ -117,6 +117,53 @@ const safeMetadata=await partialMetadata.session.sendPending(async items=>{
 assert.equal(safeMetadata.completed,true);
 assert.equal(partialMetadata.state.unsent.length,0);
 
+// C8 edit bridge: UI can prepare three Record kinds, then publish only after
+// the complete durable Snapshot + grouped queue transaction succeeds.
+const sharedEdit=fixture();
+await sharedEdit.session.open();
+const preparedFinish={finishId:'I-101-101',part:'wall',materialId:'M1'};
+const preparedMaterial={materialId:'M1',name:'edited'};
+const preparedPhoto={photoId:'P1',fileName:'after.jpg'};
+const edited=await sharedEdit.session.editRecords(1,[
+ {recordType:'finish',recordId:'I-101-101',operation:'set',record:preparedFinish,
+  meta:{relatedOperationId:'shared'}},
+ {recordType:'material',recordId:'M1',operation:'set',record:preparedMaterial,
+  meta:{relatedOperationId:'shared'}},
+ {recordType:'photo',recordId:'P1',operation:'set',record:preparedPhoto,
+  meta:{relatedOperationId:'shared'}}
+]);
+assert.equal(edited.snapshot.finishRecords[0].finishId,'I-101-101');
+assert.equal(edited.snapshot.materialRecords[0].name,'edited');
+assert.equal(edited.snapshot.photoRecords[0].fileName,'after.jpg');
+assert.equal(edited.unsent.length,3);
+assert.equal(edited.unsent.filter(e=>e.meta?.relatedOperationId==='shared').length,3);
+assert.equal(sharedEdit.state.revision,2);
+await sharedEdit.session.close();
+const sharedRestart=createC8ProjectSession('A',{durable:sharedEdit.durable});
+await sharedRestart.open();
+assert.equal(sharedRestart.state().snapshot.photoRecords[0].fileName,'after.jpg');
+await sharedRestart.close();
+
+const finishReset=fixture();
+await finishReset.session.open();
+await finishReset.session.editRecords(1,[{recordType:'finish',recordId:'I-101-602',
+ operation:'set',record:{finishId:'I-101-602',roomName:'temporary'}}]);
+const resetResult=await finishReset.session.editRecords(2,[{recordType:'finish',
+ recordId:'I-101-602',operation:'delete',
+ record:{finishId:'I-101-602',roomName:''}}]);
+assert.ok(resetResult.snapshot.finishRecords.some(e=>e.finishId==='I-101-602'),
+  'full local finish cell remains when its sparse cloud record is deleted');
+assert.equal(resetResult.unsent.find(e=>e.recordId==='I-101-602').operation,'delete');
+
+const invalidEdit=fixture();
+await invalidEdit.session.open();
+await assert.rejects(invalidEdit.session.editRecords(1,[
+ {recordType:'material',recordId:'M1',operation:'set',record:{materialId:'M1'}},
+ {recordType:'material',recordId:'M1',operation:'set',record:{materialId:'M1'}}
+]),/重複/);
+assert.equal(invalidEdit.state.revision,1);
+assert.equal(invalidEdit.session.isBlocked(),true);
+
 const source=readFileSync(new URL('../src/js/firestore/firestore-repository.js',import.meta.url),'utf8');
 const c8Start=source.indexOf('export function sendC8QueueBatch(entries = [])');
 const c8End=source.indexOf('async function commitRecordEntries(',c8Start);
