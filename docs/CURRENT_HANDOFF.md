@@ -892,6 +892,17 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ---
 
+### 【2026-12-24 C8全Recordの編集確定境界を統一（本スレッド担当／develop独立実装／通常画面未切替）】
+
+- **指示と作業対象**：ユーザー「うん続けていこう」により前回承認されたC8通常画面の保存・同期統一を継続。着手時にdevelopの`AGENTS.md`→`docs/DEVELOPMENT_RULES.md`→`CLAUDE.md`→`docs/CURRENT_HANDOFF.md`→`docs/TECHNICAL_OPERATIONS.md`を順に再取得し、直前のコミット`8e33de1670f37f2ce8741947ccd8dbe0da631d82`、Node22/24のCI成功を確認。GitHub読み書き・Actionsログ取得可。現行`.github/workflows/test-work.yml`はdevelop push時の自動テストのみで公開なし。レビュー・main公開、実業務Firestore/OneDriveへの書込・旧端末保存の削除は未承認。
+- **既存編集入口の確認**：`finish-table/finish-table-persistence.js`では疎Recordのset/deleteと仕上構造の関連キュー登録、`materials/material-list-persistence.js`では単件/複数建材Recordを未送信へ確定してからUI Store反映、`photos/photo-record-actions.js`・`photos/photo-completed-update.js`では写真Blobを個別IDBに保存後にメタデータと旧localStorage未送信キューを処理する。現行UIは依然として旧`project-store.js`の同期的全案件localStorage Snapshot保存と関連しているため、独立C8セッションを画面の一部にだけ有効化しない。
+- **今回の実装**：既存の`src/js/projects/project-c8-session-runtime.js`内に`editRecords(expectedRevision,entries)`を追加。`edit`の既存保存境界をそのまま使い、仕上表・建材・写真の複数Recordおよび関連Operation IDを案件/環境/Record ID照合後に1案件Snapshotへ適用して、未送信Queueのset/deleteと一緒に`durable.replace`の原子トランザクションで保存する。保存済み状態を返してからだけUIで表示更新・送信する前提。仕上表の疎Firestore削除はローカル完全仕上表からセルを物理削除せず初期値へ戻したRecordを渡す契約。建材/写真の物理削除はこの入口では扱わず明示拒否（論理削除はset tombstoneで扱う）。未知種別・二重ID・案件環境不一致・不正Operationは保存前に拒否。従来UIへの新経路有効化は未実施。既存`receive`の古いコメント（仕上未対応）も現在の実装に合わせて整理。
+- **検証**：`tests/project-c8-send-ack-v02220.mjs`へ、3 Recordを1グループで保存→再起動復元、finish初期値resetの疎delete、重複Recordの拒否を追加。初回CIは既存ACK専用の簡易保存fixtureがRecord更新を反映しないため`durable.replace`の保存結果照合で不合格。判定は緩和せずfixtureのatomic commitを`expectedAtomicCommit`で完整に対応し、コミット`58029a3b4ad60c1bdf5deaba05a40b0e42ca883d` の[Actions 51476807508](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51476807508)はNode22/24 completed/success。続いて`tests/record-persistence-atomic-v02215.mjs`でC5型の実模擬IndexedDBトランザクションへfinish/material/photoの関連3Recordを1回で確定し、再起動後のRecord+未送信とQuota abort時のSnapshot+Queue全件不変を検証。コミット`4a066cfd7badb0607585da406e4cb0ace2632f21`の[Actions 51476902450](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51476902450)はNode22/24 completed/success。初回実装`251978ca428e93a3d16ada1d816fa3feb43e13b5`は上記fixture由来のテスト失敗後修正済み。
+- **未完了・停止境界**：C8編集入口は**独立の保存APIとして実装・外部非接続自動テスト合格**。実際の仕上表/建材/写真 UI はいずれも旧`queueRelatedRecordsForProject`等へ接続されたまま。写真Blobとメタデータの同時トランザクション、仕上疎cacheとUI Store/Undo、案件新規作成・案件一覧・切替・再接続、受信cursor/ACKと画面表示を同じ非同期保存完了境界に統一する必要がある。旧同期APIの部分置換はデータ破損リスク（DEVELOPMENT_RULES 6.2(2)）のため停止。localStorage全案件保存停止・容量改善・C8完成は未達。実Firestore・OneDrive・iOS等の実機確認は未実施、review/current/main変更なし。次の段階では各UI操作の「変更前状態→Record編集計画→C8原子保存→Store反映→同期開始」を追跡して旧保存経路を一括解消し、未送信保護・通信断・再起動・容量不足・複数端末競合を検証してから実切替を行う。
+- **HANDOFF更新範囲**：本担当の新ブロックのみ追記。旧C8履歴と他担当ブロックは保存。
+
+---
+
 ### v0.2.2.19 C8前半 C5保存復元・切替準備ゲート（2026-12-18／本スレッド担当／承認済み・作業中）
 - **承認範囲**：直前提示したC8前半の変更点（旧localStorage全案件保存・未送信キュー・Firestore ACK/同期カーソルの実運用を維持し、C5 IndexedDB保存/再復元一致・未送信整合・途中競合・失敗で安全に切替保留とする読み取り専用条件を整備、連続編集・再起動・保存中断・容量障害・不整合を外部非接続で自動検証）についてユーザー「うんすすめていこうか」でdevelop実装・CIを承認。レビュー公開・本番公開・旧データ削除・localStorage書込停止・ACK/カーソル移管・Firebase/OneDriveへの試験書込は未承認。
 - **開始状態**：AGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSをdevelopから順に確認。develop `78d9e30af428528ade385fca705435356dea1fc0`（Actions 50214768748成功）、review/current `ece5b4c08fc3a81de49bf768855862779632007e` v0.2.2.18、main `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579` v0.2.2。GitHub読み取り/更新とActions結果・ログ取得可能。develop pushはNode22/24 CIのみで公開なし。
