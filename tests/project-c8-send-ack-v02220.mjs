@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createC8DurableProjectStore } from '../src/js/projects/project-c8-durable-store.js';
 import { createC8ProjectSession } from '../src/js/projects/project-c8-session-runtime.js';
 import { selectUnsentRetryEntries } from '../src/js/sync/unsent-queue.js';
+import { expectedAtomicCommit } from '../src/js/projects/project-atomic-reconciliation.js';
 const clone = v=>JSON.parse(JSON.stringify(v));
 const entry=(id,group='')=>({key:'A|material|'+id,projectId:'A',environment:'test',
  recordType:'material',recordId:id,operation:'set',record:{materialId:id,name:id},
@@ -15,15 +16,11 @@ function fixture(entries=[entry('M1')]){
  const persistence={
    async restore(){return clone(state);},
    async initialize(){throw Error('unexpected initialize');},
-   async commit(_id,{expectedRevision,queueAcks=[]}){
-     if(state.revision!==expectedRevision)throw Error('revision conflict');
+   async commit(_id,options){
+     if(state.revision!==options.expectedRevision)throw Error('revision conflict');
      if(failAck)throw Error('QuotaExceededError');
-     for(const ack of queueAcks){
-       const existing=state.unsent.find(x=>x.key===ack.key);
-       if(JSON.stringify(existing)!==JSON.stringify(ack))throw Error('ACK mismatch');
-     }
-     state.unsent=state.unsent.filter(x=>!queueAcks.some(a=>a.key===x.key));
-     state.revision++;
+     const next=expectedAtomicCommit(state,options);
+     state={revision:state.revision+1,snapshot:next.snapshot,unsent:next.unsent};
    },
    async listProjects(){return [];},
    async removeIfSynced(){throw Error('unexpected remove');}
