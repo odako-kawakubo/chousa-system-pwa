@@ -432,6 +432,53 @@ await assert.rejects(finishRestart.receive(openedFinish.revision,[{
 assert.deepEqual(await finishDurable.restore('C8-FINISH'),beforeFinishAbort,
   'failed finish receive cannot commit new data or cursor');
 assert.equal(finishRestart.isBlocked(),true);
+// C8 project-metadata receive uses the actual atomic IndexedDB store:
+// remote building additions and local metadata patches are one durable state.
+const metadataFactory=fakeIndexedDB(C8_PRIMARY_DB);
+const metadataDurable=createC8DurableProjectStore({
+  persistence:createAtomicRecordStore({idbFactory:metadataFactory,dbName:C8_PRIMARY_DB})
+});
+const initialMetadata={project:{projectId:'C8-META',environment:'test',
+  projectName:'before',buildings:{A:{name:'main'}},
+  boardSettings:{fontSize:12,label:'before'}},
+  finishRecords:restoreFinishRecordsFromSparse([]),
+  materialRecords:[],photoRecords:[],syncMeta:{recordCursors:{finish:0}}};
+await metadataDurable.initializeFromFirestore(initialMetadata);
+const metadataSession=createC8ProjectSession('C8-META',{durable:metadataDurable});
+await metadataSession.open();
+const metadataEdit=await metadataSession.edit(1,snapshot=>({
+  snapshot:{...snapshot,project:{...snapshot.project,projectName:'offline',
+    boardSettings:{...snapshot.project.boardSettings,label:'local'}}},
+  queuePuts:[{key:'C8-META|project|C8-META',projectId:'C8-META',
+    environment:'test',recordType:'project',recordId:'C8-META',operation:'set',
+    record:{projectName:'offline',boardSettings:{label:'local'}},
+    meta:{partialProjectMetadata:true}}]
+}));
+assert.equal(metadataEdit.state.revision,2);
+const metadataReceived=await metadataSession.receiveMetadata(2,{
+  projectId:'C8-META',environment:'test',projectName:'remote',
+  buildings:{B:{name:'second'}},boardSettings:{label:'remote',fontSize:20}
+});
+assert.equal(metadataReceived.state.snapshot.project.projectName,'offline');
+assert.equal(metadataReceived.state.snapshot.project.boardSettings.label,'local');
+assert.equal(metadataReceived.state.snapshot.project.boardSettings.fontSize,20);
+assert.ok(metadataReceived.state.snapshot.finishRecords.some(row=>row.buildingId==='B'));
+assert.deepEqual(metadataReceived.state.unsent,metadataEdit.state.unsent);
+await metadataSession.close();
+const metadataRestart=createC8ProjectSession('C8-META',{durable:metadataDurable});
+const metadataReloaded=await metadataRestart.open();
+assert.equal(metadataReloaded.snapshot.project.projectName,'offline');
+assert.ok(metadataReloaded.snapshot.finishRecords.some(row=>row.buildingId==='B'));
+assert.equal(metadataReloaded.unsent.length,1);
+const metadataSaved=await metadataDurable.restore('C8-META');
+metadataFactory.failNext();
+await assert.rejects(metadataRestart.receiveMetadata(metadataReloaded.revision,{
+  projectId:'C8-META',environment:'test',projectName:'should-not-persist',
+  buildings:{C:{name:'third'}}
+}),/simulated quota/);
+assert.deepEqual(await metadataDurable.restore('C8-META'),metadataSaved,
+  'failed metadata save cannot publish new buildings or remove pending data');
+assert.equal(metadataRestart.isBlocked(),true);
 const source=readFileSync(new URL('../src/js/projects/record-persistence-atomic.js',import.meta.url),'utf8');
 assert.doesNotMatch(source,/localStorage\.|firebase|firestore|acknowledgeUnsentEntries\(/);
 console.log('C5 atomic store: initialize, delta, queue/cursor single transaction, stale writer, ACK guard, rollback, offline reopen, isolation PASS');
