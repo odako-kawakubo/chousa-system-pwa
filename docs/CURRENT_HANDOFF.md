@@ -892,6 +892,15 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ---
 
+### 【2026-12-24 C8関連編集の送信単位・再起動通し検証（本スレッド担当／develop実装／通常画面未切替）】
+
+- **指示・範囲**：ユーザー「作業単位をもう少し大きく」「じゃあ作業進めて」により承認済みC8後半を継続。developのAGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSを順に確認。開始SHA `d3b2095fa89e3d7141b320a936da71a69b7d2c0f`。develop pushはCIのみで公開なし、GitHub読書きとActions取得が利用可能。
+- **実装・検証**：`project-c8-session-runtime.js`の複数Record編集で関連Operation IDを自動的に統一し、異なるIDを混ぜた操作・Firestoreの450書込上限を超える関連キューは保存前に拒否。既存のC5模擬IndexedDBを使い、Firestore全件由来の起動→3種Recordの同一トランザクション編集→圏外相当の再起動→小さなbatchSizeでも関連全件送信・ACK→遠隔受信とcursor原子保存→再起動復元→容量失敗時のロールバックを一続きで確認。送信専用fixtureでも関連ID自動付与・不一致・上限拒否を追加。初回の対象テストは送信順序を固定した期待値と変数名重複で失敗し、テストの期待を順序非依存に修正して合格（検証削除・緩和なし）。ローカル全回帰成功。
+- **反映とCI**：developコード・テストSHA `5c1168481a30d41ee4f175026da15853be65cb25`、[Actions 51482530051](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51482530051) Node.js 22・24ともcompleted/success。review/current・mainは変更なし、公開なし。実Firestore/OneDrive通信・実機未検証。
+- **未完了**：この通しテストはC8保存基盤内であり、通常画面の起動/編集/写真Blob/受信表示/案件切替には接続されていない。旧全案件localStorage書込停止・容量改善は未達。次は通常UIの同期Store契約・写真Blobの救済・Firestore受信適用を一体に書き換え、保存先が混在しない外部非接続回帰を合格させてから有効化する。旧保存の削除とレビュー/main公開は未承認。
+
+---
+
 ### 【2026-12-24 C8全Recordの編集確定境界を統一（本スレッド担当／develop独立実装／通常画面未切替）】
 
 - **指示と作業対象**：ユーザー「うん続けていこう」により前回承認されたC8通常画面の保存・同期統一を継続。着手時にdevelopの`AGENTS.md`→`docs/DEVELOPMENT_RULES.md`→`CLAUDE.md`→`docs/CURRENT_HANDOFF.md`→`docs/TECHNICAL_OPERATIONS.md`を順に再取得し、直前のコミット`8e33de1670f37f2ce8741947ccd8dbe0da631d82`、Node22/24のCI成功を確認。GitHub読み書き・Actionsログ取得可。現行`.github/workflows/test-work.yml`はdevelop push時の自動テストのみで公開なし。レビュー・main公開、実業務Firestore/OneDriveへの書込・旧端末保存の削除は未承認。
