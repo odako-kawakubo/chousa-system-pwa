@@ -5,7 +5,7 @@
 import { createC8DurableProjectStore } from './project-c8-durable-store.js';
 import { copy, keyForQueue, same } from './project-atomic-reconciliation.js';
 import { prepareUnsentBatch, selectUnsentRetryEntries } from '../sync/unsent-queue.js';
-import { planC8ReceivedRecords } from './project-c8-receive-plan.js';
+import { planC8ReceivedRecords, planC8ReceivedMetadata } from './project-c8-receive-plan.js';
 
 export function createC8ProjectSession(projectId, { durable = createC8DurableProjectStore() } = {}) {
   const id = String(projectId || '');
@@ -83,6 +83,18 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
         expectedRevision: before.revision
       });
       return {state, applied:plan.applied, skipped:plan.skipped};
+    });
+  }
+
+  /** Atomically apply remote project metadata before exposing it to the UI. */
+  function receiveMetadata(expectedRevision, remoteProject) {
+    return sequence(async before => {
+      if(expectedRevision!==before.revision)throw new Error('受信元の案件revisionが一致しません。');
+      const plan=planC8ReceivedMetadata(before.snapshot,before.unsent,remoteProject);
+      const state=await durable.replace({
+        snapshot:copy(plan.snapshot),queuePuts:[],expectedRevision:before.revision
+      });
+      return {state,addedBuildings:copy(plan.addedBuildings)};
     });
   }
 
@@ -172,5 +184,5 @@ export function createC8ProjectSession(projectId, { durable = createC8DurablePro
     blocked = true;
   }
 
-  return { open, edit, receive, acknowledge, sendPending, state, isBlocked, close };
+  return { open, edit, receive, receiveMetadata, acknowledge, sendPending, state, isBlocked, close };
 }

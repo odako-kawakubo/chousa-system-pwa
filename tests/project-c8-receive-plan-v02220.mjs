@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { planC8ReceivedRecords } from '../src/js/projects/project-c8-receive-plan.js';
+import { planC8ReceivedRecords, planC8ReceivedMetadata } from '../src/js/projects/project-c8-receive-plan.js';
 import { createC8DurableProjectStore } from '../src/js/projects/project-c8-durable-store.js';
 import { createC8ProjectSession } from '../src/js/projects/project-c8-session-runtime.js';
 import { restoreFinishRecordsFromSparse } from '../src/js/sync/finish-sparse-structure.js';
@@ -118,3 +118,33 @@ assert.deepEqual(memory.get('A'),saved,'capacity failure cannot advance cursor o
 assert.equal(retry.isBlocked(),true);
 await assert.rejects(()=>retry.close(),/閉じられません/);
 console.log('C8 receive planner: finish sparse structure and room carrier, material/photo merge, pending protection, cursor, rollback PASS');
+
+// Remote project metadata + local offline edits + new building: a single
+// pure snapshot plan, without modifying the underlying pending queue.
+const localProject={
+  projectId:'A',environment:'test',projectName:'offline-title',
+  buildings:{B:{name:'local-B'}},boardSettings:{label:'local'}
+};
+const metadataBaseline={...clone(snap),project:{
+  projectId:'A',environment:'test',projectName:'before',
+  buildings:{A:{name:'main'}},boardSettings:{label:'before',fontSize:12}
+}};
+const pendingMetadata={key:'A|project|A',projectId:'A',environment:'test',
+  recordType:'project',recordId:'A',operation:'set',
+  record:{projectName:localProject.projectName,buildings:localProject.buildings,
+    boardSettings:localProject.boardSettings},
+  meta:{partialProjectMetadata:true}};
+const remoteMetadata={projectId:'A',environment:'test',projectName:'cloud-title',
+  buildings:{C:{name:'remote-C'}},boardSettings:{label:'remote',fontSize:18}};
+const plannedMetadata=planC8ReceivedMetadata(metadataBaseline,[pendingMetadata],remoteMetadata);
+assert.equal(plannedMetadata.snapshot.project.projectName,'offline-title');
+assert.equal(plannedMetadata.snapshot.project.boardSettings.label,'local');
+assert.equal(plannedMetadata.snapshot.project.boardSettings.fontSize,18);
+assert.deepEqual(Object.keys(plannedMetadata.snapshot.project.buildings),['A','C','B']);
+assert.deepEqual(plannedMetadata.addedBuildings,['C','B']);
+assert.ok(plannedMetadata.snapshot.finishRecords.some(row=>row.buildingId==='B'));
+assert.ok(plannedMetadata.snapshot.finishRecords.some(row=>row.buildingId==='C'));
+assert.equal(metadataBaseline.project.projectName,'before');
+assert.equal(pendingMetadata.record.projectName,'offline-title');
+assert.throws(()=>planC8ReceivedMetadata(metadataBaseline,[],{projectId:'WRONG'}),/一致しません/);
+assert.throws(()=>planC8ReceivedMetadata(metadataBaseline,[],{environment:'production'}),/一致しません/);

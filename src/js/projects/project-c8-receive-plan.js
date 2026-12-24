@@ -123,3 +123,55 @@ export function planC8ReceivedRecords(snapshot, unsent, changes, advanceSyncMeta
   }
   return {snapshot:next,queuePuts:[...puts.values()],applied,skipped};
 }
+
+/**
+ * Plan a remote project metadata update without touching UI Stores. An unsent
+ * local project patch takes priority, including nested board settings and
+ * building descriptors. New declared buildings are materialized into the
+ * finish table before the one IndexedDB snapshot transaction.
+ */
+export function planC8ReceivedMetadata(snapshot, unsent, remote) {
+  const current=snapshot?.project;
+  const id=current?.projectId;
+  if(!id || !remote || typeof remote!=='object' || Array.isArray(remote) ||
+      (remote.projectId!==undefined && remote.projectId!==id) ||
+      (remote.environment!==undefined &&
+        (remote.environment==='test'?'test':'production')!==
+        (current.environment==='test'?'test':'production'))) {
+    throw new Error('C8受信した案件情報のID・環境区分が一致しません。');
+  }
+  if(!Array.isArray(unsent)) throw new Error('C8未送信データの形式が不正です。');
+  const localEntry=unsent.find(item=>item.projectId===id&&item.recordType==='project');
+  if(unsent.filter(item=>item.projectId===id&&item.recordType==='project').length>1 ||
+    (localEntry&&localEntry.operation!=='set'))throw new Error('C8案件情報の未送信状態が不正です。');
+  const patch=localEntry?.record||{};
+  if(!patch || typeof patch!=='object'||Array.isArray(patch))throw new Error('C8案件情報の未送信差分が不正です。');
+  const safeObject=value=>value && typeof value==='object'&&!Array.isArray(value)?value:{};
+  const incoming=copy(remote);
+  const next=copy(snapshot);
+  next.project={
+    ...current,...incoming,...copy(patch),
+    boardSettings:{
+      ...safeObject(current.boardSettings),
+      ...safeObject(incoming.boardSettings),
+      ...safeObject(patch.boardSettings)
+    },
+    buildings:{
+      ...safeObject(current.buildings),
+      ...safeObject(incoming.buildings),
+      ...safeObject(patch.buildings)
+    },
+    projectId:id,
+    environment:current.environment||'production'
+  };
+  const oldBuildingIds=Object.keys(safeObject(current.buildings));
+  const buildingIds=Object.keys(next.project.buildings);
+  const addedBuildings=buildingIds.filter(key=>!oldBuildingIds.includes(key));
+  if(addedBuildings.length) {
+    if(!Array.isArray(next.finishRecords))throw new Error('C8仕上表の保存データが不正です。');
+    next.finishRecords=restoreFinishRecordsFromSparse(
+      sparseFinishRecordsFromFull(next.finishRecords),buildingIds
+    );
+  }
+  return {snapshot:next,addedBuildings};
+}
