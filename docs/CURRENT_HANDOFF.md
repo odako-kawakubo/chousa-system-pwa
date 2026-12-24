@@ -892,6 +892,15 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ---
 
+### 【2026-12-25 C8に向けた通常画面の案件遷移・通知保存待ち（本スレッド担当／develop実装／C8未切替）】
+
+- **継続と現行状態**：ユーザー「おはよう」を前回のC8継続作業と照合。前日コードSHA `5c1168481a30d41ee4f175026da15853be65cb25` の[Actions 51482530051](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51482530051) Node22/24成功を確認。developのAGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSを確認し、develop pushはテストのみ、GitHub読書き・Actions取得可。レビュー/main公開と旧データ削除は未承認。
+- **通常画面の変更**：`project-session.js`の案件Snapshot保存・閉鎖をawait可能に変更。トップへの帰還、案件切替、新規作成前の保存、現在案件の削除前保存、JSON書き出し/読込、通信復帰・手動オフライン切替の呼び出し元も保存完了を待つ。保存失敗・Promise拒否・保存中の案件変更では閉鎖/切替/削除を進めない。トップ戻りの連続クリックは保存待ち中に抑止。`project-controller.js`の案件metadata受信時も保存後の画面更新を待ち、`project-record-persistence.js`のmetadata listenerを既存`createOrderedRealtimeChanges`に接続して連続通知を直列化。旧同期Snapshot・旧未送信キューの保存先は変更しない。
+- **検証と反映**：`tests/integration-shared.mjs`で遅延・失敗・拒否・案件変更中の閉鎖/切替とトップ戻りを検証。`tests/ordered-realtime-changes-v02220.mjs`でmetadata通知順序と購読停止を検証。旧同期API宣言を前提にしたテスト抽出は新非同期宣言に合わせて更新し、既存の保存失敗検証は保持。ローカル全回帰成功。develop `594a4acbfd09ccc2c447f1241174b67c73c0d7fc` の[Actions 51685118665](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51685118665)、後続 `57107c8bc4a2b36677239f06a9a21a0dedf163e5` の[Actions 51685520751](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51685520751) は双方Node22/24 completed/success。
+- **未完了**：通常UIは依然として旧localStorage正本。仕上表/建材/写真の編集確定、写真Blobとの復旧、Firestore受信とcursor/ACK、案件一覧・新規作成をC8セッションへ接続し、全経路の保存元を統一するまでC8正本を有効化しない。localStorage全案件書込停止・容量改善、実Firestore/OneDrive・実機検証は未実施。review/current・main変更なし。旧データ削除はしない。
+
+---
+
 ### 【2026-12-24 C8関連編集の送信単位・再起動通し検証（本スレッド担当／develop実装／通常画面未切替）】
 
 - **指示・範囲**：ユーザー「作業単位をもう少し大きく」「じゃあ作業進めて」により承認済みC8後半を継続。developのAGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSを順に確認。開始SHA `d3b2095fa89e3d7141b320a936da71a69b7d2c0f`。develop pushはCIのみで公開なし、GitHub読書きとActions取得が利用可能。
