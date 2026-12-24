@@ -903,6 +903,16 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ---
 
+### 【2026-12-24 C8通常画面の全編集経路照合・実切替安全停止（本スレッド担当／読み取り解析）】
+
+- **指示と確認**：ユーザー「続けていこう」を前回承認範囲「C8通常画面→IndexedDB原子保存→UI確定→Firestore送受信→案件切替の統合」の継続と照合。developの`AGENTS.md`→`docs/DEVELOPMENT_RULES.md`→`CLAUDE.md`→`docs/CURRENT_HANDOFF.md`→`docs/TECHNICAL_OPERATIONS.md`を定められた順に取得。develop HEAD `836b2a06078b9e8c7a26d809c147cd4c2d899597`・そのActions成功を確認し、GitHubのファイル読書き／Actions取得ツールが利用可能。現行`.github/workflows/test-work.yml`を確認、develop pushはCIのみで公開されない。
+- **今回の全編集入口追跡**：仕上表`finish-table-edit-session.js`の`completeCellEdit`・`commitBlurredEdit`は`finish-table-record-transaction.js`内`runRecordTransaction`でUI Storeを同期的に更新し、Undoもその場で確定。`finish-table-persistence.js`の`commitAddedFinishStructure`・`persistFinishStructureChange`は旧`queueRelatedRecordsForProject`と構造疎Record判定に依存。建材`material-list-persistence.js`の`setAndPersistMaterialRecord`・`commitMaterialRecordBatchDurably`は旧localStorageの未送信保存をawaitしてからStore公開、`commitMaterialRecordBatch`等は同期契約に依存。写真`photo-record-actions.js`と`photo-completed-update.js`は画像Blobの別IndexedDBと写真Recordのlocal queueの保存境界が分離し、先にUI Storeを変更する経路や後追い非同期送信もある。`project-session.js`の`openProjectSession`・`closeProjectSession`は旧`project-store.js`の同期的全案件保存契約を使用し、`project-controller.js`の起動/Firestore metadata/Realtime受信/カーソルも同様。C8の`editRecords`・`receive`・`receiveMetadata`・`sendPending`は独立実装済みだが、実UIの正本ではない。
+- **確定した実切替条件**：1. 各操作の`変更前状態→編集計画→C8 Snapshot+queue原子commit→UI Store/Undo確定→送信開始`を一貫させる。2. 仕上表の初期値戻し/行追加・建材一括・写真Blob+metadataの保存/救済、他端末の受信とfinish疎cacheを同一正本に整合する。3. 案件新規作成・一覧・起動/切替/閉じる、圏外再起動・旧未送信救済とRealtimeカーソル/ACKも新正本へ接続する。4. 旧localStorage全案件保存の停止は、すべての入口が新境界へ接続され、容量失敗・競合・再起動の回帰が合格した後に一括有効化する。
+- **停止理由・現在地**：DEVELOPMENT_RULES 6.2(2)に該当。現行の同期Store/Undoと非同期C8確定を画面単位で部分切替すると、保存失敗時の画面・未送信・カーソル・写真メタの乖離とデータ損失の危険があるため、**今回は通常UIに対するコード変更・切替を実施しない**。旧実装を残したまま別の共通入口を継ぎ足すのも禁止。必要なのはUI→保存→同期→切替の関連モジュールを一体として書き換えること。独立C8部品のテスト成功は現行UI切替の安全性を証明しない。レビュー/current・mainの更新、実Firestore/OneDrive書込、端末データ削除は未実施。C8実切替／容量改善は未達。
+- **今回の成果物**：読み取り解析と、この担当HANDOFFブロックの記録のみ。コード・テストの修正や自動テスト再実行はなし。他担当ブロックは保持する。
+
+---
+
 ### v0.2.2.19 C8前半 C5保存復元・切替準備ゲート（2026-12-18／本スレッド担当／承認済み・作業中）
 - **承認範囲**：直前提示したC8前半の変更点（旧localStorage全案件保存・未送信キュー・Firestore ACK/同期カーソルの実運用を維持し、C5 IndexedDB保存/再復元一致・未送信整合・途中競合・失敗で安全に切替保留とする読み取り専用条件を整備、連続編集・再起動・保存中断・容量障害・不整合を外部非接続で自動検証）についてユーザー「うんすすめていこうか」でdevelop実装・CIを承認。レビュー公開・本番公開・旧データ削除・localStorage書込停止・ACK/カーソル移管・Firebase/OneDriveへの試験書込は未承認。
 - **開始状態**：AGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSをdevelopから順に確認。develop `78d9e30af428528ade385fca705435356dea1fc0`（Actions 50214768748成功）、review/current `ece5b4c08fc3a81de49bf768855862779632007e` v0.2.2.18、main `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579` v0.2.2。GitHub読み取り/更新とActions結果・ログ取得可能。develop pushはNode22/24 CIのみで公開なし。
