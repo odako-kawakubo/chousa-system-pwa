@@ -881,6 +881,17 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 
 ---
 
+### 【2026-12-24 C8案件metadataの原子的受信・通常UI依存の再点検（本スレッド担当／develop／C8未完了）】
+
+- **指示・権限**：ユーザー「おはよう 続き行こうか」により、直前に合意したC8通常画面の保存・同期経路統一の継続を依頼。着手前にdevelopの`AGENTS.md`→`docs/DEVELOPMENT_RULES.md`→`CLAUDE.md`→`docs/CURRENT_HANDOFF.md`→`docs/TECHNICAL_OPERATIONS.md`を確認。開始develop HEAD `dd2603d1ffaef65504071f0201eae4ebb0665285`、Actions 51272871661 Node22/24成功。GitHub読書き手段とActionsログ取得可能、develop pushは自動テストのみ（公開なし）。
+- **追加したC8の実装**：`src/js/projects/project-c8-receive-plan.js`の純粋受信処理に`planC8ReceivedMetadata`を追加。Firestoreから受信した案件情報についてprojectIdとenvironment不一致を拒否し、IndexedDBで確定済みの案件情報・未送信project変更とマージする。案件名は未送信のローカル変更を優先。看板設定と棟一覧は既存のControllerの規則に沿ってネストした部分を統合し、新しく宣言された棟のfinish構造を既存`restoreFinishRecordsFromSparse`で復元する。旧localStorage・UI Store・Firestoreへ直接書き込まない。`src/js/projects/project-c8-session-runtime.js`に`receiveMetadata(expectedRevision,remoteProject)`を追加し、revisionを検査したうえで`durable.replace`をawaitし、案件metadata・仕上表構造・未送信queueを原子保存してから結果を返す。**通常Controllerのmetadata listenerにはまだ接続していない**。
+- **テスト**：`tests/project-c8-receive-plan-v02220.mjs`にmetadata受信の純粋計画テスト（ローカル案件名/看板設定優先、遠隔側看板設定・棟の追加、ID・環境区分不一致、原本不変）を追加。実装・単体テストコミット`4fe27bd412b3ff8306313487f8a1dffff2a7478d` の[Actions 51470852885](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51470852885)はNode22/24 completed/success。続けて`tests/record-persistence-atomic-v02215.mjs`へ実C5模擬IndexedDBトランザクションのメタデータ受信・B棟構造復元・未送信保持・圏外再起動・容量不足abort時の保存済みSnapshot不変を追加。コミット`1a5dd25b36cb84f1f382f8f5204a71024636f7b3` の[Actions 51470966687](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51470966687)もNode22/24 completed/success。すべて外部非接続であり実Firebaseや実端末の証明ではない。
+- **通常UIの依存調査**：現行`project-store.js`はlocalStorage全案件保存と同期的`persisted`戻り値を正本とし、`project-session.js`／`project-controller.js`の案件起動・終了・meta受信・cursor確定もこの契約に依存。仕上表の`finish-table-persistence.js`、建材`material-list-persistence.js`、写真`photo-record-actions.js`／`photo-completed-update.js`は旧`queueRelatedRecordsForProject`・`persist*ForProject`を経由し、その未送信キューは`sync/unsent-queue.js`のlocalStorage。写真本体・OneDriveの保存仕様は対象外。単独のUI編集入口だけをC8へ置換すると、画面Store・未送信・cursor・ACK・旧Snapshotが分岐する。現行同期的APIを「保存成功」と偽装しないこと。
+- **停止境界と次工程**：DEVELOPMENT_RULES 6.2(2)に従い、通常UIに対する**部分的なC8 live切替は引き続き停止**。実運用の保存先は旧localStorageのまま、C8全体・容量改善は未完了。既存C8独立sessionの編集/受信/metadata/送信ACKを、UI編集・案件切替・復旧と一緒に非同期確定する方式へ移す設計・回帰を継続する必要がある。次は複数編集入口を共通境界へ統合する変更点を特定し、仕上表/建材/写真、受信/cursor、案件meta、起動/閉じるの全部が新経路を使うことを確認した上で旧localStorage全件書込を止める。旧データ削除・公開・実Firestoreテストは未承認かつ未実施。review/current・main変更なし。
+- **HANDOFF変更範囲**：この担当の作業ブロックのみ追加。過去履歴・他の担当ブロックは保持。
+
+---
+
 ### v0.2.2.19 C8前半 C5保存復元・切替準備ゲート（2026-12-18／本スレッド担当／承認済み・作業中）
 - **承認範囲**：直前提示したC8前半の変更点（旧localStorage全案件保存・未送信キュー・Firestore ACK/同期カーソルの実運用を維持し、C5 IndexedDB保存/再復元一致・未送信整合・途中競合・失敗で安全に切替保留とする読み取り専用条件を整備、連続編集・再起動・保存中断・容量障害・不整合を外部非接続で自動検証）についてユーザー「うんすすめていこうか」でdevelop実装・CIを承認。レビュー公開・本番公開・旧データ削除・localStorage書込停止・ACK/カーソル移管・Firebase/OneDriveへの試験書込は未承認。
 - **開始状態**：AGENTS→DEVELOPMENT_RULES→CLAUDE→CURRENT_HANDOFF→TECHNICAL_OPERATIONSをdevelopから順に確認。develop `78d9e30af428528ade385fca705435356dea1fc0`（Actions 50214768748成功）、review/current `ece5b4c08fc3a81de49bf768855862779632007e` v0.2.2.18、main `e92e9659ca87414e7d04bf5f19f68c9a3bd8e579` v0.2.2。GitHub読み取り/更新とActions結果・ログ取得可能。develop pushはNode22/24 CIのみで公開なし。
