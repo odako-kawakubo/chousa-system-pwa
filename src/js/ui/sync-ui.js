@@ -7,8 +7,8 @@
  *   バッチ失敗時は自動継続せず、再送するか閉じるかをユーザーへ返す。
  */
 import { getSyncStatus, subscribeSyncStatus } from '../sync/sync-status.js';
-import { getCurrentProject, getLocalSnapshotWriteError, subscribe as subscribeProjects } from '../projects/project-store.js';
-import { measureDeviceStorage, measureLocalStorage } from '../projects/device-storage-usage.js';
+import { getCurrentProject, getProject, getProjectList, getLocalSnapshotWriteError, subscribe as subscribeProjects } from '../projects/project-store.js';
+import { measureDeviceStorage } from '../projects/device-storage-usage.js';
 import { listCleanupCandidates, inspectCleanupCandidate, cleanLocalProject } from '../projects/project-storage-cleanup.js';
 import {
   retryUnsentForProject,
@@ -27,7 +27,6 @@ let storageCleanupRunning = false;
 let storageWarningCheckAt = 0;
 const storageWarningShown = new Set();
 const storageErrorWarningShown = new Set();
-const STORAGE_LOCAL_WARNING_BYTES = 3 * 1024 * 1024;
 const STORAGE_ORIGIN_WARNING_RATIO = 0.8;
 
 function communicationLabel(status) {
@@ -142,19 +141,14 @@ async function refreshStorageUsage() {
       ? '端末への保存に失敗しました。未送信写真が残っている可能性があります。アプリの削除・データ消去をせず、送信状況を確認した上で不要な過去案件を整理してください。'
       : '';
   }
-  const report = await measureDeviceStorage();
+  const projectEntries = getProjectList().filter((project) => !project.isSample).map((project) => getProject(project.projectId));
+  const report = await measureDeviceStorage(projectEntries);
   const lines = [
-    `localStorage全体: ${readableBytes(report.local.totalBytes)}`,
-    ...report.local.entries.slice(0, 12).map((entry) => `  ${entry.key}: ${readableBytes(entry.bytes)}`),
-    `案件Snapshotの内訳 (${report.local.projects.length}件):`,
-    ...report.local.projects.slice(0, 20).flatMap((entry) => [
+    `端末の案件データ (${report.projects.length}件): ${readableBytes(report.projects.reduce((sum, entry) => sum + entry.bytes, 0))}`,
+    ...report.projects.slice(0, 20).flatMap((entry) => [
       `  ${entry.projectId}: ${readableBytes(entry.bytes)} (仕上${entry.finishCount}・建材${entry.materialCount}・写真${entry.photoCount})`,
       `    案件情報: ${readableBytes(entry.parts.project)} / 仕上表: ${readableBytes(entry.parts.finish)} / 建材: ${readableBytes(entry.parts.material)}`,
       `    写真Record: ${readableBytes(entry.parts.photo)} / 同期情報: ${readableBytes(entry.parts.sync)} / その他・JSON構造: ${readableBytes(entry.parts.other)}`,
-      entry.sparse
-        ? `    仕上表の疎保存試算: ${entry.finishCount}件 → ${entry.sparse.recordCount}件、${readableBytes(entry.parts.finish)} → ${readableBytes(entry.sparse.bytes)}（削減見込み ${readableBytes(entry.sparse.potentialSavings)}）`
-        : '    仕上表の疎保存試算: 計算不可',
-      '    ※試算は既存のFirestore疎保存ルールを使用。端末Snapshotの復元安全性は未検証。',
       `    写真Record項目別分析 (${entry.photoDetail.recordCount}件):`,
       ...entry.photoDetail.categories.map((part) => `      ${part.name}: ${readableDetailBytes(part.bytes)}`),
       `      JSON構造: ${readableDetailBytes(entry.photoDetail.structuralBytes)}`,
@@ -167,6 +161,8 @@ async function refreshStorageUsage() {
     `IndexedDB写真Blob: ${readableBytes(report.photos.blobBytes)} / ${report.photos.count}件`,
     ...((report.photos.projects || []).slice(0, 20).map((entry) =>
       `  ${entry.projectId}: ${readableBytes(entry.bytes)} / ${entry.count}件`)),
+    `localStorage（設定・旧保存の残り）: ${readableBytes(report.local.totalBytes)}`,
+    ...report.local.entries.slice(0, 5).map((entry) => `  ${entry.key}: ${readableBytes(entry.bytes)}`),
     report.browser ? `ブラウザのオリジン全体: ${readableBytes(report.browser.usage)} / 上限目安 ${readableBytes(report.browser.quota)}` : 'ブラウザ全体の見積値: 利用不可'
   ];
   if (report.local.error) lines.push(`localStorage計測エラー: ${report.local.error}`);
@@ -302,9 +298,7 @@ async function maybeShowStorageWarning() {
   storageWarningCheckAt = Date.now();
   let warn = false;
   try {
-    const local = measureLocalStorage();
-    warn ||= local.totalBytes >= STORAGE_LOCAL_WARNING_BYTES;
-    if (!warn && navigator.storage?.estimate) {
+    if (navigator.storage?.estimate) {
       const estimate = await navigator.storage.estimate();
       if (estimate.quota > 0) warn = estimate.usage / estimate.quota >= STORAGE_ORIGIN_WARNING_RATIO;
     }

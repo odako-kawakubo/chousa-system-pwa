@@ -39,6 +39,7 @@ import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-f
 import { restoreFinishRecordsFromSparse, sparseFinishRecordsFromFull } from './finish-sparse-structure.js';
 import { getProject, saveProjectSnapshotWithStatus } from '../projects/project-store.js';
 import { canUseFirestoreForProject, isProjectManualOffline } from './sync-status.js';
+import { registerLocalDataSource, markLocalDataDirty, flushLocalData } from '../local-data/local-persistence.js';
 
 let writeChain = Promise.resolve();
 let relatedOperationSequence = 0;
@@ -54,7 +55,6 @@ function nextRelatedOperationId(projectId) {
 }
 const knownFinishRecordsByProject = new Map();
 const knownFinishBaselineProjects = new Set();
-const FINISH_SPARSE_CACHE_KEY = 'chousa-finish-sparse-cache-v0162h';
 
 /**
  * 案件情報からFirestore同期に必要なenvironment情報を作る。sample案件や同期対象外案件の判定もここで共通化する。
@@ -79,51 +79,39 @@ function enqueue(run) {
   return next;
 }
 
-/**
- * finishの疎構造cacheをローカル保存から読み込む。全セルを常時保持せず必要Recordだけ復元するために使う。
- */
-function loadSparseCache() {
-  try {
-    const stored = localStorage.getItem(FINISH_SPARSE_CACHE_KEY);
-    if (stored === null) return;
-    const raw = JSON.parse(stored);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid finish sparse cache');
-    Object.entries(raw).forEach(([projectId, records]) => {
-      if (!Array.isArray(records)) throw new Error('Invalid finish sparse cache records');
+/** finishの疎構造cache（Firestoreで確認済みの控え）を端末保存と結び付ける。 */
+registerLocalDataSource('sparse', {
+  hydrate(saved) {
+    Object.entries(saved).forEach(([projectId, records]) => {
       const map = new Map();
       records.forEach((record) => {
         const finishId = String(record?.finishId || record?.id || '');
         if (finishId) map.set(finishId, { ...record, finishId });
       });
       knownFinishRecordsByProject.set(projectId, map);
-      knownFinishBaselineProjects.add(String(projectId));
+      knownFinishBaselineProjects.add(projectId);
     });
-  } catch {
-    // 壊れた補助cacheはbaselineとして使わず、次回finish full取得へフォールバックする。
-    knownFinishRecordsByProject.clear();
-    knownFinishBaselineProjects.clear();
+  },
+  read(projectId) {
+    if (!knownFinishBaselineProjects.has(projectId)) return null;
+    return [...(knownFinishRecordsByProject.get(projectId)?.values() || [])];
+  },
+  drop(projectId) {
+    knownFinishRecordsByProject.delete(projectId);
+    knownFinishBaselineProjects.delete(projectId);
   }
-}
+});
 
-/**
- * 現在のfinish疎構造cacheをローカルへ保存する。オフライン復元用。
- */
-function persistSparseCache() {
+/** 疎構造cacheの変更を端末保存へ登録する。 */
+function persistSparseCache(projectId) {
   try {
-    const payload = {};
-    knownFinishBaselineProjects.forEach((projectId) => {
-      const map = knownFinishRecordsByProject.get(projectId);
-      payload[projectId] = map ? [...map.values()] : [];
-    });
-    localStorage.setItem(FINISH_SPARSE_CACHE_KEY, JSON.stringify(payload));
+    markLocalDataDirty(projectId, 'sparse');
     return true;
   } catch (error) {
     console.warn('finish疎保存cacheを端末へ保存できませんでした。', error);
     return false;
   }
 }
-
-loadSparseCache();
 
 /**
  * 案件ごとの既知finish Record mapを返す。Realtime差分を受けた時の追加/更新/削除判定に使う。
@@ -146,7 +134,7 @@ export function setKnownFinishRecords(projectId, records = []) {
   const id = String(projectId || '');
   knownFinishRecordsByProject.set(id, map);
   knownFinishBaselineProjects.add(id);
-  return persistSparseCache();
+  return persistSparseCache(id);
 }
 
 export function hasKnownFinishBaseline(projectId) {
@@ -176,7 +164,7 @@ export function applyKnownFinishChange(projectId, change) {
   if (!id) return true;
   if (change.changeType === 'removed' || change.operation === 'delete') map.delete(id);
   else if (change.record) map.set(id, { ...change.record, finishId: id });
-  return persistSparseCache();
+  return persistSparseCache(String(projectId || ''));
 }
 
 function applyCommittedFinishEntries(projectId, entries = []) {
@@ -198,7 +186,7 @@ function applyCommittedFinishEntries(projectId, entries = []) {
     }
   });
 
-  if (changed) persistSparseCache();
+  if (changed) persistSparseCache(String(projectId || ''));
 }
 
 function applyRetryResultToKnownFinish(projectId, result) {
@@ -762,7 +750,7 @@ export function restoreLocalProjectSnapshotWithUnsent(target) {
  * Ensure the complete, newest queued state has a durable offline Snapshot.
  * Firestore acknowledgement must never erase the last recovery copy first.
  */
-function persistQueuedSnapshotBeforeAck(entries = []) {
+async function persistQueuedSnapshotBeforeAck(entries = []) {
   const projectIds = new Set(entries.map((item) => String(item.projectId || '')));
   for (const projectId of projectIds) {
     const original = getProject(projectId);
@@ -781,6 +769,7 @@ function persistQueuedSnapshotBeforeAck(entries = []) {
     if (!saved.persisted) {
       throw new Error('同期済みデータを端末へ保存できませんでした。未送信データを保持します。');
     }
+    await flushLocalData(projectId);
   }
 }
 

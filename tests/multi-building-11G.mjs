@@ -8,6 +8,7 @@ import { nextBuildingId, makeBuildingDefinition, reportBuildingName } from '../s
 import { computeFinishId } from '../src/js/records/finish-record.js';
 import { restoreFinishRecordsFromSparse } from '../src/js/sync/finish-sparse-structure.js';
 import { putUnsent, listUnsent, removeUnsent, removeUnsentIfMatching } from '../src/js/sync/unsent-queue.js';
+import { startMemoryLocalData } from './helpers/start-memory-local-data.mjs';
 
 let passed = 0;
 function test(title, callback) {
@@ -22,6 +23,7 @@ globalThis.localStorage = {
   setItem: (key, value) => memory.set(key, value),
   removeItem: (key) => memory.delete(key)
 };
+await startMemoryLocalData();
 
 test('棟名称は登録名を優先し、未設定はA棟/B棟を返す', () => {
   const project = { buildings:{ A:{name:'本館',order:1}, B:{name:'別館',order:2}, C:{name:'',order:3} } };

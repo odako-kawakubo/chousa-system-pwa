@@ -297,7 +297,7 @@ async function uploadOneVariant(project, binding, entry) {
     }
 
     // Persist a receipt in IndexedDB before touching photoRecord/queue.
-    // If queue/localStorage later fails, retry only the metadata settlement.
+    // If the metadata save later fails, retry only the metadata settlement.
     if (!existingReceipt) {
       await rememberVerifiedPhotoUpload(entry.photoId, entry.variant, {
         expectedRevision: entry.revision || '',

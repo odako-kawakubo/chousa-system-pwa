@@ -171,7 +171,7 @@ async function createNewProject() {
     const snapshot = await createTemporaryProjectSnapshot({ projectName, address });
     if (!snapshot?.project?.projectId) throw new Error('案件を作成できませんでした。');
     closeModal('newProjectModal');
-    openProjectPage(snapshot.project.projectId);
+    await openProjectPage(snapshot.project.projectId);
   } catch (error) {
     showNewProjectStatus(error?.message || '新規案件を作成できませんでした。', 'warn');
   } finally {
@@ -199,14 +199,14 @@ function bindHomeEvents() {
 
   document.getElementById('homeLocalProjectList')?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-home-local-project-id]');
-    if (button) openProjectPage(button.dataset.homeLocalProjectId);
+    if (button) void openProjectPage(button.dataset.homeLocalProjectId);
   });
 
-  document.getElementById('homeOpenSampleButton')?.addEventListener('click', () => openProjectPage(sampleProject.projectId));
+  document.getElementById('homeOpenSampleButton')?.addEventListener('click', () => void openProjectPage(sampleProject.projectId));
   document.getElementById('homeOpenTutorialButton')?.addEventListener('click', () => {
     resetTutorialProjectSnapshot();
     requestTutorialAutoStart();
-    openProjectPage(TUTORIAL_PROJECT_ID);
+    void openProjectPage(TUTORIAL_PROJECT_ID);
   });
 
   document.getElementById('homeReconnectMicrosoftButton')?.addEventListener('click', async (event) => {

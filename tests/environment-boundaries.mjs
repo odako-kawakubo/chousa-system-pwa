@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createFakeLocalData, compileUnsentQueue } from './helpers/fake-local-data.mjs';
 import { createTemporaryProject,createFormalProjectFromOneDrive } from '../src/js/projects/project-factory.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 function fn(source,name){
@@ -74,10 +75,7 @@ assert.equal(createTemporaryProject({projectName:'fixture',address:'fixture',dev
 assert.equal(createFormalProjectFromOneDrive({projectNo:'TEST-OFFLINE',projectName:'fixture'}).environment,'production');
 
 // 同じIDのproduction/test未送信を混ぜないこと。別IDは必須の運用前提。
-let raw=null;
-const queue=new Function('localStorage',read('src/js/sync/unsent-queue.js').replace(/^export /gm,'')+';return {putUnsent,listUnsent};')({
-  getItem:()=>raw,setItem:(_k,v)=>{raw=v;}
-});
+const queue=compileUnsentQueue(['putUnsent','listUnsent'],createFakeLocalData());
 const entry={projectId:id,recordType:'material',recordId:'R',record:{name:'fixture'}};
 queue.putUnsent({...entry,environment:'test'});
 assert.throws(()=>queue.putUnsent({...entry,environment:'production'}),/環境区分が一致しません/);

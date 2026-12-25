@@ -2,20 +2,20 @@
  * src/js/projects/project-store.js
  *
  * 端末内の案件一覧と、案件ごとの3レコードSnapshot・同期メタ情報を保持する。
- * Firestoreを正本としつつ、案件切替・圏外継続・再起動後の復元に必要な
- * 端末内SnapshotをlocalStorageへ保存する。
+ * Firestoreを正本としつつ、案件切替・圏外継続・再起動後の復元に必要な端末内Snapshotを持つ。
+ * ここはメモリ上のデータを管理し、IndexedDBへの書込は local-data/local-persistence.js が行う。
+ * persisted: true は「保存対象として受け付けた」こと。保存完了は flushLocalData() で待つ。
  */
 
 import { sampleProject, formatSampleProjectName } from '../demo/sample-project.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
-
-const LOCAL_PROJECTS_KEY = 'chousa-local-projects-v0161b';
+import {
+  registerLocalDataSource, markLocalDataDirty, flushLocalData, getLocalDataError, subscribeLocalDataStatus
+} from '../local-data/local-persistence.js';
 
 let currentProject = null;
 let projects = new Map();
 const listeners = [];
-let localSnapshotWriteError = null;
-let localSnapshotReadError = null;
 
 function cloneRecords(records = []) {
   return records.map((record) => ({
@@ -36,72 +36,25 @@ function cloneEntry(entry) {
   };
 }
 
-function loadLocalProjects() {
+function persistProject(projectId, source = 'unspecified') {
   try {
-    const raw = localStorage.getItem(LOCAL_PROJECTS_KEY);
-    const saved = raw === null ? [] : JSON.parse(raw);
-    if (!Array.isArray(saved)) throw new Error('案件一覧の形式が不正です。');
-    const restored = new Map();
-    for (const entry of saved) {
-      const id = entry?.project?.projectId;
-      if (typeof id !== 'string' || !id) throw new Error('案件IDが不正です。');
-      if (entry.project.isSample) continue;
-      if (restored.has(id)) throw new Error('案件IDが重複しています。');
-      for (const [type, field] of [
-        ['finishRecords', 'finishId'], ['materialRecords', 'materialId'], ['photoRecords', 'photoId']
-      ]) {
-        if (!Array.isArray(entry[type])) throw new Error(type + 'の形式が不正です。');
-        const ids = entry[type].map(record => record?.[field]);
-        if (ids.some(value => typeof value !== 'string' || !value)
-          || new Set(ids).size !== ids.length) throw new Error(type + 'のIDが不正です。');
-      }
-      restored.set(id, cloneEntry(entry));
-    }
-    projects = restored;
-  } catch (error) {
-    // 読込失敗を「空の案件一覧」として保存すると旧データを上書きする。
-    // この起動中は旧Snapshotを保持し、通常保存・同期位置の前進を止める。
-    localSnapshotReadError = error?.message || String(error);
-    localSnapshotWriteError = { source: 'load-local-projects', message: localSnapshotReadError, at: new Date().toISOString() };
-    syncDiagnosticLog('LOCAL_SNAPSHOT_LOAD_ERROR', { message: localSnapshotReadError });
-  }
-}
-
-function persistLocalProjects(source = 'unspecified') {
-  try {
-    if (localSnapshotReadError) throw new Error('端末Snapshotを読み取れませんでした: ' + localSnapshotReadError);
-    const payload = Array.from(projects.values())
-      .filter((entry) => !entry.project?.isSample)
-      .map(cloneEntry);
-    localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(payload));
-    localSnapshotWriteError = null;
-    syncDiagnosticLog('LOCAL_SNAPSHOT_PERSIST_OK', {
-      source,
-      projects: payload.map((entry) => ({
-        projectId: entry.project?.projectId || '',
-        finishCount: entry.finishRecords?.length || 0,
-        materialCount: entry.materialRecords?.length || 0,
-        photoCount: entry.photoRecords?.length || 0
-      }))
-    });
+    markLocalDataDirty(projectId, 'snapshot');
     return true;
   } catch (error) {
-    localSnapshotWriteError = { source, message: error?.message || String(error), at: new Date().toISOString() };
-    syncDiagnosticLog('LOCAL_SNAPSHOT_PERSIST_ERROR', { source, message: error?.message || String(error) });
+    syncDiagnosticLog('LOCAL_SNAPSHOT_PERSIST_ERROR', { source, projectId, message: error?.message || String(error) });
     return false;
   }
 }
 
-/** The last local snapshot error, used by the storage warning UI. */
+/** 端末への保存・読込の直近エラー。容量警告などの表示に使う。 */
 export function getLocalSnapshotWriteError() {
-  return localSnapshotWriteError ? { ...localSnapshotWriteError } : null;
+  return getLocalDataError();
 }
 
 function notify() {
   listeners.slice().forEach((callback) => callback(getCurrentProject(), getProjectList()));
 }
 
-loadLocalProjects();
 projects.set(sampleProject.projectId, {
   project: { ...sampleProject },
   finishRecords: [],
@@ -109,6 +62,19 @@ projects.set(sampleProject.projectId, {
   photoRecords: [],
   syncMeta: {}
 });
+
+registerLocalDataSource('snapshot', {
+  hydrate(entries) {
+    entries.forEach((entry) => projects.set(entry.project.projectId, cloneEntry(entry)));
+    notify();
+  },
+  read(projectId) {
+    const entry = projects.get(projectId);
+    return entry && !entry.project.isSample ? entry : null;
+  }
+});
+// 保存エラーの発生・解消を、案件表示と同じ経路で画面へ伝える。
+subscribeLocalDataStatus(() => notify());
 
 export function getCurrentProject() {
   return currentProject ? { ...currentProject } : null;
@@ -162,7 +128,7 @@ function saveProjectSnapshotInternal({
     photoRecords: cloneRecords(photoRecords),
     syncMeta: { ...(previous?.syncMeta || {}), ...(syncMeta || {}) }
   });
-  const persisted = project.isSample ? true : persistLocalProjects(source);
+  const persisted = project.isSample ? true : persistProject(project.projectId, source);
   if (!persisted) {
     if (previous) projects.set(project.projectId, previous);
     else projects.delete(project.projectId);
@@ -192,18 +158,35 @@ export function saveProjectSnapshot(options) {
 }
 
 /**
- * 削除・統合など、端末永続化の成功確認が必要な重要操作向け入口。
- * Snapshot本体とlocalStorage永続化結果を同時に返す。
+ * 保存を受け付けられたかどうかも必要な操作向けの入口。
  */
 export function saveProjectSnapshotWithStatus(options) {
   return saveProjectSnapshotInternal(options);
 }
 
-/** Operations requiring a durable snapshot must not continue on storage failure. */
-export function requireProjectSnapshot(options) {
-  const result = saveProjectSnapshotWithStatus(options);
+/** 端末への保存が完了したことまで確認する。 */
+export async function saveProjectSnapshotDurably(options) {
+  const result = saveProjectSnapshotInternal(options);
+  if (!result.persisted || options?.project?.isSample) return result;
+  try {
+    await flushLocalData(options.project.projectId);
+    return result;
+  } catch (error) {
+    return { ...result, persisted: false, error };
+  }
+}
+
+/** 端末への保存が完了しなければ、先へ進めない操作で使う。 */
+export async function requireProjectSnapshot(options) {
+  const id = String(options?.project?.projectId || '');
+  const previous = projects.get(id);
+  const result = await saveProjectSnapshotDurably(options);
   if (!result.persisted) {
-    const error = new Error('案件データの端末保存に失敗しました。端末の保存状態を確認してください。');
+    if (previous) projects.set(id, previous);
+    else projects.delete(id);
+    persistProject(id, 'require-snapshot-rollback');
+    notify();
+    const error = new Error('案件データの端末保存に失敗しました。端末の保存状態を確認してください。', { cause: result.error });
     error.name = 'ProjectSnapshotStorageError';
     throw error;
   }
@@ -224,7 +207,7 @@ export function updateProjectFieldsWithStatus(projectId, patch = {}) {
   if (currentProject?.projectId === id) currentProject = { ...nextProject };
   const persisted = nextProject.isSample
     ? true
-    : persistLocalProjects('project-fields-update');
+    : persistProject(id, 'project-fields-update');
 
   if (!persisted) {
     entry.project = previousProject;
@@ -263,7 +246,7 @@ export function updateProjectSyncMetaWithStatus(projectId, patch = {}) {
 
   const persisted = entry.project?.isSample
     ? true
-    : persistLocalProjects('sync-meta-update');
+    : persistProject(id, 'sync-meta-update');
 
   if (!persisted) {
     entry.syncMeta = previousSyncMeta;
@@ -285,28 +268,23 @@ export function updateProjectSyncMeta(projectId, patch = {}) {
   return updateProjectSyncMetaWithStatus(projectId, patch).syncMeta;
 }
 
-/** 容量整理用。案件Snapshotの削除保存に失敗したら元に戻す。 */
-export function removeProjectWithStatus(projectId) {
+/** 案件を端末から消す。保存に失敗したら元に戻す。 */
+export async function removeProjectWithStatus(projectId) {
   const id = String(projectId || '');
   if (!id || id === sampleProject.projectId) return { removed: false, persisted: false };
   const original = projects.get(id);
   if (!original) return { removed: false, persisted: false };
   projects.delete(id);
-  const persisted = persistLocalProjects('storage-cleanup-project-remove');
-  if (!persisted) projects.set(id, original);
+  let persisted = original.project?.isSample || persistProject(id, 'project-remove');
+  if (persisted) {
+    try { await flushLocalData(id); } catch { persisted = false; }
+  }
+  if (!persisted) {
+    projects.set(id, original);
+    persistProject(id, 'project-remove-rollback');
+  }
   notify();
   return { removed: persisted, persisted };
-}
-
-export function removeProject(projectId) {
-  const id = String(projectId || '');
-  if (!id || id === sampleProject.projectId) return false;
-  const deleted = projects.delete(id);
-  if (deleted) {
-    persistLocalProjects('project-remove');
-    notify();
-  }
-  return deleted;
 }
 
 export function ensureProject(project) {

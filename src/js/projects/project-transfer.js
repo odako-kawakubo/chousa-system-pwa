@@ -239,11 +239,11 @@ async function importProjectFile(file) {
 
     // Commit the complete queue first, without deleting the old local entries.
     // If the subsequent Snapshot write fails, restore the original queue.
-    // An interruption between these writes still leaves all pending changes durable.
+    // 未送信と案件は、次の端末保存で1回にまとめて確定する。
     replaceUnsentForProject(projectId, [...incomingPending, ...localPending]);
     let imported;
     try {
-      imported = requireProjectSnapshot({
+      imported = await requireProjectSnapshot({
         project: { ...payload.project, projectId, isSample: false },
         finishRecords,
         materialRecords,

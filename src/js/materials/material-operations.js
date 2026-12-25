@@ -91,7 +91,7 @@ function captureOperationSnapshot() {
 
 /**
  * 重要操作の端末Snapshot保存に失敗した場合、3Storeとproject-store上の案件Snapshotを
- * 操作前へ戻す。localStorageへの書き込み自体が失敗した場合でも、少なくとも現在の
+ * 操作前へ戻す。端末への保存を受け付けられない場合でも、少なくとも現在の
  * メモリ状態が「失敗した操作後」のまま残らないようにする。
  */
 function rollbackOperationSnapshot(snapshot, source) {
@@ -116,7 +116,7 @@ function rollbackOperationSnapshot(snapshot, source) {
  * 削除・統合・再登録のような複数Record重要操作は、Firestore保存より先に
  * 完成済み3Storeを端末Snapshotへ即保存する。
  * 通常の1セル編集までproject-store保存へ寄せる意図ではない。
- * 重要操作ではlocalStorage永続化まで成功したことを確認し、失敗時は
+ * 端末への保存を受け付けられたことを確認し、失敗時は
  * 操作前Snapshotへ戻してから、Firestore保存へ進まず操作失敗として返す。
  */
 function saveOperationLocalSnapshot(source, before) {

@@ -7,7 +7,7 @@ import {
   getProject,
   getProjectList,
   formatProjectLabel,
-  removeProject,
+  removeProjectWithStatus,
   subscribe
 } from './project-store.js';
 import { createTemporaryProjectSnapshot } from './project-creation.js';
@@ -144,10 +144,12 @@ async function deleteProject(projectId) {
     }
     clearUnsentForProject(id);
     clearProjectBoardSettings(id);
-    removeProject(id);
+    if (!(await removeProjectWithStatus(id)).persisted) {
+      throw new Error('案件の削除を端末へ保存できませんでした。');
+    }
     if (current?.projectId === id) {
       activateProjectSyncStatus('');
-      openHomePage();
+      await openHomePage();
       return;
     }
     renderProjectList();

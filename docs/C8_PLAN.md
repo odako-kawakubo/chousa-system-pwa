@@ -1,7 +1,7 @@
 # C8 接続計画
 
 作成：2026-12-25　Claude　対象：develop `685efebd`（v0.2.2.20、12/25 9:48）
-状態：**2026-12-25 ユーザー承認済み。** 段階A→Bの順に実装する。レビュー公開・本番公開は別途承認が必要。
+状態：**実装と自動テストまで完了（v0.2.2.21）。** 実機確認・レビュー公開・本番公開はまだ。
 
 ## 1. ゴール
 
@@ -9,11 +9,13 @@
 
 完了とみなすのは、次のすべてを満たしたとき。部品のテスト合格は進捗に数えない。
 
-- [ ] 通常の画面で編集・受信・再起動をしても、2章の3種類の案件データがlocalStorageへ書かれない（看板設定の小さな控えや端末設定は対象外）
-- [ ] アプリを閉じて圏外で開き直しても、編集と未送信が残っている
-- [ ] 旧版から更新した端末で、案件と未送信がそのまま引き継がれる
-- [ ] 保存に失敗したら画面で分かり、案件を閉じる・切り替える操作が止まる
-- [ ] C1〜C8で作った検証用・影保存用のコードが残っていない
+- [x] 通常の画面で編集・受信・再起動をしても、2章の3種類の案件データがlocalStorageへ書かれない（看板設定の小さな控えや端末設定は対象外）
+- [x] アプリを閉じて圏外で開き直しても、編集と未送信が残っている
+- [x] 旧版から更新した端末で、案件と未送信がそのまま引き継がれる
+- [x] 保存に失敗したら画面で分かり、案件を閉じる・切り替える操作が止まる
+- [x] C1〜C8で作った検証用・影保存用のコードが残っていない
+
+チェックは、自動テストとPCのChrome（外部通信は模擬）での確認。iPad・iPhoneの実機は未確認。
 
 ## 2. 方針の変更点
 
@@ -103,21 +105,13 @@
 
 FirestoreとOneDriveは本番と共通のため、実案件への書き込みテストはしない。
 
-## 5. C1〜C8で作った部品の仕分け
+## 5. C1〜C8で作った部品の扱い
 
-| 判定 | ファイル | 理由 |
-|---|---|---|
-| **使う** | `record-persistence-atomic.js` | まとめて1回で書く保存の本体 |
-| **使う** | `project-atomic-reconciliation.js` | 変更分だけを取り出す処理 |
-| **使う** | `ordered-realtime-changes.js`、`project-session.js` の保存待ち | すでに通常画面で動いている |
-| **使う** | `device-storage-usage.js`、`project-storage-cleanup.js` | 容量表示と整理。新しい保存先に合わせて直す |
-| **一部使う** | `project-c8-durable-store.js` | 初回登録と一覧だけ。通常保存は毎回全件を読み直すため重い |
-| **引き継ぎ用** | `project-c8-legacy-transition.js`、`project-snapshot-transition.js` の旧データ読込 | 初回の取り込みに使い、役目が終われば外す |
-| **不要** | `project-c8-app-session.js`、`project-c8-session-runtime.js`、`project-c8-receive-plan.js`、`project-c8-opening.js`、`project-c8-cutover-preflight.js`、`project-c8-readiness.js` | 方針変更で不要。受信の統合処理は今の `project-record-apply.js` と二重になっている |
-| **不要** | `project-c6-shadow-bridge.js`、`record-persistence-parallel.js`、`record-persistence-idb.js`、`project-snapshot-mirror-audit.js`、`project-snapshot-async-gateway.js`、`project-storage-transition-gate.js` | 影保存とその照合用 |
-| **不要** | `snapshot-mirror-comparison.js`、`snapshot-delta-benchmark.js`、`snapshot-delta-experiment.js`、`record-persistence-device-check.js`、`parallel-delta-device-check.js` | 実験・計測用 |
+保存の部品もC1〜C8のものは使わず、`src/js/local-data/` に作り直した。1件ごとの読み直しや送信確認の仕組みが新しい方式では不要で、直すより小さく済んだため。C1〜C8の部品と専用テストはすべて撤去した（GitHubの履歴に残る）。
 
-「不要」は17ファイル、約2,200行。対応するテスト、`sync-ui.js` の検証ボタン、`firestore-repository.js` と `project-record-persistence.js` のC8専用関数も外す。
+通常画面で使っていたもの（受信の順番待ち、案件を閉じるときの保存待ち、容量表示と整理）は残し、新しい保存先に合わせた。
+
+検証用の古いIndexedDBは、レビュー版を使った端末に残っている。アプリからは使わない。削除するかは未決定。
 
 ## 6. 容量の目安
 

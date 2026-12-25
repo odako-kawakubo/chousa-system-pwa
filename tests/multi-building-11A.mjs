@@ -10,6 +10,7 @@ import { createDefaultFinishRecords } from '../src/js/default/default-finish-dat
 import { restoreFinishRecordsFromSparse, getRequiredStructureRecordIds } from '../src/js/sync/finish-sparse-structure.js';
 import { normalizeProjectBuildings, nextBuildingId, projectBuildingIds, makeBuildingDefinition } from '../src/js/projects/project-buildings.js';
 import { putUnsent, listUnsent, removeUnsent } from '../src/js/sync/unsent-queue.js';
+import { startMemoryLocalData } from './helpers/start-memory-local-data.mjs';
 
 let passed = 0;
 function test(name, run) {
@@ -91,6 +92,7 @@ globalThis.localStorage = {
   setItem: (key, value) => memory.set(key, value),
   removeItem: (key) => memory.delete(key)
 };
+await startMemoryLocalData();
 const queueBase = { projectId:'11A-test', recordType:'project', recordId:'11A-test', operation:'set', environment:'test' };
 test('オフラインの案件情報パッチは項目と看板設定を失わず統合する', () => {
   putUnsent({ ...queueBase, record:{projectName:'案件A',boardSettings:{subjectText:'案件A'}},meta:{partialProjectMetadata:true} });

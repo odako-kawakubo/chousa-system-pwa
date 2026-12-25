@@ -38,6 +38,7 @@ import {
   serializePhotoRecord
 } from './record-serializer.js';
 import { putUnsent, acknowledgeUnsentEntries, listUnsent, selectUnsentRetryEntries } from '../sync/unsent-queue.js';
+import { flushLocalData } from '../local-data/local-persistence.js';
 import {
   isManualOffline,
   isNetworkOnline,
@@ -255,6 +256,8 @@ function entriesForPendingRecord(allEntries, pending) {
 
 async function commitRecordEntries(entries = []) {
   if (!entries.length) return { ok: true, sent: 0, committedEntries: [] };
+  // 端末への保存を先に終える。端末に書けない場合も（警告は別に表示される）、変更を失わないよう送信は続ける。
+  await flushLocalData(entries[0].projectId).catch(() => {});
   const batch = writeBatch(db);
   entries.forEach(entry => appendRecordOperationToBatch(batch, entry));
   await batch.commit();

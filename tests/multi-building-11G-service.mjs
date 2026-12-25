@@ -5,15 +5,24 @@
  */
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { createFakeLocalData } from './helpers/fake-local-data.mjs';
 
 // Firestore SDKの代わりに永続化アダプターのみ置換。
 // 棟追加の業務処理、Project Store、Finish Store、未送信キューは本物を使う。
+const fake = createFakeLocalData();
+globalThis.__fakeLocalData = fake.api;
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === '../sync/project-record-persistence.js'
       && context.parentURL?.endsWith('/projects/project-building-service.js')) {
       return {
         url: 'data:text/javascript,export async function syncQueuedProjectMetadataOnRecovery(project){return globalThis.__buildingTestPersist(project)}',
+        shortCircuit: true
+      };
+    }
+    if (specifier.endsWith('/local-data/local-persistence.js')) {
+      return {
+        url: 'data:text/javascript,export const {' + Object.keys(fake.api).join(',') + '}=globalThis.__fakeLocalData',
         shortCircuit: true
       };
     }
@@ -92,8 +101,7 @@ await test('オフラインでC棟連続追加・B棟名称変更しても既存
 });
 
 await test('端末Snapshotから再起動相当の仕上構造を復元できる', async () => {
-  const stored = JSON.parse(disk.get('chousa-local-projects-v0161b'));
-  const entry = stored.find(item => item.project?.projectId === project.projectId);
+  const entry = fake.disk.snapshot[project.projectId];
   assert.ok(entry, '端末Snapshotが保存されていない');
   assert.equal(entry.project.buildings.B.name, '新別館');
   assert.equal(entry.project.buildings.C.name, '管理棟');
@@ -108,16 +116,12 @@ await test('端末Snapshotから再起動相当の仕上構造を復元できる
 
 await test('オフラインキューが書き込めない場合、棟を追加成功扱いにしない', async () => {
   const before = JSON.stringify(projects.getCurrentProject().buildings);
-  const original = globalThis.localStorage.setItem;
-  globalThis.localStorage.setItem = (key, value) => {
-    if (key === 'chousa-firestore-unsent-v0161c') throw new Error('storage full');
-    return original(key, value);
-  };
+  fake.disk.failWrite = true;
   try {
     await assert.rejects(addBuildingForCurrentProject('保存できない棟'),/棟情報の端末保存に失敗/);
     assert.equal(JSON.stringify(projects.getCurrentProject().buildings), before);
   } finally {
-    globalThis.localStorage.setItem = original;
+    fake.disk.failWrite = false;
   }
 });
 

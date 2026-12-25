@@ -1,13 +1,22 @@
 /**
  * src/js/sync/unsent-queue.js
  *
- * Firestore未送信の最新状態だけを端末へ保持する基盤。
+ * Firestore未送信の最新状態だけを保持する基盤。端末への書込は local-data/local-persistence.js が行う。
  * キーは projectId + recordType + recordId。同じレコードは最新1件へ圧縮する。
  * 操作履歴はここへ積まず、systemMemoが担う。
  */
 
-const STORAGE_KEY = 'chousa-firestore-unsent-v0161c';
+import { registerLocalDataSource, isLocalDataReady, markLocalDataDirty } from '../local-data/local-persistence.js';
+
+let queue = new Map();
 let queueRevision = 0;
+const cloneItem = (item) => JSON.parse(JSON.stringify(item));
+
+registerLocalDataSource('unsent', {
+  hydrate(items) { queue = new Map(items.map((item) => [item.key, cloneItem(item)])); },
+  read(projectId) { return [...queue.values()].filter((item) => item.projectId === projectId); }
+});
+
 export class UnsentStorageError extends Error {
   constructor(action, cause) {
     super(`未送信データの端末${action === 'read' ? '読み込み' : '保存'}に失敗しました。`, { cause });
@@ -16,29 +25,28 @@ export class UnsentStorageError extends Error {
   }
 }
 
+/** 読み込めていない状態を「未送信なし」と誤認させない。 */
 function loadMap() {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    const raw = stored === null ? [] : JSON.parse(stored);
-    if (!Array.isArray(raw)) throw new Error('Invalid queue format');
-    const map = new Map();
-    for (const item of raw) {
-      if (!item?.projectId || !item.recordType || !item.recordId
-        || item.key !== makeKey(item.projectId, item.recordType, item.recordId)
-        || !['set', 'delete'].includes(item.operation)
-        || map.has(item.key)) throw new Error('Invalid queue entry');
-      map.set(item.key, item);
-    }
-    return map;
-  } catch (cause) {
-    throw new UnsentStorageError('read', cause);
-  }
+  if (!isLocalDataReady()) throw new UnsentStorageError('read');
+  return new Map(queue);
 }
 
+/** 変更した案件だけを保存対象にする。受け付けられなければ元のキューのまま例外にする。 */
 function persist(map) {
+  const next = new Map();
+  const changed = new Set();
+  for (const [key, item] of map) {
+    const same = queue.get(key) === item;
+    if (!same) changed.add(item.projectId);
+    next.set(key, same ? item : cloneItem(item));
+  }
+  for (const [key, item] of queue) if (!map.has(key)) changed.add(item.projectId);
+  const previous = queue;
+  queue = next;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(map.values())));
+    changed.forEach((projectId) => markLocalDataDirty(projectId, 'unsent'));
   } catch (cause) {
+    queue = previous;
     throw new UnsentStorageError('write', cause);
   }
   queueRevision += 1;
@@ -127,7 +135,7 @@ export function prepareUnsentBatch(existing = [], additions = []) {
   return { queue: [...map.values()], puts: keys.map(key => map.get(key)) };
 }
 
-/** Register every related change in one durable storage write, or none. */
+/** 関連する変更をまとめて1回で登録する。 */
 export function putUnsentBatch(entries = []) {
   if (!entries.length) return [];
   const prepared = prepareUnsentBatch([...loadMap().values()], entries);
@@ -140,7 +148,7 @@ export function putUnsent(entry) {
 }
 
 /**
- * Replace one project's pending writes with one durable localStorage operation.
+ * Replace one project's pending writes in one operation.
  * No entries for this project are removed unless the complete replacement succeeds.
  */
 export function replaceUnsentForProject(projectId, entries = []) {
@@ -170,7 +178,7 @@ function matches(current, expected) {
     && JSON.stringify(current.meta || {}) === JSON.stringify(expected.meta || {}));
 }
 
-/** Commit acknowledgement: remove only the exact entries sent, in one storage write. */
+/** Commit acknowledgement: remove only the exact entries sent, in one operation. */
 export function acknowledgeUnsentEntries(entries = []) {
   const map = loadMap();
   let removed = 0;
@@ -221,7 +229,7 @@ export function listUnsent({ projectId = '', limit = 0 } = {}) {
   const values = Array.from(loadMap().values())
     .filter((item) => !projectId || item.projectId === String(projectId))
     .sort((a, b) => a.queuedAt - b.queuedAt);
-  return limit > 0 ? values.slice(0, limit) : values;
+  return (limit > 0 ? values.slice(0, limit) : values).map(cloneItem);
 }
 
 export function clearUnsentForProject(projectId) {

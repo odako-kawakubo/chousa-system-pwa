@@ -20,7 +20,7 @@ export function ensureHomeReturnControl() {
     if (button.disabled) return;
     button.disabled = true;
     try {
-      if (await closeProjectSession()) openHomePage();
+      if (await closeProjectSession()) await openHomePage();
     } finally {
       button.disabled = false;
     }

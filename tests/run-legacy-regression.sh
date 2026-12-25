@@ -297,6 +297,8 @@ globalThis.localStorage = {
   removeItem(key) { storage.delete(key); }
 };
 const unsent = await import('./src/js/sync/unsent-queue.js');
+const { startMemoryLocalData } = await import('./tests/helpers/start-memory-local-data.mjs');
+await startMemoryLocalData();
 unsent.putUnsent({
   projectId:'tmp-test',
   recordType:'project',

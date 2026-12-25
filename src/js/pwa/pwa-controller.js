@@ -5,6 +5,8 @@
  * キャッシュ内容の管理はservice-worker.js、更新UIはapp-update.jsが担当する。
  */
 
+import { flushLocalData } from '../local-data/local-persistence.js';
+
 const FIRST_CONTROL_RELOAD_KEY = 'chousaPwaFirstControlReloaded';
 let registrationPromise = null;
 
@@ -22,7 +24,9 @@ function bindFirstControlReload() {
     navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
     if (sessionStorage.getItem(FIRST_CONTROL_RELOAD_KEY) === '1') return;
     sessionStorage.setItem(FIRST_CONTROL_RELOAD_KEY, '1');
-    location.reload();
+    void flushLocalData().then(() => location.reload(), (error) => {
+      console.warn('未保存の変更があるため、自動の再読み込みを見送りました。', error);
+    });
   };
 
   navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);

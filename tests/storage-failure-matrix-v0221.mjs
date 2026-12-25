@@ -139,7 +139,7 @@ function harness(options = {}) {
 
 {
   const test = harness();
-  const report = { local: {projects:[{projectId:'P',bytes:8192}]},
+  const report = { projects:[{projectId:'P',bytes:8192}],
     photos: {projects:[{projectId:'P',bytes:2097152}]} };
   test.setPhotoReadFailure(true);
   const rows = await test.api.listCleanupCandidates(report);

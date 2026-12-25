@@ -14,7 +14,7 @@
 - 小田原鉱石株式会社向けの石綿（アスベスト）事前調査の現場記録PWA
 - HTML / CSS / JavaScript（ES Modules）。ビルドツール・bundlerは使わない
 - Firebase Hostingで静的配信
-- 業務データの正本はFirestore。端末内保存（localStorage・IndexedDB）でオフライン作業と通信復帰後の同期を行う
+- 業務データの正本はFirestore。端末内保存（IndexedDB）でオフライン作業と通信復帰後の同期を行う
 - OneDrive：写真保存・案件情報連携・バックアップ
 - Firebase AuthとMicrosoft Graph/MSALによる認証・外部連携（それぞれの認証責務を区別する）
 - 複数端末（iPad・PC・スマートフォン）での共同編集
@@ -49,7 +49,8 @@
 | `src/js/records/` | Recordの構造・生成・正規化 |
 | `src/js/store/` | Record Store |
 | `src/js/projects/` | 案件・棟の管理、受信差分の適用 |
-| `src/js/sync/` | 未送信キュー・永続化・同期 |
+| `src/js/sync/` | 未送信キュー・同期 |
+| `src/js/local-data/` | 案件データの端末保存（IndexedDB）、旧保存の取り込み、起動時の読込 |
 | `src/js/firestore/` | Firestoreリポジトリ |
 | `src/js/output/` | PDF・印刷・Excel出力（表示用の派生処理） |
 | `src/js/record-view/` | レコード確認画面 |
@@ -113,6 +114,15 @@
 - Firestoreを業務データの正本とし、端末スナップショット・未送信キューで圏外作業と復帰同期を扱う。
 - 仕上表は疎保存と変更履歴、建材・写真はレコードと更新時刻による同期を基本とする。
 - 項目単位の競合処理には `fieldEditedAt` を使う。全経路の正しさは別途検証する。
+
+### 端末保存（v0.2.2.21〜、レビュー前）
+
+- 案件・3レコード・同期位置（`project-store.js`）、未送信（`unsent-queue.js`）、仕上表の同期用控え（`project-record-persistence.js`）はメモリ上で同期的に更新する。IndexedDBへの書込は `local-data/local-persistence.js` だけが行う。
+- 変更側は `markLocalDataDirty()` で登録する。書込は案件単位で、その時点の全変更を1つのtransactionにまとめる。変わったレコードだけを書く。
+- `persisted: true` は「保存対象として受け付けた」こと。**保存の完了が必要な処理は `flushLocalData()` を待つ**（案件を閉じる・切り替える、作成・読込・削除、ページ移動、再読み込み、送信前、未送信の消去前）。
+- 編集処理の途中で保存完了を待たない。待つ間に次の入力が古い内容から作られ、先の入力が消える（`tests/quick-edit-safety.mjs`）。
+- 案件データをlocalStorageへ書かない。旧保存は初回起動で1回だけ取り込み、変更も削除もしない。
+- 同じ案件は1画面だけで開く。古い画面からの保存は拒否する。
 
 ### v0.2.0で本番反映された保存・同期の実装（自動テスト合格、実機の詳細は未確認）
 

@@ -5,7 +5,7 @@
 import * as finishRecordStore from '../store/finish-record-store.js';
 import * as materialRecordStore from '../store/material-record-store.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
-import { getCurrentProject, saveProjectSnapshotWithStatus, setCurrentProject } from './project-store.js';
+import { getCurrentProject, saveProjectSnapshotDurably, setCurrentProject } from './project-store.js';
 import { setProject } from '../finish-table/finish-table-state.js';
 import { ensureDeclaredBuildingFinishRecords } from './project-building-service.js';
 import { refreshFinishTableFromStores, resetFinishTableForProject } from '../finish-table/finish-table-controller.js';
@@ -32,7 +32,7 @@ export async function saveCurrentProjectSessionWithStatus() {
     return { snapshot: null, persisted: false, pendingMaterialEdit: true };
   }
   try {
-    return await saveProjectSnapshotWithStatus({
+    return await saveProjectSnapshotDurably({
       project,
       finishRecords: finishRecordStore.exportSnapshot(),
       materialRecords: materialRecordStore.exportSnapshot(),

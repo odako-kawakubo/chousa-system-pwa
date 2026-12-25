@@ -1,11 +1,8 @@
 /**
  * Read-only device storage diagnostics. No deletion, migration, or network access.
- * localStorage is estimated in UTF-16 bytes; IndexedDB records use Blob.size.
+ * 案件データはJSONのUTF-16換算、写真はBlob.sizeで見積もる。
  * navigator.storage.estimate() is an origin-level estimate, not a breakdown.
  */
-import { sparseFinishRecordsFromFull } from '../sync/finish-sparse-structure.js';
-
-const PROJECTS_KEY = 'chousa-local-projects-v0161b';
 const PHOTO_DB = 'chousa-system-pwa';
 
 function utf16Bytes(value) { return 2 * String(value || '').length; }
@@ -81,64 +78,42 @@ export function measurePhotoRecordFields(records = []) {
   };
 }
 
+/** localStorageのキー別使用量。旧保存の残りもここに含まれる。 */
 export function measureLocalStorage() {
   const entries = [];
   let totalBytes = 0;
-  const projectRows = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (key == null) continue;
-    const raw = localStorage.getItem(key) || '';
-    const bytes = utf16Bytes(key) + utf16Bytes(raw);
+    const bytes = utf16Bytes(key) + utf16Bytes(localStorage.getItem(key) || '');
     totalBytes += bytes;
     entries.push({ key, bytes });
-    if (key === PROJECTS_KEY) {
-      try {
-        const saved = JSON.parse(raw);
-        if (Array.isArray(saved)) {
-          saved.forEach((item) => {
-            if (!item?.project?.projectId) return;
-            const parts = {
-              project: utf16Bytes(JSON.stringify(item.project ?? null)),
-              finish: utf16Bytes(JSON.stringify(item.finishRecords ?? [])),
-              material: utf16Bytes(JSON.stringify(item.materialRecords ?? [])),
-              photo: utf16Bytes(JSON.stringify(item.photoRecords ?? [])),
-              sync: utf16Bytes(JSON.stringify(item.syncMeta ?? {}))
-            };
-            const bytes = utf16Bytes(JSON.stringify(item));
-            const finishRecords = Array.isArray(item.finishRecords) ? item.finishRecords : [];
-            let sparse = null;
-            try {
-              const kept = sparseFinishRecordsFromFull(finishRecords);
-              const sparseBytes = utf16Bytes(JSON.stringify(kept));
-              sparse = {
-                recordCount: kept.length,
-                bytes: sparseBytes,
-                potentialSavings: Math.max(0, parts.finish - sparseBytes)
-              };
-            } catch {
-              // Unknown historical data: do not claim safe savings.
-            }
-            projectRows.push({
-              projectId: String(item.project.projectId),
-              bytes,
-              finishCount: finishRecords.length,
-              materialCount: item.materialRecords?.length || 0,
-              photoCount: item.photoRecords?.length || 0,
-              parts: { ...parts, other: Math.max(0, bytes - Object.values(parts).reduce((sum, n) => sum + n, 0)) },
-              sparse,
-              photoDetail: measurePhotoRecordFields(item.photoRecords)
-            });
-          });
-        }
-      } catch {
-        // An unreadable snapshot must be reported by its raw byte count.
-      }
-    }
   }
   entries.sort((a, b) => b.bytes - a.bytes);
-  projectRows.sort((a, b) => b.bytes - a.bytes);
-  return { totalBytes, entries, projects: projectRows };
+  return { totalBytes, entries };
+}
+
+/** 端末に保存している案件ごとの使用量と内訳。 */
+export function measureProjectRecords(projectEntries = []) {
+  return projectEntries.map((item) => {
+    const parts = {
+      project: utf16Bytes(JSON.stringify(item.project ?? null)),
+      finish: utf16Bytes(JSON.stringify(item.finishRecords ?? [])),
+      material: utf16Bytes(JSON.stringify(item.materialRecords ?? [])),
+      photo: utf16Bytes(JSON.stringify(item.photoRecords ?? [])),
+      sync: utf16Bytes(JSON.stringify(item.syncMeta ?? {}))
+    };
+    const bytes = utf16Bytes(JSON.stringify(item));
+    return {
+      projectId: String(item.project.projectId),
+      bytes,
+      finishCount: item.finishRecords?.length || 0,
+      materialCount: item.materialRecords?.length || 0,
+      photoCount: item.photoRecords?.length || 0,
+      parts: { ...parts, other: Math.max(0, bytes - Object.values(parts).reduce((sum, n) => sum + n, 0)) },
+      photoDetail: measurePhotoRecordFields(item.photoRecords)
+    };
+  }).sort((a, b) => b.bytes - a.bytes);
 }
 
 export function measurePhotoBlobStorage() {
@@ -199,10 +174,10 @@ export function measurePhotoBlobStorage() {
   });
 }
 
-export async function measureDeviceStorage() {
+export async function measureDeviceStorage(projectEntries = []) {
   let local;
   try { local = measureLocalStorage(); }
-  catch (error) { local = { totalBytes: null, entries: [], projects: [], error: String(error?.message || error) }; }
+  catch (error) { local = { totalBytes: null, entries: [], error: String(error?.message || error) }; }
   const photos = await measurePhotoBlobStorage();
   let browser = null;
   try {
@@ -213,5 +188,5 @@ export async function measureDeviceStorage() {
   } catch {
     // The per-category measurements remain useful.
   }
-  return { local, photos, browser };
+  return { local, projects: measureProjectRecords(projectEntries), photos, browser };
 }

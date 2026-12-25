@@ -15,7 +15,7 @@ import {
   getProject,
   getProjectList,
   saveProjectSnapshot,
-  saveProjectSnapshotWithStatus,
+  saveProjectSnapshotDurably,
   getProjectSyncMeta,
   updateProjectFieldsWithStatus
 } from './project-store.js';
@@ -57,6 +57,7 @@ import { applyProjectRecordChanges } from './project-record-apply.js';
 import * as boardSettingsStore from '../settings/board-settings-store.js';
 import { refreshSettingsTab } from '../settings/settings-controller.js';
 import { listUnsent, putUnsent, getUnsentQueueRevision } from '../sync/unsent-queue.js';
+import { claimProject, releaseProjectsExcept } from '../local-data/project-claim.js';
 import { getSavedCameraPhotosForProject } from '../photos/photo-local-store.js';
 import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from '../sync/record-field-merge.js';
 import { resolveVisualPhotoMetadata } from '../sync/photo-visual-metadata.js';
@@ -448,7 +449,7 @@ async function openFirestoreProjectSession(target) {
         },
         source: 'initial-firestore-restore'
       };
-      const restoredSave = saveProjectSnapshotWithStatus(restored);
+      const restoredSave = await saveProjectSnapshotDurably(restored);
       if (!restoredSave.persisted) {
         const error = new Error('Firestoreから受信した案件データを端末へ保存できませんでした。同期位置は更新していません。');
         error.name = 'ProjectSnapshotStorageError';
@@ -487,7 +488,7 @@ async function openFirestoreProjectSession(target) {
       }
 
       if (replacedFullType) {
-        const fullSave = saveProjectSnapshotWithStatus({
+        const fullSave = await saveProjectSnapshotDurably({
           project,
           finishRecords: finishRecordStore.exportSnapshot(),
           materialRecords: materialRecordStore.exportSnapshot(),
@@ -764,20 +765,34 @@ async function openFirestoreProjectSession(target) {
 
 /**
  * 案件ID指定で案件を開く公開入口。ローカル案件情報を解決し、sample/Firestore案件など種別に応じたsession開始へ振り分ける。
+ * 別の画面で使用中のため開かなかった場合だけ false を返す。
  */
 export async function openProjectById(projectId) {
   const targetId = String(projectId || '');
   const current = getCurrentProject();
   if (!targetId || targetId === current?.projectId) return;
 
+  if (!(await claimProject(targetId))) {
+    window.alert('この案件は別の画面で開いています。\n先に開いた画面を閉じてから、もう一度開いてください。');
+    return false;
+  }
+
   if (!(await saveCurrentProjectSessionWithStatus()).persisted) {
     window.alert('現在の案件データを端末へ保存できませんでした。案件を切り替えずに保持します。');
+    releaseProjectsExcept(current?.projectId);
     return;
   }
-  if (getCurrentProject()?.projectId !== current?.projectId) return;
+  if (getCurrentProject()?.projectId !== current?.projectId) {
+    releaseProjectsExcept(getCurrentProject()?.projectId);
+    return;
+  }
   stopProjectRecordStream();
   const target = getProject(targetId);
-  if (!target) return;
+  if (!target) {
+    releaseProjectsExcept('');
+    return;
+  }
+  releaseProjectsExcept(targetId);
 
   try {
     if (target.project?.isSample) {

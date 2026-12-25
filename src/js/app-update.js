@@ -6,12 +6,13 @@
  * 利用者が明示的にアップデートを実行した時だけ、新しいService Workerへ切り替える。
  *
  * キャッシュの作成・旧世代削除はservice-worker.jsだけが担当する。
- * localStorage / IndexedDB / 案件データ / 写真データには触れない。
+ * 案件データ・写真データの中身には触れない。再読み込みの前に、保存の完了だけを待つ。
  */
 
 import { appConfig } from '../config/app-config.js';
 import { openModal, closeModal } from './ui/modal.js';
 import { beginLoading, updateLoading, endLoading } from './ui/loading-ui.js';
+import { flushLocalData } from './local-data/local-persistence.js';
 import { preparePwaUpdate, activatePreparedPwaUpdate } from './pwa/pwa-controller.js';
 
 const UPDATE_MODAL_ID = 'updateModal';
@@ -168,6 +169,8 @@ export async function reloadLatestApp(loadingToken = '') {
     console.warn('Service Workerの切替完了を確認できませんでした。通常reloadを続行します。');
   }
 
+  // 画面のメモリを捨てる前に、変更を端末へ書き終える。
+  await flushLocalData();
   location.reload();
 }
 

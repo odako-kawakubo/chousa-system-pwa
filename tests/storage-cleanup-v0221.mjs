@@ -48,7 +48,7 @@ const deps = {
 const api=compile('src/js/projects/project-storage-cleanup.js',
   ['projectLastChangedAt','sortCleanupCandidates','inspectCleanupCandidate','listCleanupCandidates','cleanLocalProject'],deps);
 const report={
-  local:{projects:[...entries.values()].map(e=>({projectId:e.project.projectId,bytes:e.bytes}))},
+  projects:[...entries.values()].map(e=>({projectId:e.project.projectId,bytes:e.bytes})),
   photos:{projects:[]}
 };
 const sorted=await api.listCleanupCandidates(report);
@@ -75,6 +75,6 @@ console.log('Oldest-edited ordering, sync guards, safe local deletion and date d
 const syncSource=read('src/js/ui/sync-ui.js');
 assert.match(syncSource,/listCleanupCandidates\(report\)/);
 assert.match(syncSource,/deleteSelectedStorageCandidates\(\)/);
-assert.match(syncSource,/STORAGE_LOCAL_WARNING_BYTES/);
+assert.match(syncSource,/STORAGE_ORIGIN_WARNING_RATIO/);
 assert.match(read('src/service-worker.js'),/project-storage-cleanup\.js/);
 console.log('Capacity warning UI and offline precache contract PASS');

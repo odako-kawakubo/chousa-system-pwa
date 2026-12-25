@@ -1,38 +1,38 @@
-/** 端末の案件データが壊れているとき、空の一覧で上書きしないことを確認する。 */
+/** 端末の保存データを読み込めていないとき、空の一覧で上書きしないことを確認する。 */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createFakeLocalData, compileProjectStore } from './helpers/fake-local-data.mjs';
 
-const source=readFileSync(new URL('../src/js/projects/project-store.js',import.meta.url),'utf8');
-const body=source.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*/gm,'').replace(/^export /gm,'');
-const KEY='chousa-local-projects-v0161b';
-const entry=(id)=>({
+const entry=(id,finish=1)=>({
   project:{projectId:id,projectName:id,environment:'production'},
-  finishRecords:[{finishId:id+'-F',fieldEditedAt:{}}],materialRecords:[],photoRecords:[],syncMeta:{}
+  finishRecords:Array.from({length:finish},(_,i)=>({finishId:id+'-F'+i,fieldEditedAt:{}})),
+  materialRecords:[],photoRecords:[],syncMeta:{}
 });
-function harness(initial){
-  let saved=initial,fail=false;
-  const deps={
-    sampleProject:{projectId:'SAMPLE',isSample:true},formatSampleProjectName:()=>'sample',syncDiagnosticLog:()=>{},
-    localStorage:{getItem:k=>k===KEY?saved:null,setItem:(k,v)=>{assert.equal(k,KEY);if(fail)throw Error('QuotaExceeded');saved=v;}}
-  };
-  const api=new Function(...Object.keys(deps),body+'\nreturn {getProject,saveProjectSnapshotWithStatus,getLocalSnapshotWriteError};')(...Object.values(deps));
-  return {api,raw:()=>saved,fail:v=>{fail=v;}};
-}
-for (const invalid of [
-  '{broken json','{}',
-  JSON.stringify([entry('DUPLICATE'),entry('DUPLICATE')]),
-  JSON.stringify([{...entry('MISSING'),finishRecords:null}]),
-  JSON.stringify([{...entry('RECORD'),finishRecords:[{finishId:'F'},{finishId:'F'}]}])
-]) {
-  const h=harness(invalid);
-  assert.ok(h.api.getLocalSnapshotWriteError()?.message,'読込失敗を起動直後に示す');
-  assert.equal(h.api.saveProjectSnapshotWithStatus(entry('NEW')).persisted,false);
-  assert.equal(h.raw(),invalid,'元データを1バイトも変えない');
-}
-const h=harness(JSON.stringify([entry('A')]));
-const before=h.raw();
-h.fail(true);
-assert.equal(h.api.saveProjectSnapshotWithStatus({...entry('A'),finishRecords:[]}).persisted,false);
-assert.equal(h.raw(),before);
-assert.equal(h.api.getProject('A').finishRecords.length,1,'容量不足なら変更前へ戻す');
-console.log('Project store: damaged data and quota failure keep the original PASS');
+const EXPORTS=['getProject','saveProjectSnapshotWithStatus','requireProjectSnapshot','removeProjectWithStatus'];
+const fake=createFakeLocalData();
+fake.disk.snapshot.A=entry('A');
+const before=JSON.stringify(fake.disk.snapshot);
+const store=compileProjectStore(EXPORTS,fake);
+
+fake.disk.ready=false;
+assert.equal(store.saveProjectSnapshotWithStatus(entry('NEW')).persisted,false);
+assert.equal(store.getProject('NEW'),null);
+assert.equal(JSON.stringify(fake.disk.snapshot),before,'元データを変えない');
+fake.disk.ready=true;
+
+fake.disk.failWrite=true;
+assert.equal(store.saveProjectSnapshotWithStatus(entry('A',0)).persisted,false);
+assert.equal(store.getProject('A').finishRecords.length,1,'受け付けられなければ変更前へ戻す');
+fake.disk.failWrite=false;
+
+fake.disk.failFlush=true;
+await assert.rejects(store.requireProjectSnapshot(entry('A',0)),{name:'ProjectSnapshotStorageError'});
+assert.equal(store.getProject('A').finishRecords.length,1);
+await assert.rejects(store.requireProjectSnapshot(entry('B')),{name:'ProjectSnapshotStorageError'});
+assert.equal(store.getProject('B'),null,'作成に失敗した案件を一覧へ残さない');
+assert.equal((await store.removeProjectWithStatus('A')).removed,false);
+assert.ok(store.getProject('A'),'削除を保存できなければ案件を残す');
+assert.ok(fake.disk.snapshot.A);
+fake.disk.failFlush=false;
+assert.equal((await store.removeProjectWithStatus('A')).removed,true);
+assert.equal(fake.disk.snapshot.A,undefined);
+console.log('Project store: unread, refused and unfinished saves keep the original PASS');

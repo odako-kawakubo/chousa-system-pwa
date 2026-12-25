@@ -71,7 +71,7 @@ function handleGuideClose() {
   }
   closeGuide();
   resetTutorialProjectSnapshot();
-  openHomePage({ replace:true });
+  void openHomePage({ replace:true });
 }
 
 function actionContextMatches(expected = {}, actual = {}) {

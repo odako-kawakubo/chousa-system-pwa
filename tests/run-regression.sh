@@ -115,6 +115,8 @@ node tests/output-11J.mjs
 node tests/output-sampling-number-hotfix.mjs
 node tests/device-storage-photo-resume-v0221.mjs
 node tests/project-store-load-safety.mjs
+node tests/local-persistence.mjs
+node tests/quick-edit-safety.mjs
 node tests/finish-register-touch-v02217.mjs
 node tests/ordered-realtime-changes-v02220.mjs
 node tests/device-storage-dialog-scroll-v0227.mjs

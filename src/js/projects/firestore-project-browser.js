@@ -105,7 +105,7 @@ function openRemoteProject(projectId) {
     });
   }
   closeModal(MODAL_ID);
-  openProjectPage(project.projectId);
+  void openProjectPage(project.projectId);
 }
 
 export function initializeFirestoreProjectBrowser() {

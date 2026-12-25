@@ -208,7 +208,7 @@ async function openFolder(folderId) {
 
     bindOneDrive(project.projectId, folder, excelInfo);
     closeModal(MODAL_ID);
-    openProjectPage(project.projectId);
+    await openProjectPage(project.projectId);
   } catch (error) {
     setStatus(error?.message || 'OneDrive案件を開けませんでした。', 'warn');
   } finally {

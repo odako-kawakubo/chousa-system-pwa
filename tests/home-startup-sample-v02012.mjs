@@ -108,7 +108,7 @@ const snapshot = compile(sliceBetween(sessionCode,
 
 // Execute the actual home startup function to ensure it passes the sample step
 // and reaches the last event-binding phase. This is the user's broken scenario.
-const homeInitCode = sliceBetween(homeCode,'function initHome() {',
+const homeInitCode = sliceBetween(homeCode,'async function initHome() {',
   '\nif (document.readyState');
 const steps = [];
 const names = [
@@ -159,7 +159,12 @@ const homeEvents = compile(sliceBetween(homeControllerSource,
     beginLoading:()=>'', endLoading:()=>{},renderIdentity:()=>{}
   }).bindHomeEvents;
 deps.initializeHome = () => { steps.push('initializeHome'); homeEvents(); };
-compile(homeInitCode,['initHome'],deps).initHome();
+deps.startLocalDataOrExplain = async () => false;
+await compile(homeInitCode,['initHome'],deps).initHome();
+assert.deepEqual(steps, [], '保存データを読み込めなければ画面を始めない');
+deps.startLocalDataOrExplain = async () => { steps.push('startLocalData'); return true; };
+await compile(homeInitCode,['initHome'],deps).initHome();
+assert.equal(steps.shift(), 'startLocalData', '保存データの読込が最初');
 assert.deepEqual(steps, names, 'all home controls must be initialized after the sample');
 assert.equal(typeof buttonFor('homeNewProjectButton').handlers.get('click'),'function');
 assert.equal(typeof buttonFor('homeOpenSampleButton').handlers.get('click'),'function');

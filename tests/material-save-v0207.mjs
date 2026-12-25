@@ -8,19 +8,15 @@ import { readFileSync } from 'node:fs';
 import * as materialRecordStore from '../src/js/store/material-record-store.js';
 import { createMaterialRecord, normalizeMaterialName, normalizeSampleParts, splitBaseNameAndSuffix } from '../src/js/records/material-record.js';
 import { touchFieldEditedAt } from '../src/js/sync/field-edit-meta.js';
-import { putUnsentBatch, listUnsent } from '../src/js/sync/unsent-queue.js';
+import { createFakeLocalData, compileUnsentQueue } from './helpers/fake-local-data.mjs';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const storageMap = new Map();
-let failRead = false, failWrite = false, syncCalls = 0, idCounter = 0;
+const fake = createFakeLocalData();
+const { putUnsentBatch, listUnsent } = compileUnsentQueue(['putUnsentBatch','listUnsent'], fake);
+let syncCalls = 0, idCounter = 0;
 const syncSeen = [];
 const syncPending = [];
 let checkPending = () => false;
-globalThis.localStorage = {
-  getItem(key) { if (failRead) throw Error('simulated-read-failure'); return storageMap.has(key) ? storageMap.get(key) : null; },
-  setItem(key, value) { if (failWrite) throw Error('simulated-quota-exceeded'); storageMap.set(key, value); },
-  removeItem(key) { storageMap.delete(key); }
-};
 
 const queueSource = read('src/js/sync/project-record-persistence.js');
 const queueStart = queueSource.indexOf('export function queueRelatedRecordsForProject(');
@@ -92,20 +88,20 @@ assert.equal(pending[0].meta.relatedOperationSource,'material-note-edit');
 console.log('Q-01 offline direct edit durably queued before Store publication PASS');
 
 const previous=materialRecordStore.get('R001');
-const previousQueue=storageMap.get('chousa-firestore-unsent-v0161c');
+const previousQueue=JSON.stringify(fake.disk.unsent);
 const beforeNotices=notifications;
-failWrite=true;
+fake.disk.failWrite=true;
 await assert.rejects(setAndPersistMaterialRecord(previous,{...previous,note:'保存できない'},'material-note-edit'),/端末へ保存できませんでした/);
-failWrite=false;
+fake.disk.failWrite=false;
 assert.strictEqual(materialRecordStore.get('R001'),previous,'failed edit never appears as saved');
 assert.equal(notifications,beforeNotices,'failed edit must not notify Store subscribers');
-assert.equal(storageMap.get('chousa-firestore-unsent-v0161c'),previousQueue,'queue must be unchanged on failed write');
+assert.equal(JSON.stringify(fake.disk.unsent),previousQueue,'queue must be unchanged on failed write');
 assert.equal(listUnsent({projectId:project.projectId})[0].record.note,'変更済み');
 console.log('Q-01 quota/write error keeps prior Store and prior durable queue PASS');
 
-failRead=true;
+fake.disk.ready=false;
 await assert.rejects(setAndPersistMaterialRecord(previous,{...previous,note:'読込不可'},'material-note-edit'),/端末へ保存できませんでした/);
-failRead=false;
+fake.disk.ready=true;
 assert.strictEqual(materialRecordStore.get('R001'),previous);
 assert.equal(notifications,beforeNotices);
 console.log('Q-01 queue read error keeps prior Store PASS');
@@ -132,10 +128,10 @@ assert.equal(materialRecordStore.get('R001').name,'既存建材B');
 console.log('Q-01 offline queued edits survive Store reset/restart; R ID stable PASS');
 
 currentProject={projectId:'Q01-SAMPLE',isSample:true};
-failWrite=true;
+fake.disk.failWrite=true;
 const samplePrior=materialRecordStore.get('R001');
 const sampleNext=await setAndPersistMaterialRecord(samplePrior,{...samplePrior,note:'サンプル用'},'sample-test');
-failWrite=false;
+fake.disk.failWrite=false;
 assert.equal(sampleNext.note,'サンプル用');
 assert.equal(listUnsent({projectId:'Q01-SAMPLE'}).length,0,'sample must not reach Firestore queue');
 assert.equal(syncCalls,2,'sample does not start network synchronization');
@@ -162,7 +158,7 @@ const editAnalysis=action('updateMaterialAnalysisTextValue',deps);
 const editParts=action('updateMaterialSampleParts',deps);
 const editControl=action('updateMaterialControlValue',deps);
 const snapshotBefore=materialRecordStore.get('R001');
-failWrite=true;
+fake.disk.failWrite=true;
 for (const edit of [
  ()=>editName('R001','別の建材C'),
  ()=>editNote('R001','書きかけ備考'),
@@ -173,7 +169,7 @@ for (const edit of [
  await assert.rejects(edit(),/端末へ保存できませんでした/);
  assert.strictEqual(materialRecordStore.get('R001'),snapshotBefore);
 }
-failWrite=false;
+fake.disk.failWrite=false;
 console.log('Q-01 actual name/note/analysis/part/control edits reject storage failure PASS');
 
 // The controller catches a storage rejection and restores the actual Store-backed row.

@@ -117,7 +117,7 @@ export function getProjectRecordCursors(projectId) {
 
 /**
  * 受信内容が端末へ保存できた後にだけ、Record cursorとfinish change cursorを
- * 同じlocalStorage書き込みで確定する。
+ * 同じ端末保存で確定する。
  */
 export function persistProjectSyncProgress(
   projectId,

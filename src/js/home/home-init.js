@@ -15,8 +15,10 @@ import { bindModalEvents } from '../ui/modal.js';
 import { bindAuthUiEvents } from '../ui/auth-ui.js';
 import { initializeOneDriveConnection } from '../onedrive/onedrive-connection.js';
 import { initializeHome } from './home-controller.js';
+import { startLocalDataOrExplain } from '../local-data/local-start.js';
 
-function initHome() {
+async function initHome() {
+  if (!(await startLocalDataOrExplain())) return;
   void initializePwa();
   bindAppUpdateEvents();
   initializeDeviceIdentity();

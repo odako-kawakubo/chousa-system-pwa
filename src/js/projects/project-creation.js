@@ -25,7 +25,7 @@ export async function createTemporaryProjectSnapshot({ projectName, address }) {
     deviceCode: getDeviceCode()
   });
   const finishRecords = createDefaultFinishRecords();
-  const snapshot = requireProjectSnapshot({
+  const snapshot = await requireProjectSnapshot({
     project,
     finishRecords,
     materialRecords: [],
@@ -51,7 +51,7 @@ export async function createFormalProjectFromOneDriveSnapshot({ projectNo, proje
   // OneDrive案件の選択から作成までに、他端末が同じ案件を作成した可能性がある。
   const existingRemote = await readProjectMetadataForProject(project);
   if (existingRemote) {
-    return requireProjectSnapshot({
+    return await requireProjectSnapshot({
       project: { ...project, ...existingRemote },
       finishRecords: createDefaultFinishRecords(),
       materialRecords: [],
@@ -61,7 +61,7 @@ export async function createFormalProjectFromOneDriveSnapshot({ projectNo, proje
   }
 
   const finishRecords = createDefaultFinishRecords();
-  const snapshot = requireProjectSnapshot({
+  const snapshot = await requireProjectSnapshot({
     project,
     finishRecords,
     materialRecords: [],

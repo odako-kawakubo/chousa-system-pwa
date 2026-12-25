@@ -1,6 +1,7 @@
 /** Stable integration contract: main compatibility + configured OneDrive + version consistency. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createFakeLocalData, compileUnsentQueue, compileProjectStore } from './helpers/fake-local-data.mjs';
 const read = path => readFileSync(new URL(path, import.meta.url),'utf8');
 const modalSource=read('../src/js/ui/modal.js');
 const rootSource=read('../src/js/onedrive/onedrive-root.js');
@@ -80,14 +81,8 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 
 // Actual queue module regression tests, with injected storage failures.
 {
-  let raw = null, failRead = false, failWrite = false;
-  const storage = {
-    getItem() { if (failRead) throw Error('read'); return raw; },
-    setItem(_key, value) { if (failWrite) throw Error('quota'); raw = value; }
-  };
-  const source = read('../src/js/sync/unsent-queue.js');
-  const q = new Function('localStorage', source.replace(/^export /gm, '') +
-    ';return {putUnsent,listUnsent,removeUnsentIfMatching,acknowledgeUnsentEntries,replaceUnsentIfMatching,clearUnsentForProject};')(storage);
+  const fake = createFakeLocalData(), disk = fake.disk;
+  const q = compileUnsentQueue(['putUnsent','listUnsent','removeUnsentIfMatching','acknowledgeUnsentEntries','replaceUnsentIfMatching','clearUnsentForProject'], fake);
   const base = {projectId:'P',recordType:'material',recordId:'M'};
   assert.equal(q.listUnsent().length,0);
   const a = q.putUnsent({...base,record:{sampleCount:1}});
@@ -95,12 +90,12 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(q.listUnsent().length,1);
   assert.equal(q.removeUnsentIfMatching(a),false);
   assert.equal(q.listUnsent()[0].record.sampleCount,3);
-  failWrite = true;
+  disk.failWrite=true;
   assert.throws(()=>q.putUnsent({...base,record:{sampleCount:4}}),{name:'UnsentStorageError'});
   assert.throws(()=>q.removeUnsentIfMatching(b),{name:'UnsentStorageError'});
   assert.throws(()=>q.clearUnsentForProject('P'),{name:'UnsentStorageError'});
   assert.equal(q.listUnsent()[0].record.sampleCount,3);
-  failWrite = false;
+  disk.failWrite=false;
   assert.equal(q.removeUnsentIfMatching(b),true);
   const deleted=q.putUnsent({...base,operation:'delete'});
   const recreated=q.putUnsent({...base,record:{sampleCount:5}});
@@ -111,24 +106,18 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const changed=q.putUnsent({...project,record:{boardSettings:{b:2}},meta:{partialProjectMetadata:true}});
   assert.deepEqual(changed.record.boardSettings,{a:1,b:2});
   assert.equal(q.replaceUnsentIfMatching(initial,null),false);
-  failWrite=true;
+  disk.failWrite=true;
   assert.throws(()=>q.replaceUnsentIfMatching(changed,{record:changed.meta.subsequentPatch,meta:{partialProjectMetadata:true}}));
   assert.deepEqual(q.listUnsent()[0],changed);
-  failWrite=false;
+  disk.failWrite=false;
   assert.equal(q.replaceUnsentIfMatching(changed,{record:changed.meta.subsequentPatch,meta:{partialProjectMetadata:true}}),true);
   assert.deepEqual(q.listUnsent()[0].record,{boardSettings:{b:2}});
-  const saved=raw;
-  failRead=true;
+  const saved=JSON.stringify(disk.unsent);
+  disk.ready=false;
   assert.throws(()=>q.listUnsent(),{name:'UnsentStorageError'});
   assert.throws(()=>q.putUnsent({...base,record:{}}),{name:'UnsentStorageError'});
-  assert.equal(raw,saved);
-  failRead=false;
-  raw='{broken';
-  assert.throws(()=>q.putUnsent({...base,record:{}}),{name:'UnsentStorageError'});
-  assert.equal(raw,'{broken');
-  raw='{}';
-  assert.throws(()=>q.listUnsent(),{name:'UnsentStorageError'});
-  raw=saved;
+  assert.equal(JSON.stringify(disk.unsent),saved);
+  disk.ready=true;
   const item=q.listUnsent()[0];
   assert.equal(q.acknowledgeUnsentEntries([{...item,environment:'test'}]),0);
   assert.equal(q.acknowledgeUnsentEntries([item]),1);
@@ -203,25 +192,20 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 }
 
 {
-  const source=read('../src/js/projects/project-store.js').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
-  let raw=null, fail=false;
-  const api=new Function('sampleProject','formatSampleProjectName','syncDiagnosticLog','localStorage','subscribeUnsentDurableChanges',
-    source+';return {saveProjectSnapshotWithStatus,requireProjectSnapshot,getProject};')(
-    {projectId:'sample',isSample:true},()=>'',()=>{},
-    {getItem:()=>raw,setItem:(_key,value)=>{if(fail)throw Error('quota');raw=value;}},()=>()=>{});
+  const fake=createFakeLocalData(), disk=fake.disk;
+  const api=compileProjectStore(['saveProjectSnapshotWithStatus','requireProjectSnapshot','getProject'],fake);
   const project={projectId:'P'};
   assert.equal(api.saveProjectSnapshotWithStatus({project}).persisted,true);
-  const disk=raw;
-  fail=true;
-  assert.throws(()=>api.requireProjectSnapshot({project:{projectId:'Q'}}),{name:'ProjectSnapshotStorageError'});
+  const before=JSON.stringify(disk.snapshot);
+  disk.failWrite=true;
+  await assert.rejects(api.requireProjectSnapshot({project:{projectId:'Q'}}),{name:'ProjectSnapshotStorageError'});
   assert.equal(api.getProject('Q'),null);
-  assert.equal(raw,disk);
   assert.equal(api.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M'}]}).persisted,false);
   assert.equal(api.getProject('P').materialRecords.length,0);
-  assert.equal(raw,disk);
-  fail=false;
+  assert.equal(JSON.stringify(disk.snapshot),before);
+  disk.failWrite=false;
   assert.equal(api.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M'}]}).persisted,true);
-  assert.equal(JSON.parse(raw)[0].materialRecords[0].materialId,'M');
+  assert.equal(disk.snapshot.P.materialRecords[0].materialId,'M');
   console.log('Snapshot durability contract and recovery PASS');
 }
 
@@ -233,7 +217,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.ok(start>=0 && end>start && close>end);
   let persisted=false, pending=false, current={projectId:'P'}, resets=0, alerts=0;
   const records={exportSnapshot:()=>[]};
-  const api=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
+  const api=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotDurably','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
     (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {saveCurrentProjectSessionWithStatus,closeProjectSession};')(
     ()=>current,()=>pending,options=>({snapshot:options,persisted}),records,records,records,
     ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
@@ -255,7 +239,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 
   current={projectId:'P'};
   let resolveSave;
-  const delayed=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
+  const delayed=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotDurably','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
     (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {closeProjectSession};')(
     ()=>current,()=>false,()=>new Promise(resolve=>{resolveSave=resolve;}),records,records,records,
     ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
@@ -278,7 +262,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(current.projectId,'Q','late save must not close a different project');
 
   current={projectId:'P'};
-  const rejecting=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
+  const rejecting=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotDurably','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
     (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {closeProjectSession};')(
     ()=>current,()=>false,async()=>{throw Error('quota');},records,records,records,
     ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
@@ -319,15 +303,25 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const start=source.indexOf('export async function openProjectById(');
   const end=source.indexOf('\n/**',start);
   assert.ok(start>=0 && end>start);
-  let resolveSave,stops=0,opens=0,alerts=0,currentId='P';
+  let resolveSave,stops=0,opens=0,alerts=0,currentId='P',free=true;
+  const kept=[];
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
   const open=new Function('getCurrentProject','saveCurrentProjectSessionWithStatus',
     'stopProjectRecordStream','getProject','openProjectSession','markLocalOnly',
-    'openFirestoreProjectSession','markError','console','window',
+    'openFirestoreProjectSession','markError','console','window','claimProject','releaseProjectsExcept',
     source.slice(start,end).replace(/^export /,'')+';return openProjectById;')(
     ()=>({projectId:currentId}),()=>new Promise(resolve=>{resolveSave=resolve;}),
     ()=>stops++,()=>({project:{projectId:'T',isSample:true}}),()=>opens++,()=>{},
-    async()=>{throw Error('network must not run');},()=>{},console,{alert:()=>alerts++});
+    async()=>{throw Error('network must not run');},()=>{},console,{alert:()=>alerts++},
+    async()=>free,id=>kept.push(id));
+  free=false;
+  assert.equal(await open('T'),false,'別の画面で開いている案件は開かない');
+  assert.equal(stops,0);
+  assert.equal(opens,0);
+  assert.equal(alerts,1);
+  free=true; alerts=0;
   const blocked=open('T');
+  await tick();
   assert.equal(stops,0,'a pending save keeps the current subscription');
   assert.equal(opens,0,'the target cannot open before saving');
   resolveSave({persisted:false});
@@ -335,13 +329,16 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(stops,0);
   assert.equal(opens,0);
   assert.equal(alerts,1);
+  assert.deepEqual(kept,['P'],'切替できなければ元の案件の占有だけを残す');
   const allowed=open('T');
+  await tick();
   assert.equal(opens,0);
   resolveSave({persisted:true});
   await allowed;
   assert.equal(stops,1);
   assert.equal(opens,1);
   const stale=open('T');
+  await tick();
   currentId='Q';
   resolveSave({persisted:true});
   await stale;
@@ -416,13 +413,9 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 }
 // Reload fresh module instances using only persisted storage, without pagehide.
 {
-  const queueSource=read('../src/js/sync/unsent-queue.js').replace(/^export /gm,'');
-  const projectSource=read('../src/js/projects/project-store.js').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
-  const disk=new Map();
-  const storage={getItem:key=>disk.get(key)??null,setItem:(key,value)=>disk.set(key,value)};
-  const loadQueue=()=>new Function('localStorage',queueSource+';return {putUnsent,listUnsent,acknowledgeUnsentEntries};')(storage);
-  const loadProjects=()=>new Function('sampleProject','formatSampleProjectName','syncDiagnosticLog','localStorage','subscribeUnsentDurableChanges',
-    projectSource+';return {saveProjectSnapshotWithStatus,getProject};')({projectId:'sample',isSample:true},()=>'',()=>{},storage,()=>()=>{});
+  const { disk }=createFakeLocalData();
+  const loadQueue=()=>compileUnsentQueue(['putUnsent','listUnsent','acknowledgeUnsentEntries'],createFakeLocalData(disk));
+  const loadProjects=()=>compileProjectStore(['saveProjectSnapshotWithStatus','getProject'],createFakeLocalData(disk));
   const project={projectId:'P'};
   const p=loadProjects();
   assert.equal(p.saveProjectSnapshotWithStatus({project,materialRecords:[{materialId:'M',sampleCount:0}]}).persisted,true);
@@ -467,25 +460,22 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 }
 
 {
-  const source=read('../src/js/sync/unsent-queue.js').replace(/^export /gm,'');
-  let raw=null, writes=0, fail=false;
-  const q=new Function('localStorage',source+';return {putUnsent,putUnsentBatch,listUnsent};')({
-    getItem:()=>raw,setItem:(_key,value)=>{if(fail)throw Error('quota');raw=value;writes++;}
-  });
+  const fake=createFakeLocalData(), disk=fake.disk;
+  const q=compileUnsentQueue(['putUnsent','putUnsentBatch','listUnsent'],fake);
   const entries=[
     {projectId:'P',recordType:'material',recordId:'M',record:{materialId:'M'}},
     {projectId:'P',recordType:'finish',recordId:'F',record:{finishId:'F',materialId:'M'}},
     {projectId:'P',recordType:'photo',recordId:'X',record:{photoId:'X',materialId:'M'}}
   ];
-  fail=true;
+  disk.failWrite=true;
   assert.throws(()=>q.putUnsentBatch(entries),{name:'UnsentStorageError'});
   assert.equal(q.listUnsent().length,0);
-  fail=false;
+  disk.failWrite=false;
   assert.throws(()=>q.putUnsentBatch([...entries,{projectId:'P'}]));
   assert.equal(q.listUnsent().length,0);
-  assert.equal(writes,0);
+  assert.equal(disk.writes,0);
   assert.equal(q.putUnsentBatch(entries).length,3);
-  assert.equal(writes,1);
+  assert.equal(disk.writes,1);
   assert.equal(q.listUnsent().length,3);
   console.log('Related record queue registration is all-or-nothing PASS');
 }
@@ -627,12 +617,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 
 // Related operation metadata must survive newer edits and retry selection must not split a group.
 {
-  const queueSource=read('../src/js/sync/unsent-queue.js').replace(/^export /gm,'');
-  let raw=null;
-  const q=new Function('localStorage',queueSource+';return {putUnsent,putUnsentBatch,listUnsent};')({
-    getItem:()=>raw,
-    setItem:(_key,value)=>{raw=value;}
-  });
+  const q=compileUnsentQueue(['putUnsent','putUnsentBatch','listUnsent','selectUnsentRetryEntries'],createFakeLocalData());
   q.putUnsentBatch([
     {projectId:'P',recordType:'material',recordId:'M',record:{materialId:'M'},meta:{relatedOperationId:'G1'}},
     {projectId:'P',recordType:'finish',recordId:'F',record:{finishId:'F'},meta:{relatedOperationId:'G1'}}
@@ -648,17 +633,14 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const legacyGroup=new Function(
     repo.slice(helperStart,helperEnd)+';return {entriesForPendingRecord};'
   )();
-  const select=new Function('localStorage',
-    queueSource+';return {selectUnsentRetryEntries};'
-  )({getItem:()=>raw,setItem:(_key,value)=>{raw=value;}});
   const items=[
     {recordId:'A',meta:{}},
     {recordId:'B',meta:{relatedOperationId:'G2'}},
     {recordId:'C',meta:{relatedOperationId:'G2'}},
     {recordId:'D',meta:{}}
   ];
-  assert.deepEqual(select.selectUnsentRetryEntries(items,items,50).map(x=>x.recordId),['A']);
-  assert.deepEqual(select.selectUnsentRetryEntries(items,items.slice(1),1).map(x=>x.recordId),['B','C']);
+  assert.deepEqual(q.selectUnsentRetryEntries(items,items,50).map(x=>x.recordId),['A']);
+  assert.deepEqual(q.selectUnsentRetryEntries(items,items.slice(1),1).map(x=>x.recordId),['B','C']);
   assert.deepEqual(legacyGroup.entriesForPendingRecord(items,items[1]).map(x=>x.recordId),['B','C']);
   console.log('Related operation grouping survives newer edits and retry boundaries PASS');
 }
@@ -792,7 +774,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 // Phase 4: finish sparse-cache failure must not persist a newer finish cursor.
 {
   const persistence=read('../src/js/sync/project-record-persistence.js');
-  assert.ok(persistence.includes("return persistSparseCache();"));
+  assert.ok(persistence.includes("return persistSparseCache(id);"));
   assert.ok(persistence.includes('finishCachePersisted'));
   assert.ok(persistence.includes("applyResult?.finishCachePersisted !== false"));
 
@@ -816,8 +798,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 {
   const source=read('../src/js/sync/project-record-persistence.js');
   assert.ok(source.includes('const knownFinishBaselineProjects = new Set();'));
-  assert.ok(source.includes('knownFinishBaselineProjects.forEach((projectId) => {'));
-  assert.ok(source.includes('knownFinishBaselineProjects.add(String(projectId));'));
+  assert.ok(source.includes('if (!knownFinishBaselineProjects.has(projectId)) return null;'));
   assert.ok(source.includes('knownFinishBaselineProjects.add(id);'));
   assert.ok(source.includes('hasKnownFinishBaseline(projectId)'));
   assert.ok(source.includes('&& hasKnownFinishBaseline(projectId)'));
@@ -888,28 +869,22 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 
 // Q-07: one durable replacement, no destructive gap, and recovery after Snapshot failure.
 {
-  const source=read('../src/js/sync/unsent-queue.js');
-  let raw=null, writes=0, fail=false;
-  const storage={
-    getItem:()=>raw,
-    setItem:(_key,value)=>{ if(fail) throw Error('quota'); raw=value; writes++; }
-  };
-  const q=new Function('localStorage',source.replace(/^export /gm,'')+
-    ';return {putUnsent,listUnsent,replaceUnsentForProject};')(storage);
+  const fake=createFakeLocalData(), disk=fake.disk;
+  const q=compileUnsentQueue(['putUnsent','listUnsent','replaceUnsentForProject'],fake);
   const entry=(projectId,recordId,n)=>({
     projectId,environment:'production',recordType:'material',recordId,
     record:{materialId:recordId,sampleCount:n},meta:{relatedOperationId:'original'}
   });
   q.putUnsent(entry('P','old',1));
   q.putUnsent(entry('OTHER','other',3));
-  const before=raw, count=writes;
-  fail=true;
+  const before=JSON.stringify(disk.unsent), count=disk.writes;
+  disk.failWrite=true;
   assert.throws(()=>q.replaceUnsentForProject('P',[entry('P','new',2)]),{name:'UnsentStorageError'});
-  assert.equal(raw,before);
+  assert.equal(JSON.stringify(disk.unsent),before);
   assert.equal(q.listUnsent({projectId:'P'})[0].recordId,'old');
-  fail=false;
+  disk.failWrite=false;
   assert.equal(q.replaceUnsentForProject('P',[entry('P','new',2)]).length,1);
-  assert.equal(writes,count+1);
+  assert.equal(disk.writes,count+1);
   assert.equal(q.listUnsent({projectId:'P'})[0].recordId,'new');
   assert.equal(q.listUnsent({projectId:'OTHER'})[0].recordId,'other');
   assert.throws(()=>q.replaceUnsentForProject('P',[entry('OTHER','wrong',1)]));
@@ -967,14 +942,15 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const start=source.indexOf('async function commitRecordEntries(entries = [])');
   const end=source.indexOf('\n/**',start);
   assert.ok(start>=0 && end>start);
-  let remoteCommits=0, acknowledgements=0, safe=false;
+  let remoteCommits=0, acknowledgements=0, localSaves=0, safe=false;
   const errors=[];
   const commit=new Function('writeBatch','db','appendRecordOperationToBatch',
-    'acknowledgeUnsentEntries','markError','committedEntriesDurabilityGuard',
+    'acknowledgeUnsentEntries','markError','committedEntriesDurabilityGuard','flushLocalData',
     source.slice(start,end)+';return commitRecordEntries;')(
       ()=>({commit:async()=>{remoteCommits++;}}),{},()=>{},
       ()=>{assert.equal(safe,true);acknowledgements++;},e=>errors.push(e),
-      async()=>{if(!safe)throw Error('snapshot failed');}
+      async()=>{if(!safe)throw Error('snapshot failed');},
+      async()=>{localSaves++;assert.equal(remoteCommits,localSaves-1,'端末への保存が送信より先');}
     );
   const entries=[{projectId:'P',environment:'production',recordType:'material',recordId:'M',
     operation:'set',record:{materialId:'M',sampleCount:2},meta:{}}];

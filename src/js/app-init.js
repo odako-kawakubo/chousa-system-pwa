@@ -44,12 +44,13 @@ import { initializeOneDriveConnection } from './onedrive/onedrive-connection.js'
 import { initializeOneDriveProjectIntegration } from './onedrive/onedrive-project.js';
 import { initializeSystemDataBackup } from './onedrive/system-data-backup.js';
 import { ensureHomeReturnControl } from './home/home-return-control.js';
+import { startLocalDataOrExplain } from './local-data/local-start.js';
 import { initializeGuide, startRequestedTutorialIfNeeded } from './guide/guide-controller.js';
 
 async function initProjectApp() {
   const projectId = getOpenProjectId();
   if (!projectId) {
-    openHomePage({ replace: true });
+    void openHomePage({ replace: true });
     return;
   }
 
@@ -57,6 +58,7 @@ async function initProjectApp() {
   if (main) main.style.visibility = 'hidden';
   const loadingToken = beginLoading('起動しています…', { delay: 0 });
   try {
+    if (!(await startLocalDataOrExplain())) return;
     void initializePwa();
     initializeTheme();
     initializeDeviceIdentity();
@@ -109,11 +111,15 @@ async function initProjectApp() {
 
     if (!getProject(projectId)) {
       activateProjectSyncStatus('');
-      openHomePage({ replace: true });
+      await openHomePage({ replace: true });
       return;
     }
 
-    await openProjectById(projectId);
+    if (await openProjectById(projectId) === false) {
+      activateProjectSyncStatus('');
+      await openHomePage({ replace: true });
+      return;
+    }
     showTab('finish');
     if (main) main.style.visibility = '';
     if (!getCurrentProject()?.projectId) activateProjectSyncStatus('');

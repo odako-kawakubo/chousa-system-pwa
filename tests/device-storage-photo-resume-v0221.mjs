@@ -4,7 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { measureLocalStorage, measurePhotoRecordFields } from '../src/js/projects/device-storage-usage.js';
+import { createFakeLocalData, compileProjectStore } from './helpers/fake-local-data.mjs';
+import { measureLocalStorage, measureProjectRecords, measurePhotoRecordFields } from '../src/js/projects/device-storage-usage.js';
 
 const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
 function compile(path,exports,deps){
@@ -13,63 +14,39 @@ function compile(path,exports,deps){
 }
 
 {
-  const data = new Map([
-    ['chousa-local-projects-v0161b',JSON.stringify([
-      {project:{projectId:'P1'},finishRecords:[{id:1}],materialRecords:[],photoRecords:[]},
-      {project:{projectId:'P2'},finishRecords:[],materialRecords:[],photoRecords:[{id:2}]}
-    ])],
-    ['chousa-firestore-unsent-v0161c','[{}]'],
-    ['chousa-sync-diagnostic-log','[]']
-  ]);
+  const data = new Map([['chousa-local-projects-v0161b','[]'],['chousa-sync-diagnostic-log','[]']]);
   globalThis.localStorage={
     get length(){return data.size;},
     key:i=>[...data.keys()][i]??null,
     getItem:key=>data.get(key)??null
   };
   const measured=measureLocalStorage();
-  assert.equal(measured.projects.length,2);
+  assert.equal(measured.entries.length,2);
   assert.ok(measured.totalBytes>measured.entries[0].bytes);
-  assert.equal(measured.projects.find(x=>x.projectId==='P2').photoCount,1);
-  assert.equal(measured.projects.find(x=>x.projectId==='P2').photoDetail.recordCount,1);
-  const breakdown=measured.projects.find(x=>x.projectId==='P1');
+  const projects=measureProjectRecords([
+    {project:{projectId:'P1'},finishRecords:[{id:1}],materialRecords:[],photoRecords:[]},
+    {project:{projectId:'P2'},finishRecords:[],materialRecords:[],photoRecords:[{id:2}]}
+  ]);
+  assert.equal(projects.length,2);
+  assert.equal(projects.find(x=>x.projectId==='P2').photoCount,1);
+  assert.equal(projects.find(x=>x.projectId==='P2').photoDetail.recordCount,1);
+  const breakdown=projects.find(x=>x.projectId==='P1');
   assert.ok(breakdown.parts.finish > 0);
   assert.ok(breakdown.parts.project > 0);
   assert.equal(Object.values(breakdown.parts).reduce((sum,n)=>sum+n,0),breakdown.bytes);
-  assert.ok(breakdown.sparse && breakdown.sparse.potentialSavings>=0);
   delete globalThis.localStorage;
   console.log('Storage read-only per-project and unsent/log breakdown PASS');
 }
 {
-  let saved = null, writes = 0;
-  const storage = {
-    getItem:key=>key==='chousa-local-projects-v0161b'?saved:null,
-    setItem:(key,value)=>{
-      writes++;
-      if (value.length > 600) throw Object.assign(Error('The quota has been exceeded.'),{name:'QuotaExceededError'});
-      saved=value;
-    }
-  };
-  const projects = compile('src/js/projects/project-store.js',
-    ['saveProjectSnapshotWithStatus','getLocalSnapshotWriteError'],{
-      localStorage:storage,
-      sampleProject:{projectId:'SAMPLE',isSample:true},
-      formatSampleProjectName:()=> 'sample',
-      syncDiagnosticLog:()=>{},
-      subscribeUnsentDurableChanges:()=>()=>{}
-    });
-  const oversized=projects.saveProjectSnapshotWithStatus({
-    project:{projectId:'P1'},
-    finishRecords:[{finishId:'X',name:'X'.repeat(700)}]
-  });
-  assert.equal(oversized.persisted,false);
-  assert.ok(projects.getLocalSnapshotWriteError());
-  const recovered=projects.saveProjectSnapshotWithStatus({
-    project:{projectId:'P1'},
-    finishRecords:[{finishId:'X',name:'short'}]
-  });
+  const fake = createFakeLocalData();
+  const projects = compileProjectStore(['saveProjectSnapshotDurably','getProject'],fake);
+  fake.disk.failFlush=true;
+  const refused=await projects.saveProjectSnapshotDurably({project:{projectId:'P1'},finishRecords:[{finishId:'X'}]});
+  assert.equal(refused.persisted,false,'保存が終わらなければ完了扱いにしない');
+  fake.disk.failFlush=false;
+  const recovered=await projects.saveProjectSnapshotDurably({project:{projectId:'P1'},finishRecords:[{finishId:'X'}]});
   assert.equal(recovered.persisted,true);
-  assert.equal(projects.getLocalSnapshotWriteError(),null);
-  console.log('Quota error persists until a successful snapshot save PASS');
+  console.log('Unfinished device save is never reported as complete PASS');
 }
 {
   let currentProject={projectId:'P1'},writes=0,checks=0,failReference=true;

@@ -84,7 +84,7 @@ export async function cleanLocalProject(projectId, { allowUnverifiedPhotos = fal
   if (candidate.unverifiedPhotoCount && !allowUnverifiedPhotos) {
     throw new Error('OneDriveへの保存先を確認できない写真があります。削除前に注意事項の確認が必要です。');
   }
-  const result = removeProjectWithStatus(projectId);
+  const result = await removeProjectWithStatus(projectId);
   if (!result.persisted) throw new Error('案件一覧の端末保存に失敗しました。写真は削除していません。');
   try {
     await deleteLocalPhotoData(candidate.photoIds);
@@ -99,7 +99,7 @@ export async function cleanLocalProject(projectId, { allowUnverifiedPhotos = fal
 
 export async function listCleanupCandidates(report) {
   const photoSizes = new Map((report?.photos?.projects || []).map(p => [String(p.projectId), Number(p.bytes || 0)]));
-  const recordSizes = new Map((report?.local?.projects || []).map(p => [String(p.projectId), Number(p.bytes || 0)]));
+  const recordSizes = new Map((report?.projects || []).map(p => [String(p.projectId), Number(p.bytes || 0)]));
   const results = [];
   for (const project of getProjectList()) {
     if (project.isSample) continue;
