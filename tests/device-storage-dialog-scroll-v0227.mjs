@@ -53,6 +53,5 @@ assert.deepEqual(restoredScroll, [0, 38]);
 const ui = readFileSync(new URL('../src/js/ui/sync-ui.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/css/layout.css', import.meta.url), 'utf8');
 assert.match(ui, /modal\.dataset\.lockBackgroundScroll\s*=\s*'1'/);
-assert.match(ui, /id="runRecordPersistenceDeviceTestButton"/);
 assert.match(css, /#deviceStorageUsageModal\s*>\s*\.shared-project-card\s*>\s*\.manual-offline-message\s*\{[^}]*flex:\s*1\s+1\s+auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*-webkit-overflow-scrolling:\s*touch;/s);
 console.log('device storage dialog scroll: background lock, restore and scoped scroll area PASS');

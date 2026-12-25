@@ -253,53 +253,11 @@ function entriesForPendingRecord(allEntries, pending) {
   return allEntries.filter((entry) => relatedOperationId(entry) === groupId);
 }
 
-async function commitRemoteRecordEntries(entries = []) {
-  if (!entries.length) return;
+async function commitRecordEntries(entries = []) {
+  if (!entries.length) return { ok: true, sent: 0, committedEntries: [] };
   const batch = writeBatch(db);
   entries.forEach(entry => appendRecordOperationToBatch(batch, entry));
   await batch.commit();
-}
-
-/**
- * C8 transport: only writes to Firestore. Does not read or acknowledge the
- * legacy unsent queue. The C8 session owns the post-commit IndexedDB ACK.
- */
-export function sendC8QueueBatch(entries = []) {
-  if (!Array.isArray(entries) || !entries.length) throw new Error('C8送信対象がありません。');
-  const projectId=String(entries[0]?.projectId||'');
-  const environment=entries[0]?.environment==='test'?'test':'production';
-  const seen=new Set();
-  let writes=0;
-  for (const e of entries) {
-    const key=[e?.projectId,e?.recordType,e?.recordId].join('|');
-    if (!projectId || e?.projectId!==projectId ||
-      (e?.environment==='test'?'test':'production')!==environment ||
-      e?.key!==key || seen.has(key) ||
-      !['set','delete'].includes(e?.operation) ||
-      !['project','finish','material','photo'].includes(e?.recordType)) {
-      throw new Error('C8送信対象の案件・環境・キーが不正です。');
-    }
-    // Full legacy metadata can overwrite another device's project fields.
-    // Until a Firestore createdAt/revision preflight is implemented, permit
-    // only explicit partial metadata patches through the C8 transport.
-    if(e.recordType==='project' &&
-      (e.operation!=='set' || e.meta?.partialProjectMetadata!==true)) {
-      throw new Error('C8案件metadataの全件再送にはFirestore照合が必要です。');
-    }
-    writes+=e.recordType==='finish'?2:1;
-    seen.add(key);
-  }
-  if (writes>450) throw new Error('C8送信バッチがFirestoreの上限に近づいています。');
-  return enqueueRepositoryWrite(async()=>{
-    if (!canUseFirestore()) throw new Error('Firestoreに接続できません。');
-    await commitRemoteRecordEntries(entries);
-    return {remoteCommitted:true,sent:entries.length};
-  });
-}
-
-async function commitRecordEntries(entries = []) {
-  if (!entries.length) return { ok: true, sent: 0, committedEntries: [] };
-  await commitRemoteRecordEntries(entries);
   // A remote commit is already durable; a local acknowledgement error must
   // not be mistaken for a failed remote write or trigger immediate replay.
   let queueCleanupError = null;

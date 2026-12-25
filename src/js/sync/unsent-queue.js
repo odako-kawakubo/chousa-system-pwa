@@ -8,15 +8,6 @@
 
 const STORAGE_KEY = 'chousa-firestore-unsent-v0161c';
 let queueRevision = 0;
-const durableChangeListeners = new Set();
-
-/** Post-commit notification only. Listener errors never undo an already durable queue write. */
-export function subscribeUnsentDurableChanges(listener) {
-  if (typeof listener !== 'function') throw new TypeError('未送信保存の通知先が必要です。');
-  durableChangeListeners.add(listener);
-  return () => durableChangeListeners.delete(listener);
-}
-
 export class UnsentStorageError extends Error {
   constructor(action, cause) {
     super(`未送信データの端末${action === 'read' ? '読み込み' : '保存'}に失敗しました。`, { cause });
@@ -44,17 +35,13 @@ function loadMap() {
   }
 }
 
-function persist(map, affectedProjectIds) {
+function persist(map) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(map.values())));
   } catch (cause) {
     throw new UnsentStorageError('write', cause);
   }
   queueRevision += 1;
-  const changed = [...new Set(affectedProjectIds.map(String).filter(Boolean))];
-  for (const listener of durableChangeListeners) {
-    try { listener(changed); } catch { /* Queued data is already durable. */ }
-  }
 }
 
 function makeKey(projectId, recordType, recordId) {
@@ -132,11 +119,7 @@ export function selectUnsentRetryEntries(allEntries, selectedEntries, size) {
   return out.length ? out : [first];
 }
 
-/**
- * Build the next queue without touching storage. C8 uses the resulting puts
- * in the same IndexedDB transaction as its Snapshot; legacy persists the full
- * resulting queue synchronously. Both paths retain identical merge semantics.
- */
+/** 保存先に触れず、追加・統合後のキューを作る。 */
 export function prepareUnsentBatch(existing = [], additions = []) {
   const map = new Map(existing.map(item => [item.key, item]));
   if (map.size !== existing.length) throw new Error('未送信キューに重複キーがあります。');
@@ -148,7 +131,7 @@ export function prepareUnsentBatch(existing = [], additions = []) {
 export function putUnsentBatch(entries = []) {
   if (!entries.length) return [];
   const prepared = prepareUnsentBatch([...loadMap().values()], entries);
-  persist(new Map(prepared.queue.map(item => [item.key, item])), entries.map(item => item.projectId));
+  persist(new Map(prepared.queue.map(item => [item.key, item])));
   return prepared.puts;
 }
 
@@ -174,7 +157,7 @@ export function replaceUnsentForProject(projectId, entries = []) {
     }
     keys.push(stageUnsent(map, { ...entry, projectId: id }).key);
   }
-  persist(map, [id]);
+  persist(map);
   return keys.map((key) => map.get(key));
 }
 
@@ -198,7 +181,7 @@ export function acknowledgeUnsentEntries(entries = []) {
     removed += 1;
   }
   if (removed) {
-    persist(map, entries.map(item => item.projectId));
+    persist(map);
   }
   return removed;
 }
@@ -221,7 +204,7 @@ export function replaceUnsentIfMatching(expected, replacement = null) {
       queuedAt: Date.now()
     });
   } else map.delete(key);
-  persist(map, [expected.projectId]);
+  persist(map);
   return true;
 }
 
@@ -229,7 +212,7 @@ export function removeUnsent(projectId, recordType, recordId) {
   const map = loadMap();
   const deleted = map.delete(makeKey(projectId, recordType, recordId));
   if (deleted) {
-    persist(map, [projectId]);
+    persist(map);
   }
   return deleted;
 }
@@ -250,7 +233,7 @@ export function clearUnsentForProject(projectId) {
     changed = true;
   });
   if (changed) {
-    persist(map, [projectId]);
+    persist(map);
   }
 }
 

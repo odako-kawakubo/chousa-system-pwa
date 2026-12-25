@@ -31,14 +31,7 @@ node --check tests/output-11I.mjs
 node --check tests/output-11J.mjs
 node --check tests/output-sampling-number-hotfix.mjs
 node --check tests/device-storage-photo-resume-v0221.mjs
-node --check tests/snapshot-mirror-v0224.mjs
-node --check tests/snapshot-delta-v0225.mjs
-node --check tests/record-persistence-idb-v0227.mjs
-node --check tests/record-persistence-device-check-v0227.mjs
 node --check tests/device-storage-dialog-scroll-v0227.mjs
-node --check tests/record-persistence-parallel-v0228.mjs
-node --check tests/parallel-delta-device-check-v0229.mjs
-node --check tests/project-snapshot-transition-v02210.mjs
 node --check tests/storage-cleanup-v0221.mjs
 node --check tests/storage-failure-matrix-v0221.mjs
 node --check tests/photo-upload-failure-matrix-v0221.mjs
@@ -55,15 +48,6 @@ node --check tests/g3-view-pdf-performance-v02010.mjs
 node --check tests/g4-record-store-notifier-v02011.mjs
 node --check tests/home-startup-sample-v02012.mjs
 node --check tests/material-save-v0207.mjs
-node --check tests/project-c7-targeted-mirror-v02218.mjs
-node --check tests/project-c8-readiness-v02219.mjs
-node --check tests/project-c8-cutover-preflight-v02220.mjs
-node --check tests/project-c8-queue-durability-v02220.mjs
-node --check tests/project-c8-durable-store-v02220.mjs
-node --check tests/project-c8-legacy-transition-v02220.mjs
-node --check tests/project-c8-opening-v02220.mjs
-node --check tests/project-c8-receive-plan-v02220.mjs
-node --check tests/project-c8-send-ack-v02220.mjs
 node --check tests/ordered-realtime-changes-v02220.mjs
 
 # Check module and offline app shell references
@@ -130,30 +114,8 @@ printf '%s\n' "Run 11J output finishing regression suite"
 node tests/output-11J.mjs
 node tests/output-sampling-number-hotfix.mjs
 node tests/device-storage-photo-resume-v0221.mjs
-node tests/snapshot-mirror-v0224.mjs
-node tests/snapshot-delta-v0225.mjs
-node tests/record-persistence-idb-v0227.mjs
-node tests/record-persistence-device-check-v0227.mjs
-node tests/record-persistence-parallel-v0228.mjs
-node tests/parallel-delta-device-check-v0229.mjs
-node tests/project-snapshot-transition-v02210.mjs
-node tests/project-snapshot-async-gateway-v02211.mjs
-node tests/project-snapshot-mirror-audit-v02212.mjs
-node tests/project-store-mirror-integration-v02212.mjs
-node tests/project-storage-transition-gate-v02213.mjs
-node tests/project-store-verified-save-v02214.mjs
-node tests/record-persistence-atomic-v02215.mjs
-node tests/project-c6-shadow-bridge-v02216.mjs
+node tests/project-store-load-safety.mjs
 node tests/finish-register-touch-v02217.mjs
-node tests/project-c7-targeted-mirror-v02218.mjs
-node tests/project-c8-readiness-v02219.mjs
-node tests/project-c8-cutover-preflight-v02220.mjs
-node tests/project-c8-queue-durability-v02220.mjs
-node tests/project-c8-durable-store-v02220.mjs
-node tests/project-c8-legacy-transition-v02220.mjs
-node tests/project-c8-opening-v02220.mjs
-node tests/project-c8-receive-plan-v02220.mjs
-node tests/project-c8-send-ack-v02220.mjs
 node tests/ordered-realtime-changes-v02220.mjs
 node tests/device-storage-dialog-scroll-v0227.mjs
 node tests/storage-cleanup-v0221.mjs

@@ -643,13 +643,11 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 
   const repo=read('../src/js/firestore/firestore-repository.js');
   const helperStart=repo.indexOf('function relatedOperationId(');
-  const helperEnd=repo.indexOf('async function commitRemoteRecordEntries(',helperStart);
+  const helperEnd=repo.indexOf('async function commitRecordEntries(',helperStart);
   assert.ok(helperStart>=0 && helperEnd>helperStart);
   const legacyGroup=new Function(
     repo.slice(helperStart,helperEnd)+';return {entriesForPendingRecord};'
   )();
-  // The retry selector has moved to the shared queue module so C8 and legacy
-  // both use exactly the same group-safety behavior.
   const select=new Function('localStorage',
     queueSource+';return {selectUnsentRetryEntries};'
   )({getItem:()=>raw,setItem:(_key,value)=>{raw=value;}});
@@ -966,16 +964,14 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 // Q-21: local Snapshot must be durable before successful remote commit acknowledgement.
 {
   const source=read('../src/js/firestore/firestore-repository.js');
-  const remoteStart=source.indexOf('async function commitRemoteRecordEntries(entries = [])');
-  const remoteEnd=source.indexOf('\n/**',remoteStart);
   const start=source.indexOf('async function commitRecordEntries(entries = [])');
   const end=source.indexOf('\n/**',start);
-  assert.ok(remoteStart>=0 && remoteEnd>remoteStart && start>=0 && end>start);
+  assert.ok(start>=0 && end>start);
   let remoteCommits=0, acknowledgements=0, safe=false;
   const errors=[];
   const commit=new Function('writeBatch','db','appendRecordOperationToBatch',
     'acknowledgeUnsentEntries','markError','committedEntriesDurabilityGuard',
-    source.slice(remoteStart,remoteEnd)+source.slice(start,end)+';return commitRecordEntries;')(
+    source.slice(start,end)+';return commitRecordEntries;')(
       ()=>({commit:async()=>{remoteCommits++;}}),{},()=>{},
       ()=>{assert.equal(safe,true);acknowledgements++;},e=>errors.push(e),
       async()=>{if(!safe)throw Error('snapshot failed');}

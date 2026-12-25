@@ -124,4 +124,4 @@ stopMetadata();
 await metadataNotify({name:'after-stop'});
 assert.deepEqual(metadataApplied,['first','second']);
 assert.equal(metadataStops,1);
-console.log('C8 ordered realtime: async durability before finish cursor, cross-type ordering, sync compatibility and stop PASS');
+console.log('Ordered realtime: async durability before finish cursor, cross-type ordering, sync compatibility and stop PASS');
