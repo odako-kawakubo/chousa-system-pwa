@@ -162,4 +162,5 @@ bash tests/run-legacy-regression.sh
 
 # Workflow and offline environment-boundary contracts
 node tests/workflow-contract.mjs
+node tests/handoff-size.mjs
 node tests/environment-boundaries.mjs
