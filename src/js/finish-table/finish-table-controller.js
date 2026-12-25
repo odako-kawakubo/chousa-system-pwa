@@ -225,7 +225,7 @@ async function confirmDrawerStructureAdd(kind, roomCount) {
   if (!confirmed) return;
 
   try {
-    scrollToAddedFloor(withHistory(mutate));
+    scrollToAddedFloor(await withHistory(mutate));
   } catch (error) {
     window.alert(error?.message || '仕上表の追加情報を保存できませんでした。');
   }
@@ -371,12 +371,12 @@ function scrollToAddedFloor(floorKey) {
 
 /** 操作に含まれる差分だけ復元し、永続化成功後に履歴cursorを移動する。 */
 function bindUndoRedoButtons() {
-  const applyHistory=(direction)=>{
+  const applyHistory=async(direction)=>{
     const entry=direction==='undo'?peekUndo():peekRedo();
     if(!entry) return;
     const source=direction==='undo'?'finish-history-undo':'finish-history-redo';
     try {
-      const result=persistUndoRedoSnapshotDiff(entry,direction,source);
+      const result=await persistUndoRedoSnapshotDiff(entry,direction,source);
       if(direction==='undo') commitUndo(entry,result.snapshot);
       else commitRedo(entry,result.snapshot);
     } catch(error) {
@@ -387,11 +387,11 @@ function bindUndoRedoButtons() {
       updateUndoRedoButtons();
     }
   };
-  document.getElementById('finishUndoBtn')?.addEventListener('click',()=>{
-    if(isTutorialActionAllowed('finish.history.undo')) applyHistory('undo');
+  document.getElementById('finishUndoBtn')?.addEventListener('click',async()=>{
+    if(isTutorialActionAllowed('finish.history.undo')) await applyHistory('undo');
   });
-  document.getElementById('finishRedoBtn')?.addEventListener('click',()=>{
-    if(isTutorialActionAllowed('finish.history.redo')) applyHistory('redo');
+  document.getElementById('finishRedoBtn')?.addEventListener('click',async()=>{
+    if(isTutorialActionAllowed('finish.history.redo')) await applyHistory('redo');
   });
 }
 
@@ -426,12 +426,9 @@ function getUndoableSnapshot() {
  *   変更する処理（用途別の業務モジュールを呼ぶ）
  * @returns {any} mutateの戻り値。階追加時は追加した既存floorGroupKeyを表示処理へ渡す。
  */
-function withHistory(mutate) {
+async function withHistory(mutate) {
   const before = getUndoableSnapshot();
-  let result;
-  runRecordTransaction(() => {
-    result = mutate();
-  });
+  const result = await runRecordTransaction(() => mutate());
   recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
   updateUndoRedoButtons();
   refreshFromStores();
@@ -446,8 +443,8 @@ function withHistory(mutate) {
  *
  * @param {() => void} mutate
  */
-function commitAndRefresh(mutate) {
-  runRecordTransaction(mutate);
+async function commitAndRefresh(mutate) {
+  await runRecordTransaction(mutate);
   refreshFromStores();
 }
 
@@ -476,7 +473,7 @@ async function handleCopyRoomClick(roomKeyValue) {
     // コピー専用の「戻す」。仕上表全体のUndo/Redo（戻る/進む）とは別物のため、
     // ここではwithHistory()を使わない。
     const backup = getRoomCopyBackup(roomKeyValue);
-    if (backup) commitAndRefresh(() => restoreRoomCopy(roomKeyValue, backup));
+    if (backup) await commitAndRefresh(() => restoreRoomCopy(roomKeyValue, backup));
     clearRoomCopyBackup(roomKeyValue);
     return;
   }
@@ -502,50 +499,50 @@ async function handleCopyRoomClick(roomKeyValue) {
   // コピー実行前の状態をバックアップとして記録する（「戻す」用。
   // バックアップの取得元はfinishRecordStoreからsnapshotRoomRecords()で取得）。
   recordRoomCopyBackup(roomKeyValue, snapshotRoomRecords(roomKeyValue));
-  withHistory(() => executeRoomCopy(sourceKey, roomKeyValue));
+  await withHistory(() => executeRoomCopy(sourceKey, roomKeyValue));
 }
 
 /**
  * Controllerへ集約された仕上表共通actionを種類別moduleへ振り分ける。直接業務ロジックを持たず、描画/履歴更新の接着点として使う。
  */
-function handleAction(button) {
+async function handleAction(button) {
   try {
-    return performFinishStructureAction(button);
+    return await performFinishStructureAction(button);
   } catch (error) {
     window.alert(error?.message || '仕上表の追加情報を保存できませんでした。');
     return true;
   }
 }
 
-function performFinishStructureAction(button) {
+async function performFinishStructureAction(button) {
   switch (button.dataset.action) {
     case 'add-normal-floor':
-      withHistory(() => addNormalFloor());
+      await withHistory(() => addNormalFloor());
       return true;
     case 'add-basement-floor':
-      withHistory(() => addBasementFloor());
+      await withHistory(() => addBasementFloor());
       return true;
     case 'add-stairs':
-      withHistory(() => addStairs());
+      await withHistory(() => addStairs());
       return true;
     case 'add-roof':
-      withHistory(() => addRoof());
+      await withHistory(() => addRoof());
       return true;
     case 'add-external-room':
-      withHistory(() => addExternalRoom());
+      await withHistory(() => addExternalRoom());
       return true;
     case 'add-row':
-      withHistory(() => addInputRow(button.dataset.roomKey));
+      await withHistory(() => addInputRow(button.dataset.roomKey));
       return true;
     case 'add-room': {
       if (button.dataset.floorKey && !button.dataset.floorKey.includes('group')) {
-        withHistory(() => addRoomToFloor(button.dataset.floorKey));
+        await withHistory(() => addRoomToFloor(button.dataset.floorKey));
       } else if (button.dataset.floorKey === 'external-group') {
-        withHistory(() => addExternalRoom());
+        await withHistory(() => addExternalRoom());
       } else if (button.dataset.floorKey === 'stairs-group') {
-        withHistory(() => addStairs());
+        await withHistory(() => addStairs());
       } else if (button.dataset.floorKey === 'roof-group') {
-        withHistory(() => addRoof());
+        await withHistory(() => addRoof());
       } else {
         return false;
       }

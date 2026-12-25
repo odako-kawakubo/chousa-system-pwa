@@ -1,7 +1,7 @@
 /**
- * C8移行準備: 旧端末Snapshotと未送信キューを、案件単位でC8の独立DBへ検証保存。
+ * C8移行準備: 旧端末Snapshotと未送信キューを案件単位でC8へ同期・検証する。
  * 旧localStorageは変更せず、通常起動・送信・ACK・cursorの保存先も切り替えない。
- * 旧保存が変化した場合は切替候補と見なさず、次の試行で厳密な一致を再確認する。
+ * 旧保存が変化した場合は結果を採用せず、次の試行で再照合する。
  */
 import { readLegacySnapshotForTransition } from './project-snapshot-transition.js';
 import { createC8DurableProjectStore } from './project-c8-durable-store.js';
@@ -36,7 +36,7 @@ export function createC8LegacyTransition({
   durable = createC8DurableProjectStore()
 } = {}) {
   if (!storage || typeof storage.getItem !== 'function'
-    || !durable || typeof durable.initializeFromLegacy !== 'function'
+    || !durable || typeof durable.synchronizeFromLegacy !== 'function'
     || typeof durable.restore !== 'function') {
     throw new Error('C8移行準備の保存手段がありません。');
   }
@@ -52,7 +52,7 @@ export function createC8LegacyTransition({
         const unsent = before.queue.filter(item => item.projectId === id);
         // IDBの読み込み・初期化待ちの間に旧端末正本が変われば採用できない。
         if (!sameSource(storage, before)) throw new Error('移行準備中に旧保存が更新されました。');
-        const staged = await durable.initializeFromLegacy(snapshot, unsent);
+        const staged = await durable.synchronizeFromLegacy(snapshot, unsent);
         if (!sameSource(storage, before)) throw new Error('移行準備中に旧保存が更新されました。');
         const restored = await durable.restore(id);
         if (!restored || restored.revision !== staged.revision
@@ -62,7 +62,7 @@ export function createC8LegacyTransition({
           throw new Error('旧保存とIndexedDBの内容が一致しません。');
         }
         return {status:'staged', projectId:id, revision:restored.revision,
-          reason:'移行準備の一致を確認しました。使用中の保存先は変更していません。'};
+          reason:'旧保存との同期と一致を確認しました。使用中の保存先は変更していません。'};
       } catch (error) {
         return {status:'blocked', projectId:id,
           reason:error?.message || '移行準備を確認できません。'};

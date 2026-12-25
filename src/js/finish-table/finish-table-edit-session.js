@@ -78,7 +78,7 @@ function notifyCommitFailure(error) {
  * 候補選択／登録／Enterなど、明示操作でセル編集を確定する共通経路。
  * Store確定・履歴追加・再描画は1操作につき1回だけ行う。
  */
-export function completeCellEdit(input, mutate) {
+export async function completeCellEdit(input, mutate) {
   if (!input || typeof mutate !== 'function') return;
 
   const before = pendingEditSnapshot || getUndoableSnapshot();
@@ -88,7 +88,7 @@ export function completeCellEdit(input, mutate) {
   setFocusedInputKey(null);
 
   try {
-    runRecordTransaction(mutate);
+    await runRecordTransaction(mutate);
   } catch (error) {
     explicitlyCommittedInputKey = null;
     pendingEditSnapshot = null;
@@ -111,13 +111,13 @@ export function completeCellEdit(input, mutate) {
  * フォーカス中に他端末の差分を受信した場合は、遠隔変更を自操作と誤帰属
  * させないよう、この1編集だけ履歴には積まない（編集そのものは確定する）。
  */
-export function commitBlurredEdit(input, mutate) {
+export async function commitBlurredEdit(input, mutate) {
   if (!input || typeof mutate !== 'function') return;
   const before = pendingEditSnapshot || getUndoableSnapshot();
   const capturedEpoch = pendingEditRemoteEpoch;
   let result;
   try {
-    runRecordTransaction(() => { result = mutate(); });
+    result = await runRecordTransaction(() => mutate());
     if (before && capturedEpoch === getRemoteHistoryEpoch()) {
       recordHistory(before, getUndoableSnapshot(), String(getCurrentProject()?.projectId || ''));
     }

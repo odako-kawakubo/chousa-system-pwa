@@ -316,7 +316,7 @@ async function commitReflectedChange({
       blobUpdates,
       records:changedPhotos
     });
-    queueRelatedRecordsForProject(
+    await queueRelatedRecordsForProject(
       project,
       [
         {recordType:'material',recordId:nextMaterial.materialId,operation:'set',record:nextMaterial},
@@ -392,7 +392,7 @@ async function commitRetakeChange({
       projectId,
       records:changedPhotos
     });
-    queueRelatedRecordsForProject(
+    await queueRelatedRecordsForProject(
       project,
       [
         {recordType:'material',recordId:nextMaterial.materialId,operation:'set',record:nextMaterial},

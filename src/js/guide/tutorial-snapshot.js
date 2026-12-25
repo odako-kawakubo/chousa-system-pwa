@@ -46,7 +46,7 @@ export function captureTutorialSnapshot() {
   });
 }
 
-export function restoreTutorialSnapshot(snapshot) {
+export async function restoreTutorialSnapshot(snapshot) {
   if (!snapshot) return;
 
   const records = snapshot.records || {};
@@ -59,5 +59,5 @@ export function restoreTutorialSnapshot(snapshot) {
   restorePhotoUiState(snapshot.ui?.photo, { renderNow:false });
   restoreOutputUiState(snapshot.ui?.output, { renderNow:true });
 
-  refreshOpenProjectSessionViews();
+  await refreshOpenProjectSessionViews();
 }

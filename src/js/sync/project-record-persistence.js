@@ -40,6 +40,7 @@ import { mergeRecordByFieldEditedAt, sameMergedBusinessRecord } from './record-f
 import { restoreFinishRecordsFromSparse, sparseFinishRecordsFromFull } from './finish-sparse-structure.js';
 import { getProject, saveProjectSnapshotWithStatus } from '../projects/project-store.js';
 import { canUseFirestoreForProject, isProjectManualOffline } from './sync-status.js';
+import { commitC8AppRecordEdits, reconcileC8AppProjectSession } from '../projects/project-c8-app-session.js';
 
 let writeChain = Promise.resolve();
 let relatedOperationSequence = 0;
@@ -332,10 +333,18 @@ export function queueRelatedRecordsForProject(project, entries, source = 'relate
       }
     }).catch(error => console.warn('Related record synchronization failed', source, error));
   };
-  if (!deferSync) startSync();
-  return deferSync
-    ? {queuedCount:saved.length,skippedCount:0,relatedOperationId,startSync}
-    : {queuedCount:saved.length,skippedCount:0,relatedOperationId};
+  // Old synchronous call sites can still inspect queuedCount; async callers
+  // await this thenable and receive the same result only after C8 confirms the
+  // atomic Snapshot + queue commit. Firestore transmission starts after C8.
+  const result = {queuedCount:saved.length,skippedCount:0,relatedOperationId};
+  const completion = commitC8AppRecordEdits(project, saved).then(() => {
+    if (!deferSync) startSync();
+    return result;
+  });
+  Object.assign(completion, result);
+  completion.catch(error => console.error('C8関連Recordの保存に失敗しました。旧キューは保持しています。', error));
+  if (!deferSync) return completion;
+  return {...result, startSync:() => { void completion.then(startSync, () => {}); }, completion};
 }
 
 export const PROJECT_BULK_SYNC_BATCH_SIZE = BULK_SYNC_BATCH_SIZE;
@@ -352,6 +361,12 @@ export function retryUnsentForProject(project, options = {}) {
       excludeRecordTypes: options.excludeRecordTypes || null
     });
     applyCommittedFinishEntries(project.projectId, result?.committedEntries || []);
+    if (result?.committedEntries?.length) {
+      try { await reconcileC8AppProjectSession(project.projectId); }
+      catch (error) {
+        return {...result,ok:false,completed:false,c8Persisted:false,error};
+      }
+    }
     return result;
   });
 }
@@ -524,10 +539,16 @@ export async function syncC8QueuedRecordsOnRecovery(project, session, {
 /**
  * 案件メタデータをFirestoreへ保存する同期adapter。
  */
-export function persistProjectMetadataForProject(project, options = {}) {
-  if (!shouldSyncProject(project)) return Promise.resolve({ ok: true, skipped: true });
+export async function persistProjectMetadataForProject(project, options = {}) {
+  if (!shouldSyncProject(project)) return { ok: true, skipped: true };
   const request = saveProjectMetadata(project, options);
-  return enqueue(() => request);
+  const result = await enqueue(() => request);
+  try {
+    await reconcileC8AppProjectSession(project.projectId);
+  } catch (error) {
+    return {...result,ok:false,c8Persisted:false,error};
+  }
+  return result;
 }
 
 /** 案件Documentの現在形を取得する同期adapter。 */

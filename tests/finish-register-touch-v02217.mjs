@@ -21,7 +21,7 @@ const setup = new Function('root', 'handleFinishActivation', 'performance',
   'let activationPointer=null, ignoreNextPointerClick=false, ignorePointerClickUntil=0, ignoredPointerTarget=null;\n' +
   pointerHandlers
 );
-setup(root, (target) => activations.push(target.label), { now: () => clock });
+setup(root, (target) => { activations.push(target.label); return Promise.resolve(); }, { now: () => clock });
 
 function target(label, action='register') {
   const selectors = {

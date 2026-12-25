@@ -215,7 +215,7 @@ function finishActivationAllowed(target, root) {
 /**
  * 候補popupで選択された値を現在編集セルへ1回だけcommitする。focusoutとの二重保存を防ぐため明示commit済み状態も更新する。
  */
-function commitCandidateSelection(option, input) {
+async function commitCandidateSelection(option, input) {
   if (!option || !input) return;
   const roomKeyValue = input.dataset.roomKey;
   const partIndex = Number(input.dataset.partIndex);
@@ -223,9 +223,7 @@ function commitCandidateSelection(option, input) {
   const pendingKey = cellPendingKey(roomKeyValue, partIndex, row);
 
   if (input.dataset.kind === 'part') {
-    completeCellEdit(input, () => {
-      commitCellActualPart(roomKeyValue, partIndex, row, option.part || option.value);
-    });
+    await completeCellEdit(input, () => commitCellActualPart(roomKeyValue, partIndex, row, option.part || option.value));
     focusOtherCompanionField(roomKeyValue, partIndex, row, 'name');
     return;
   }
@@ -234,13 +232,13 @@ function commitCandidateSelection(option, input) {
   if (option.materialId) {
     const material = materialRecordStore.get(option.materialId);
     if (!material) return;
-    completeCellEdit(input, () => {
+    await completeCellEdit(input, async () => {
       if (partIndex >= 5 && option.applyPart && option.part) {
-        commitCellActualPart(roomKeyValue, partIndex, row, option.part);
+        await commitCellActualPart(roomKeyValue, partIndex, row, option.part);
       }
-      applyMaterialToCell(roomKeyValue, partIndex, row, material);
+      await applyMaterialToCell(roomKeyValue, partIndex, row, material);
       clearPendingCellName(pendingKey);
-      refreshMaterialUsageDerivedFields('existing-material-select');
+      await refreshMaterialUsageDerivedFields('existing-material-select');
     });
     focusOtherCompanionField(roomKeyValue, partIndex, row, 'part');
     return;
@@ -253,8 +251,8 @@ function commitCandidateSelection(option, input) {
   if (!name) return;
 
   if (partIndex >= 5 && option.applyPart && option.part) {
-    runRecordTransaction(() => {
-      commitCellActualPart(roomKeyValue, partIndex, row, option.part);
+    await runRecordTransaction(() => {
+      return commitCellActualPart(roomKeyValue, partIndex, row, option.part);
     });
   }
 
@@ -326,13 +324,13 @@ export function bindFinishTableInteractions(root, {
   let ignorePointerClickUntil = 0;
   let ignoredPointerTarget = null;
 
-  function handleFinishActivation(target) {
+  async function handleFinishActivation(target) {
     if (!finishActivationAllowed(target, root)) return;
 
     const candidateButton = target.closest('[data-candidate-index]');
     if (candidateButton) {
       const selection = getActiveCandidateSelection(candidateButton.dataset.candidateIndex);
-      if (selection) commitCandidateSelection(selection.option, selection.input);
+      if (selection) await commitCandidateSelection(selection.option, selection.input);
       return;
     }
 
@@ -383,8 +381,8 @@ export function bindFinishTableInteractions(root, {
       );
       const pendingName = String(editingNameInput?.value || getPendingCellName(pendingKey) || '').trim();
       if (pendingName && editingNameInput) {
-        completeCellEdit(editingNameInput, () => {
-          registerMaterialForCell(roomKeyValue, partIndex, row, pendingName, runRecordTransaction);
+        await completeCellEdit(editingNameInput, async () => {
+          await registerMaterialForCell(roomKeyValue, partIndex, row, pendingName, runRecordTransaction);
           clearPendingCellName(pendingKey);
         });
         // 「登録」ボタンは新規建材登録の完了操作。部位が未入力なら登録処理内で
@@ -396,13 +394,13 @@ export function bindFinishTableInteractions(root, {
     // 部屋コピーボタン：確認ダイアログが必要な場合は非同期で処理する。
     const copyButton = target.closest('[data-action="copy-room"]');
     if (copyButton) {
-      handleCopyRoomClick(copyButton.dataset.roomKey);
+      await handleCopyRoomClick(copyButton.dataset.roomKey);
       return;
     }
 
     const actionButton = target.closest('[data-action]');
     if (actionButton) {
-      if (handleAction(actionButton)) return;
+      if (await handleAction(actionButton)) return;
     }
 
     const dataCell = target.closest('.finish-data-cell');
@@ -437,14 +435,14 @@ export function bindFinishTableInteractions(root, {
             // チップ入力は「空欄へ入力 / 同じ建材なら解除 / 別建材なら保護」の3分岐。
             // 判定は名称ではなくmaterialIdで行い、別建材を誤上書きしない。
             if (cellIsEmpty) {
-              withHistory(() => applyMaterialToCell(roomKeyValue, partIndex, row, material));
+              await withHistory(() => applyMaterialToCell(roomKeyValue, partIndex, row, material));
               clearPendingCellName(pendingKey);
               return;
             }
 
             if (currentMaterialId && currentMaterialId === selectedMaterialId) {
               // 削除専用の新経路は作らず、既存の正式な空ID確定処理を使う。
-              withHistory(() => commitCellId(roomKeyValue, partIndex, row, ''));
+              await withHistory(() => commitCellId(roomKeyValue, partIndex, row, ''));
               clearPendingCellName(pendingKey);
               return;
             }
@@ -559,7 +557,10 @@ export function bindFinishTableInteractions(root, {
 
     if (wasDrag) return;
 
-    handleFinishActivation(gesture.target);
+    void Promise.resolve(handleFinishActivation(gesture.target)).catch(error => {
+      console.error('仕上表操作を確定できませんでした。',error);
+      window.alert(error?.message || '仕上表の変更を保存できませんでした。');
+    });
   }, { passive: true });
 
   root.addEventListener('pointercancel', (event) => {
@@ -587,7 +588,10 @@ export function bindFinishTableInteractions(root, {
     ignoreNextPointerClick = false;
     ignorePointerClickUntil = 0;
     ignoredPointerTarget = null;
-    handleFinishActivation(event.target);
+    void Promise.resolve(handleFinishActivation(event.target)).catch(error => {
+      console.error('仕上表操作を確定できませんでした。',error);
+      window.alert(error?.message || '仕上表の変更を保存できませんでした。');
+    });
   });
 
   root.addEventListener('focusin', (event) => {
@@ -648,7 +652,7 @@ export function bindFinishTableInteractions(root, {
 
   // 部屋No./部屋名はEnterでblurし、既存のfocusout正式確定経路へ流す。
   // Enter専用の別commit経路は作らず、1操作=1commitを維持する。
-  root.addEventListener('keydown', (event) => {
+  root.addEventListener('keydown', async (event) => {
     if (event.key !== 'Enter') return;
 
     const roomFieldInput = event.target.closest('.room-no-input, .room-name-input');
@@ -671,8 +675,8 @@ export function bindFinishTableInteractions(root, {
 
     if (input.dataset.kind === 'name') {
       const value = input.value;
-      completeCellEdit(input, () => {
-        const material = commitCellName(roomKeyValue, partIndex, row, value);
+      await completeCellEdit(input, async () => {
+        const material = await commitCellName(roomKeyValue, partIndex, row, value);
         if (material) clearPendingCellName(pendingKey);
         else setPendingCellName(pendingKey, value.trim());
       });
@@ -681,17 +685,17 @@ export function bindFinishTableInteractions(root, {
     }
 
     const value = input.value;
-    completeCellEdit(input, () => commitCellActualPart(roomKeyValue, partIndex, row, value));
+    await completeCellEdit(input, () => commitCellActualPart(roomKeyValue, partIndex, row, value));
     focusOtherCompanionField(roomKeyValue, partIndex, row, 'name');
   });
 
-  root.addEventListener('focusout', (event) => {
+  root.addEventListener('focusout', async (event) => {
     const roomNoInput = event.target.closest('.room-no-input');
     const roomNameInput = event.target.closest('.room-name-input');
     if (roomNoInput || roomNameInput) {
       const input = roomNoInput || roomNameInput;
       setFocusedInputKey(null);
-      commitBlurredEdit(input, () => commitRoomField(input.dataset.roomKey, input.dataset.field, input.value));
+      await commitBlurredEdit(input, () => commitRoomField(input.dataset.roomKey, input.dataset.field, input.value));
       return;
     }
 
@@ -719,8 +723,8 @@ export function bindFinishTableInteractions(root, {
 
     if (input.dataset.kind === 'id') {
       let material = null;
-      commitBlurredEdit(input, () => {
-        material = commitCellId(roomKeyValue, partIndex, row, input.value);
+      await commitBlurredEdit(input, async () => {
+        material = await commitCellId(roomKeyValue, partIndex, row, input.value);
         if (material) clearPendingCellName(pendingKey);
         else if (input.value.trim()) input.title = '登録済みの入力IDではありません';
       });
@@ -731,15 +735,15 @@ export function bindFinishTableInteractions(root, {
         focusOtherCompanionField(roomKeyValue, partIndex, row, 'part');
       }
     } else if (input.dataset.kind === 'name') {
-      commitBlurredEdit(input, () => {
+      await commitBlurredEdit(input, async () => {
         // 未登録名は自動登録しない。未登録のままならID欄に「登録」ボタンが出る
         // （表示名はfinishRecordへ保持せず、pending名としてUI専用状態が持つ）。
-        const material = commitCellName(roomKeyValue, partIndex, row, input.value);
+        const material = await commitCellName(roomKeyValue, partIndex, row, input.value);
         if (material) clearPendingCellName(pendingKey);
         else setPendingCellName(pendingKey, input.value.trim());
       });
     } else if (input.dataset.kind === 'part') {
-      commitBlurredEdit(input, () => commitCellActualPart(roomKeyValue, partIndex, row, input.value));
+      await commitBlurredEdit(input, () => commitCellActualPart(roomKeyValue, partIndex, row, input.value));
     }
   });
 }

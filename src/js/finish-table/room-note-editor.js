@@ -53,12 +53,16 @@ function ensureModal() {
   });
   modal.querySelector('.room-note-card')?.addEventListener('click', (event) => event.stopPropagation());
   modal.querySelector('#roomNoteCancel')?.addEventListener('click', close);
-  modal.querySelector('#roomNoteSave')?.addEventListener('click', () => {
+  modal.querySelector('#roomNoteSave')?.addEventListener('click', async () => {
     if (!editingRoomKey) return close();
     const value = modal.querySelector('#roomNoteInput')?.value ?? '';
-    commitRoomField(editingRoomKey, 'room-note', value);
-    refreshFinishTableFromStores();
-    close();
+    try {
+      await commitRoomField(editingRoomKey, 'room-note', value);
+      refreshFinishTableFromStores();
+      close();
+    } catch (error) {
+      window.alert(error?.message || '部屋備考を保存できませんでした。');
+    }
   });
   return modal;
 }

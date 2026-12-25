@@ -173,7 +173,7 @@ export async function updateMaterialAnalysisTextValue(materialId, field, rawValu
   };
 }
 
-export function applyMaterialSamplingAutofill() {
+export async function applyMaterialSamplingAutofill() {
   const updates = [];
 
   materialRecordStore.getAll().forEach((record) => {
@@ -186,7 +186,7 @@ export function applyMaterialSamplingAutofill() {
 
   if (!updates.length) return 0;
 
-  commitPreparedMaterialRecordBatch(updates, 'sampling-autofill');
+  await commitPreparedMaterialRecordBatch(updates, 'sampling-autofill');
 
   return updates.length;
 }

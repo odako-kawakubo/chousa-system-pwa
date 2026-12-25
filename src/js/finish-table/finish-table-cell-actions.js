@@ -58,7 +58,7 @@ function cellFinishId(anchor, partIndex, row) {
   return computeFinishId(anchor.areaCode, anchor.roomPosition, computeCellPosition(partIndex, row), anchor.buildingId);
 }
 
-function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
+async function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
   const finishId = cellFinishId(anchor, partIndex, row);
   const existing = finishRecordStore.get(finishId);
   if (!existing) throw new Error(`仕上表レコードが存在しません: ${finishId}`);
@@ -81,7 +81,7 @@ function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
   // 登録処理の一括確定では呼び出し元が全Recordを保存・ロールバックする。
   if (options.persistFinish === false && options.persistMaterialDerived === false) {
     finishRecordStore.set(next);
-    refreshMaterialUsageDerivedFields('finish-cell-patch', {
+    await refreshMaterialUsageDerivedFields('finish-cell-patch', {
       persist: false, materialIds: affectedMaterialIds
     });
     return next;
@@ -105,7 +105,7 @@ function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
   ];
   if (entries.length && !project?.isSample) {
     if (!project?.projectId) throw new Error('案件がありません。');
-    const result = queueRelatedRecordsForProject(project, entries, 'finish-cell-related');
+    const result = await queueRelatedRecordsForProject(project, entries, 'finish-cell-related');
     if (result.queuedCount !== entries.length) throw new Error('仕上表の関連保存に失敗しました。');
   }
   finishRecordStore.set(next);
@@ -115,14 +115,14 @@ function writeCellPatch(anchor, partIndex, row, patch, options = {}) {
   return next;
 }
 
-export function commitCellId(roomKey, partIndex, row, rawInputId) {
+export async function commitCellId(roomKey, partIndex, row, rawInputId) {
   const anchor = findRepresentativeByRoomKey(roomKey);
   if (!anchor) return null;
   const inputId = String(rawInputId ?? '').trim();
   const currentCell = finishRecordStore.get(cellFinishId(anchor, partIndex, row));
 
   if (!inputId) {
-    writeCellPatch(anchor, partIndex, row, {
+    await writeCellPatch(anchor, partIndex, row, {
       inputId: '',
       materialId: '',
       materialName: '',
@@ -133,11 +133,11 @@ export function commitCellId(roomKey, partIndex, row, rawInputId) {
 
   const material = materialRecordStore.findByInputId(inputId);
   if (!material) {
-    writeCellPatch(anchor, partIndex, row, { inputId, materialId: '', materialName: '' });
+    await writeCellPatch(anchor, partIndex, row, { inputId, materialId: '', materialName: '' });
     return null;
   }
 
-  writeCellPatch(anchor, partIndex, row, {
+  await writeCellPatch(anchor, partIndex, row, {
     inputId: String(material.inputId),
     materialId: material.materialId,
     materialName: '',
@@ -146,19 +146,19 @@ export function commitCellId(roomKey, partIndex, row, rawInputId) {
   return material;
 }
 
-export function commitCellName(roomKey, partIndex, row, rawName) {
+export async function commitCellName(roomKey, partIndex, row, rawName) {
   const anchor = findRepresentativeByRoomKey(roomKey);
   if (!anchor) return null;
   const name = normalizeCandidateMaterialInput(rawName);
   if (!name) {
-    writeCellPatch(anchor, partIndex, row, { inputId: '', materialId: '', materialName: '' });
+    await writeCellPatch(anchor, partIndex, row, { inputId: '', materialId: '', materialName: '' });
     return null;
   }
 
   const material = materialRecordStore.findByName(name);
   if (material) {
     const currentCell = finishRecordStore.get(cellFinishId(anchor, partIndex, row));
-    writeCellPatch(anchor, partIndex, row, {
+    await writeCellPatch(anchor, partIndex, row, {
       inputId: String(material.inputId),
       materialId: material.materialId,
       materialName: '',
@@ -167,14 +167,14 @@ export function commitCellName(roomKey, partIndex, row, rawName) {
     return material;
   }
 
-  writeCellPatch(anchor, partIndex, row, { inputId: '', materialId: '', materialName: name });
+  await writeCellPatch(anchor, partIndex, row, { inputId: '', materialId: '', materialName: name });
   return null;
 }
 
-export function commitCellActualPart(roomKey, partIndex, row, rawValue) {
+export async function commitCellActualPart(roomKey, partIndex, row, rawValue) {
   const anchor = findRepresentativeByRoomKey(roomKey);
   if (!anchor) return;
-  writeCellPatch(anchor, partIndex, row, { part: String(rawValue ?? '') });
+  await writeCellPatch(anchor, partIndex, row, { part: String(rawValue ?? '') });
 }
 
 export function isCellPendingRegistration(roomKey, partIndex, row) {
@@ -184,11 +184,11 @@ export function isCellPendingRegistration(roomKey, partIndex, row) {
   return Boolean(record?.materialName) && !record.materialId;
 }
 
-export function applyMaterialToCell(roomKey, partIndex, row, materialRecord) {
+export async function applyMaterialToCell(roomKey, partIndex, row, materialRecord) {
   const anchor = findRepresentativeByRoomKey(roomKey);
   if (!anchor || !materialRecord) return;
   const currentCell = finishRecordStore.get(cellFinishId(anchor, partIndex, row));
-  writeCellPatch(anchor, partIndex, row, {
+  await writeCellPatch(anchor, partIndex, row, {
     inputId: String(materialRecord.inputId),
     materialId: materialRecord.materialId,
     materialName: '',
@@ -213,7 +213,7 @@ function nextMaterialNoForMaterials() {
   return next;
 }
 
-export function registerMaterialForCell(roomKey, partIndex, row, rawName, runRecordTransaction) {
+export async function registerMaterialForCell(roomKey, partIndex, row, rawName, runRecordTransaction) {
   const anchor = findRepresentativeByRoomKey(roomKey);
   const normalized = normalizeCandidateMaterialInput(rawName);
   if (!anchor || !normalized) return null;
@@ -227,7 +227,7 @@ export function registerMaterialForCell(roomKey, partIndex, row, rawName, runRec
   let material = materialRecordStore.findByName(normalized);
 
   try {
-    runRecordTransaction(() => {
+    await runRecordTransaction(async () => {
       if (!material) {
         const parsed = splitBaseNameAndSuffix(normalized);
         const suffix = parsed.suffixLetter || nextMaterialSuffix(parsed.baseName, materialRecordStore.getAll());
@@ -262,7 +262,7 @@ export function registerMaterialForCell(roomKey, partIndex, row, rawName, runRec
       if (partIndex >= 5 && !String(currentCell?.part || '').trim()) finishPatch.part = 'その他';
 
       // 関連Recordが完成するまで個別保存を開始しない。
-      writeCellPatch(anchor, partIndex, row, finishPatch, {
+      await writeCellPatch(anchor, partIndex, row, finishPatch, {
         persistMaterialDerived: false,
         persistFinish: false
       });
@@ -299,7 +299,7 @@ export function registerMaterialForCell(roomKey, partIndex, row, rawName, runRec
         record
       }));
 
-    queueRelatedRecordsForProject(
+    await queueRelatedRecordsForProject(
       project,
       [...materialEntries, ...(finishEntry ? [finishEntry] : [])],
       'material-register-final'

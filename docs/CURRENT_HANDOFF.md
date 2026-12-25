@@ -899,6 +899,9 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 - **検証と反映**：`tests/integration-shared.mjs`で遅延・失敗・拒否・案件変更中の閉鎖/切替とトップ戻りを検証。`tests/ordered-realtime-changes-v02220.mjs`でmetadata通知順序と購読停止を検証。旧同期API宣言を前提にしたテスト抽出は新非同期宣言に合わせて更新し、既存の保存失敗検証は保持。ローカル全回帰成功。develop `594a4acbfd09ccc2c447f1241174b67c73c0d7fc` の[Actions 51685118665](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51685118665)、後続 `57107c8bc4a2b36677239f06a9a21a0dedf163e5` の[Actions 51685520751](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51685520751) は双方Node22/24 completed/success。
 - **未完了**：通常UIは依然として旧localStorage正本。仕上表/建材/写真の編集確定、写真Blobとの復旧、Firestore受信とcursor/ACK、案件一覧・新規作成をC8セッションへ接続し、全経路の保存元を統一するまでC8正本を有効化しない。localStorage全案件書込停止・容量改善、実Firestore/OneDrive・実機検証は未実施。review/current・main変更なし。旧データ削除はしない。
 
+- **C8通常画面の案件保存・編集・受信接続（2026-12-25／本スレッド担当・develop実装／C8全体未切替）**：ユーザー「うんお願い」により承認済みC8後半の実接続を継続。開始develop SHA `0c9e4fce7bb4145bdfa404a81f3222ea73d7095c`。Firestore-first案件復元と旧Snapshot/未送信キュー照合を通常案件セッション開始へ接続し、仕上表・建材・写真Recordの関連キュー登録、案件metadata、Firestore受信とfinish cursor保存で非同期完了を待つ経路を追加。Store通知batchもPromise完了まで保留し、Undo/Redo・構造追加・部屋コピー・建材一括/分析取込・写真Record更新・ガイド復元などの呼び出し元をawait化。Service Workerのオフラインshellへ新adapterを追加。編集失敗時にStoreを先に確定しない流れを維持し、案件切替・受信・送信順を回帰検証。既存テストの同期API宣言・呼び出し前提を非同期APIへ追従させ（失敗時保存/rollback検証は保持）、最終 `bash tests/run-regression.sh` はexit 0。
+- **未完了**：旧localStorage Snapshot/queueを先に保存する経路が残り、C8を唯一の正本にはしていない。写真Blobは `photo-local-store.js` の別IndexedDBに残り、C8 Record/queueとBlobの単一原子transactionは未実装。通常UI全編集・初回起動・全受信を実機で通した検証、Firestore/OneDrive実通信、容量・圏外・再起動の実端末検証も未実施。旧全案件localStorage書込停止・旧保存削除・review/current・main公開は行わない。次は全書込/ACK/受信cursorを同一C8確定境界へまとめ、写真Blob境界と旧保存停止条件を検証する。
+
 ---
 
 ### 【2026-12-24 C8関連編集の送信単位・再起動通し検証（本スレッド担当／develop実装／通常画面未切替）】

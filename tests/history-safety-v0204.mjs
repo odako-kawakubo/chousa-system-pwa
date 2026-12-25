@@ -246,7 +246,7 @@ console.log('Q-12 controller and edit paths use diff-based history PASS');
   });
   const input={value:'after',dataset:{inputKey:'F-INPUT'}};
   edit.beginFinishEdit(input);
-  edit.commitBlurredEdit(input,()=>{field='after';});
+  await edit.commitBlurredEdit(input,()=>{field='after';});
   assert.equal(history.peekUndo().before.finish[0].roomName,'before');
   assert.equal(history.peekUndo().after.finish[0].roomName,'after');
   assert.equal(refreshed,1);
@@ -255,7 +255,7 @@ console.log('Q-12 controller and edit paths use diff-based history PASS');
   // 明示確定もStore更新後のsnapshotを記録する。
   history.resetHistory();
   edit.beginFinishEdit(input);
-  edit.completeCellEdit(input,()=>{field='explicit';});
+  await edit.completeCellEdit(input,()=>{field='explicit';});
   assert.equal(history.peekUndo().before.finish[0].roomName,'after');
   assert.equal(history.peekUndo().after.finish[0].roomName,'explicit');
   edit.resetFinishTableEditSession();
@@ -264,7 +264,7 @@ console.log('Q-12 controller and edit paths use diff-based history PASS');
   history.resetHistory();
   edit.beginFinishEdit(input);
   history.markRemoteHistoryMutation();
-  edit.commitBlurredEdit(input,()=>{field='local-after-remote';});
+  await edit.commitBlurredEdit(input,()=>{field='local-after-remote';});
   assert.equal(field,'local-after-remote');
   assert.equal(history.canUndo(),false);
 

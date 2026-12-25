@@ -25,6 +25,7 @@ import * as materialRecordStore from '../store/material-record-store.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { resolveVisualPhotoMetadata } from '../sync/photo-visual-metadata.js';
+import { reconcileC8AppProjectSession } from './project-c8-app-session.js';
 import {
   sameProjectFieldEditedAt,
   getProjectRecordCursors
@@ -37,7 +38,7 @@ import {
   serializeProjectViewImpact
 } from './project-view-impact.js';
 
-export function applyProjectRecordChanges(project, changes = []) {
+export async function applyProjectRecordChanges(project, changes = []) {
   const currentProjectId = getCurrentProject()?.projectId || '';
   if (!project?.projectId || currentProjectId !== project.projectId) {
     syncDiagnosticLog('SYNC_APPLY_SKIPPED_PROJECT', {
@@ -401,6 +402,13 @@ export function applyProjectRecordChanges(project, changes = []) {
       photoRecords: photoRecordStore.exportSnapshot(),
       source: 'listener-confirm-unchanged'
     });
+    if (saved.persisted) {
+      try { await reconcileC8AppProjectSession(project.projectId); }
+      catch (error) {
+        syncDiagnosticLog('C8_RECEIVE_COMMIT_BLOCKED',{projectId:project.projectId,message:error?.message||String(error)});
+        return {applied,skipped,persisted:true,durable:false,finishCachePersisted,error};
+      }
+    }
     return {
       applied, skipped,
       persisted: saved.persisted,
@@ -416,6 +424,15 @@ export function applyProjectRecordChanges(project, changes = []) {
     photoRecords: photoRecordStore.exportSnapshot(),
     source: 'listener-apply'
   });
+
+  if (saved.persisted) {
+    try { await reconcileC8AppProjectSession(project.projectId); }
+    catch (error) {
+      syncDiagnosticLog('C8_RECEIVE_COMMIT_BLOCKED',{projectId:project.projectId,message:error?.message||String(error)});
+      return {applied,skipped,persisted:true,durable:false,finishCachePersisted,error,
+        impact:serializeProjectViewImpact(viewImpact)};
+    }
+  }
 
   refreshProjectViewsForChanges(viewImpact);
 

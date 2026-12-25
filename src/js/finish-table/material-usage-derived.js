@@ -50,7 +50,7 @@ export function deriveMaterialUsageChanges(finishRecords, materials, { touch = t
   });
 }
 
-export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc', options = {}) {
+export async function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc', options = {}) {
   const shouldPersist = options.persist !== false;
   const changes = deriveMaterialUsageChanges(
     finishRecordStore.getAll(), materialRecordStore.getAll(),
@@ -61,7 +61,7 @@ export function refreshMaterialUsageDerivedFields(source = 'usageLocation-recalc
     const project = getCurrentProject();
     if (!project?.isSample) {
       if (!project?.projectId) throw new Error('案件がありません。');
-      const result = queueRelatedRecordsForProject(project, changes.map(record => ({
+      const result = await queueRelatedRecordsForProject(project, changes.map(record => ({
         recordType: 'material', recordId: record.materialId, operation: 'set', record
       })), source);
       if (result.queuedCount !== changes.length) throw new Error('関連建材の保存に失敗しました。');

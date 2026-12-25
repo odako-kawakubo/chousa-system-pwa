@@ -6,9 +6,9 @@ import * as materialRecordStore from '../store/material-record-store.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
 
 export function runRecordTransaction(mutate) {
-  finishRecordStore.batch(() => {
-    materialRecordStore.batch(() => {
-      photoRecordStore.batch(() => mutate());
+  return finishRecordStore.batch(() => {
+    return materialRecordStore.batch(() => {
+      return photoRecordStore.batch(() => mutate());
     });
   });
 }

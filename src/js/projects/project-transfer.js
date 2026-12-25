@@ -270,7 +270,7 @@ async function importProjectFile(file) {
       throw error;
     }
 
-    openProjectSession(imported);
+    await openProjectSession(imported);
     showStatus(`案件を読み込みました。未送信 ${listUnsent({ projectId }).length}件`, 'ok');
   } catch (error) {
     console.error('[v0.1.6.4B] 案件JSON読込失敗', error);

@@ -302,7 +302,7 @@ async function advanceFromCompletedStep(step) {
   }
 }
 
-function moveStep(delta) {
+async function moveStep(delta) {
   if (!activeSteps?.length || advancing) return;
   const nextIndex = activeIndex + delta;
   if (nextIndex < 0) return;
@@ -316,7 +316,7 @@ function moveStep(delta) {
 
   if (tutorialMode && delta < 0) {
     const snapshot = stepSnapshots.get(nextIndex);
-    if (snapshot) restoreTutorialSnapshot(snapshot);
+    if (snapshot) await restoreTutorialSnapshot(snapshot);
     [...stepSnapshots.keys()].forEach((index) => {
       if (index > nextIndex) stepSnapshots.delete(index);
     });
@@ -373,7 +373,7 @@ export async function startBasicTutorial() {
   setOpenProjectId(TUTORIAL_PROJECT_ID);
 
   if (getCurrentProject()?.projectId === TUTORIAL_PROJECT_ID) {
-    openProjectSession(snapshot);
+    await openProjectSession(snapshot);
   } else {
     await openProjectById(TUTORIAL_PROJECT_ID);
   }
@@ -382,7 +382,7 @@ export async function startBasicTutorial() {
   resetMaterialListUiStateForTutorial({ renderNow:false });
   resetPhotoUiStateForTutorial({ renderNow:false });
   resetOutputUiStateForTutorial({ renderNow:true });
-  refreshOpenProjectSessionViews();
+  await refreshOpenProjectSessionViews();
   showTab('finish');
   startSteps(TUTORIAL_STEPS, { tutorial:true });
 }
