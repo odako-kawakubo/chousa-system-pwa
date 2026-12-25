@@ -16,8 +16,8 @@
 
 | 環境 | 用途 | URL | 状態 |
 |---|---|---|---|
-| 本番（live） | mainの正式版 | `https://odako-chousa-system-pwa.web.app/app.html` | **v0.2.2** 本番Actions [48235407514](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/48235407514) 成功（2026-12-09、main `e92e9659`）。配信先独立HTTP/実機は未確認 |
-| review（常設） | 標準レビュー環境・別Hostingサイトのlive | `https://odako-shirabe-review.web.app/app.html` | v0.2.1.1 常設サイトへの初回配信成功（[run 47266526274](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/47266526274)）。実機ログイン未確認 |
+| 本番（live） | mainの正式版 | `https://odako-chousa-system-pwa.web.app/app.html` | **v0.2.3** 2026-12-25 配信成功（[Actions 51705387785](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51705387785)） |
+| review（常設） | 標準レビュー環境・別Hostingサイトのlive | `https://odako-shirabe-review.web.app/app.html` | v0.2.2.22 2026-12-25 配信成功（[Actions 51704037290](https://github.com/odako-kawakubo/chousa-system-pwa/actions/runs/51704037290)） |
 | review（旧preview） | 移行中の旧URL・期限付き | `https://odako-chousa-system-pwa--review-t7h7oo97.web.app/app.html` | 最終配信2026-12-04、期限2027-01-03 02:47:49 UTC。削除せず保持 |
 | v0163a | 旧レビュー環境（保持） | `https://odako-chousa-system-pwa--v0163a-djc70l4o.web.app/app.html` | 新規公開に使わない |
 | review-photo-pdf | 旧レビュー環境（保持） | `https://odako-chousa-system-pwa--review-photo-pdf-amypbo0x.web.app` | 新規公開に使わない |

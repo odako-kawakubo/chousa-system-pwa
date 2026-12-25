@@ -115,7 +115,7 @@
 - 仕上表は疎保存と変更履歴、建材・写真はレコードと更新時刻による同期を基本とする。
 - 項目単位の競合処理には `fieldEditedAt` を使う。全経路の正しさは別途検証する。
 
-### 端末保存（v0.2.2.21〜、レビュー前）
+### 端末保存（v0.2.3〜）
 
 - 案件・3レコード・同期位置（`project-store.js`）、未送信（`unsent-queue.js`）、仕上表の同期用控え（`project-record-persistence.js`）はメモリ上で同期的に更新する。IndexedDBへの書込は `local-data/local-persistence.js` だけが行う。
 - 変更側は `markLocalDataDirty()` で登録する。書込は案件単位で、その時点の全変更を1つのtransactionにまとめる。変わったレコードだけを書く。
