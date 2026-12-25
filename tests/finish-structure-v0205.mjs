@@ -77,58 +77,58 @@ function assertRestored(predicate,message,buildings=[]){
 function stable(){
   return store.exportSnapshot().map(r=>[r.finishId,r.roomName,r.roomNo]).sort((a,b)=>a[0].localeCompare(b[0]));
 }
-async function assertQueueIsAtomic(action){
+function assertQueueIsAtomic(action){
   const old=stable(),count=queued.length;
   failStorage=true;
-  await assert.rejects(action(),/quota-exceeded/);
+  assert.throws(action,/quota-exceeded/);
   failStorage=false;
   assert.deepEqual(stable(),old,'queue failure must not mutate Store');
   assert.equal(queued.length,count,'failed writes must not leave related operation');
 }
 
 // 2階段に3件追加。先頭3番ではなく最後の5番が復元の根拠になる。
-assert.equal(await actions.addStairs(3),'stairs-group');
+assert.equal(actions.addStairs(3),'stairs-group');
 assert.deepEqual(recordKey(queued.at(-1)),['S-005-602']);
 for(const i of [3,4,5]){
   assertRestored(r=>r.finishId===computeFinishId('S',String(i).padStart(3,'0'),602),`stairs #${i} restore`);
 }
-await assertQueueIsAtomic(()=>actions.addStairs(1));
-assert.equal(await actions.addRoof(3),'roof-group');
+assertQueueIsAtomic(()=>actions.addStairs(1));
+assert.equal(actions.addRoof(3),'roof-group');
 assert.deepEqual(recordKey(queued.at(-1)),['R-005-602']);
 assertRestored(r=>r.finishId==='R-005-602','roof #5');
 console.log('Q-09 stairs/roof multi-add last-marker and atomic failure PASS');
 
 // 外部5番の初期値との表示差分も疎保存し、別端末では「面5」へ戻さない。
-await actions.addExternalRoom();
+actions.addExternalRoom();
 assert.deepEqual(recordKey(queued.at(-1)),['E-005-602']);
 assertRestored(r=>r.finishId==='E-005-602'&&r.roomNo==='E-5','custom external label');
 console.log('Q-09 external area suffix/room name restoration PASS');
 
 // 4階に4室、B1階に3室、既存4階に1室追加。復元と同時保存を確認。
-assert.equal(await actions.addNormalFloor(4),'floor-I-4');
+assert.equal(actions.addNormalFloor(4),'floor-I-4');
 assert.deepEqual(recordKey(queued.at(-1)),['I-404-602']);
 assertRestored(r=>r.finishId==='I-404-602','4F four rooms');
-assert.equal(await actions.addBasementFloor(3),'floor-B-1');
+assert.equal(actions.addBasementFloor(3),'floor-B-1');
 assert.deepEqual(recordKey(queued.at(-1)),['B-103-602']);
 assertRestored(r=>r.finishId==='B-103-602','B1F three rooms');
-await actions.addRoomToFloor('floor-I-4');
+actions.addRoomToFloor('floor-I-4');
 assert.deepEqual(recordKey(queued.at(-1)),['I-405-602']);
 assertRestored(r=>r.finishId==='I-405-602','4F fifth room');
 console.log('Q-09 floors and appended rooms sparse restoration PASS');
 
 // 既存部屋の6部位に3行目を追加。1つの603で全6部位の行が復元できる。
-await actions.addInputRow('I-101');
+actions.addInputRow('I-101');
 assert.deepEqual(recordKey(queued.at(-1)),['I-101-603']);
 const afterRow=assertRestored(r=>r.finishId==='I-101-103','row3 part1');
 for(let part=1;part<=6;part++)assert.ok(afterRow.some(r=>r.finishId===`I-101-${part}03`));
-await assertQueueIsAtomic(()=>actions.addInputRow('I-101'));
+assertQueueIsAtomic(()=>actions.addInputRow('I-101'));
 console.log('Q-09 row marker 603 and six-part reconstruction PASS');
 
 // 欠番があっても既存部屋を再利用せず最大IDの次を選ぶ。
 for(const r of [...store.getAll()].filter(r=>r.areaCode==='I'&&r.floor===1&&r.roomPosition==='107')){
   store.remove(r.finishId);
 }
-await actions.addRoomToFloor('floor-I-1');
+actions.addRoomToFloor('floor-I-1');
 assert.deepEqual(recordKey(queued.at(-1)),['I-111-602']);
 console.log('Q-09 room gaps cannot overwrite reused position IDs PASS');
 
@@ -138,7 +138,7 @@ for(let part=1;part<=6;part++) {
     position:computeCellPosition(part,99)}));
 }
 const beforeLimit=stable(),qcount=queued.length;
-await assert.rejects(actions.addInputRow('I-101'),/上限99/);
+assert.throws(()=>actions.addInputRow('I-101'),/上限99/);
 assert.deepEqual(stable(),beforeLimit);
 assert.equal(queued.length,qcount);
 assert.throws(()=>actions.buildFloorRoomSeed('I',7,100),/99/);
@@ -146,16 +146,16 @@ assert.throws(()=>actions.buildFlatRoomSeed('S',100),/99/);
 
 // 実際の既存最大数が99であれば、UI入力が1でも追加を拒否する。
 store.set(createFinishRecord({areaCode:'I',roomPosition:'199',floor:1,roomNo:'1-99',position:602}));
-await assert.rejects(actions.addRoomToFloor('floor-I-1'),/99/);
+assert.throws(()=>actions.addRoomToFloor('floor-I-1'),/99/);
 store.set(createFinishRecord({areaCode:'S',roomPosition:'099',roomNo:'S-99',position:602}));
-await assert.rejects(actions.addStairs(1),/99/);
+assert.throws(()=>actions.addStairs(1),/99/);
 assert.equal(queued.length,qcount);
 console.log('Q-09 ID capacity (room 99 / row 99) and unchanged queue PASS');
 
 // 位置が不正な既存Recordから「件数+1」で採番しない。
 store.remove('S-099-602');
 store.set(createFinishRecord({areaCode:'S',roomPosition:'100',roomNo:'S-100',position:602}));
-await assert.rejects(actions.addStairs(1),/既存位置ID/);
+assert.throws(()=>actions.addStairs(1),/既存位置ID/);
 store.remove('S-100-602');
 console.log('Q-09 malformed legacy room indexes rejected before mutation PASS');
 
@@ -163,17 +163,17 @@ console.log('Q-09 malformed legacy room indexes rejected before mutation PASS');
 buildingId='B';
 const copy=createDefaultFinishRecords('B');
 copy.forEach(record=>store.set(record));
-await actions.addStairs(2);
+actions.addStairs(2);
 assert.deepEqual(recordKey(queued.at(-1)),['B-S-004-602']);
 assertRestored(r=>r.finishId==='B-S-004-602','B stair restore',['B']);
 assert.equal(store.get('S-004-602').roomNo,'S-4');
-await assertQueueIsAtomic(()=>actions.addRoof(1));
+assertQueueIsAtomic(()=>actions.addRoof(1));
 console.log('Q-09 building-specific IDs and no cross-building mutation PASS');
 
 // オフラインサンプルはネット同期キューを使わず端末だけの動作を保つ。
 const oldQueued=queued.length,oldStore=stable();
 project={projectId:'SAMPLE-TEST',isSample:true};
-await actions.addRoof(1);
+actions.addRoof(1);
 assert.equal(queued.length,oldQueued);
 assert.notDeepEqual(stable(),oldStore);
 console.log('Q-09 offline sample structure addition remains local-only PASS');
@@ -216,7 +216,7 @@ console.log('Q-09 all structural actions use durable shared commit contract PASS
       commitAddedFinishStructure:bulkPersist.commitAddedFinishStructure
     });
   const before=bulkStore.exportSnapshot();
-  await bulkActions.addStairs(97);
+  bulkActions.addStairs(97);
   const after=bulkStore.exportSnapshot();
   assert.equal(after.length-before.length,97*12);
   assert.deepEqual(bulkQueue[0].entries.map(e=>e.recordId),['S-099-602']);

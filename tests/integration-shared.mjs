@@ -231,12 +231,12 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   const end=source.indexOf('function refreshDerivedFinishInputIds(',start);
   const close=source.indexOf('export async function closeProjectSession(');
   assert.ok(start>=0 && end>start && close>end);
-  let persisted=false, pending=false, current={projectId:'P'}, resets=0, alerts=0, c8Reconciles=0, c8Closes=0;
+  let persisted=false, pending=false, current={projectId:'P'}, resets=0, alerts=0;
   const records={exportSnapshot:()=>[]};
-  const api=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','reconcileC8AppProjectSession','closeC8AppProjectSession','window',
+  const api=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
     (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {saveCurrentProjectSessionWithStatus,closeProjectSession};')(
     ()=>current,()=>pending,options=>({snapshot:options,persisted}),records,records,records,
-    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{},async()=>{c8Reconciles++;},async()=>{c8Closes++;}, {alert:()=>alerts++});
+    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
   assert.equal(await api.closeProjectSession(),false);
   assert.equal(current.projectId,'P');
   assert.equal(resets,0);
@@ -250,17 +250,15 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(await api.closeProjectSession(),true);
   assert.equal(current,null);
   assert.equal(resets,3);
-  assert.equal(c8Reconciles,1);
-  assert.equal(c8Closes,1);
   assert.equal((await api.saveCurrentProjectSessionWithStatus()).skipped,true);
   console.log('Session close retains current data on snapshot failure or pending edit PASS');
 
   current={projectId:'P'};
   let resolveSave;
-  const delayed=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','reconcileC8AppProjectSession','closeC8AppProjectSession','window',
+  const delayed=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
     (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {closeProjectSession};')(
     ()=>current,()=>false,()=>new Promise(resolve=>{resolveSave=resolve;}),records,records,records,
-    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{},async()=>{},async()=>{}, {alert:()=>alerts++});
+    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
   const pendingClose=delayed.closeProjectSession();
   assert.equal(current.projectId,'P','a pending durable save cannot close the project');
   resolveSave({persisted:false});
@@ -280,10 +278,10 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   assert.equal(current.projectId,'Q','late save must not close a different project');
 
   current={projectId:'P'};
-  const rejecting=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','reconcileC8AppProjectSession','closeC8AppProjectSession','window',
+  const rejecting=new Function('getCurrentProject','hasPendingMaterialEdits','saveProjectSnapshotWithStatus','finishRecordStore','materialRecordStore','photoRecordStore','resetFinishTableExternalRefresh','resetFinishTableScrollState','resetPhotoUiStateForProject','setCurrentProject','activateProjectSyncStatus','window',
     (source.slice(start,end)+source.slice(close)).replace(/^export /gm,'')+';return {closeProjectSession};')(
     ()=>current,()=>false,async()=>{throw Error('quota');},records,records,records,
-    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{},async()=>{},async()=>{}, {alert:()=>alerts++});
+    ()=>resets++,()=>resets++,()=>resets++,value=>{current=value;},()=>{}, {alert:()=>alerts++});
   const oldError=console.error;
   try { console.error=()=>{}; assert.equal(await rejecting.closeProjectSession(),false); }
   finally { console.error=oldError; }
@@ -401,14 +399,14 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 // The adapter must invoke the local queue phase before waiting for older writes.
 {
   const source=read('../src/js/sync/project-record-persistence.js');
-  const start=source.indexOf('export async function persistProjectMetadataForProject(');
+  const start=source.indexOf('export function persistProjectMetadataForProject(');
   const end=source.indexOf('export function readProjectMetadataForProject(',start);
   let release, registered=[];
   const blocked=new Promise(resolve=>{release=resolve;});
-  const persist=new Function('shouldSyncProject','saveProjectMetadata','enqueue','reconcileC8AppProjectSession',
+  const persist=new Function('shouldSyncProject','saveProjectMetadata','enqueue',
     source.slice(start,end).replace(/^export /gm,'')+';return persistProjectMetadataForProject;')(
     p=>!!p?.projectId&&!p.isSample,(project,options)=>{registered.push({project,options});return Promise.resolve({ok:true});},
-    run=>blocked.then(run),async()=>({snapshot:{project:{projectId:'P'}}}));
+    run=>blocked.then(run));
   const request=persist({projectId:'P'},{initializeChangeLog:true});
   assert.equal(registered.length,1);
   assert.equal(registered[0].options.initializeChangeLog,true);
@@ -499,7 +497,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   let entries=[], sends=0, fail=true;
   let seq=0;
   const queue=new Function(
-    'shouldSyncProject','projectEnvironment','relatedOperationWriteCost','RELATED_OPERATION_MAX_WRITES','nextRelatedOperationId','putUnsentBatch','syncQueuedRecordsOnRecovery','commitC8AppRecordEdits',
+    'shouldSyncProject','projectEnvironment','relatedOperationWriteCost','RELATED_OPERATION_MAX_WRITES','nextRelatedOperationId','putUnsentBatch','syncQueuedRecordsOnRecovery',
     source.slice(start,end).replace(/^export /gm,'')+';return queueRelatedRecordsForProject;'
   )(
     p=>!p.isSample,
@@ -508,15 +506,13 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
     450,
     ()=> 'G-'+(++seq),
     batch=>{if(fail)throw Error('quota');entries=batch;return batch;},
-    ()=>{sends++;return new Promise(()=>{});},()=>Promise.resolve({})
+    ()=>{sends++;return new Promise(()=>{});}
   );
   const records=[{recordType:'material',recordId:'M',record:{materialId:'M'}},{recordType:'finish',recordId:'F',record:{finishId:'F',materialId:'M'}}];
   assert.throws(()=>queue({projectId:'P'},records),/quota/);
   assert.equal(sends,0);
   fail=false;
-  const queued=queue({projectId:'P'},records);
-  assert.equal(queued.queuedCount,2);
-  await queued;
+  assert.equal(queue({projectId:'P'},records).queuedCount,2);
   assert.equal(entries.length,2);
   assert.equal(sends,1);
   console.log('Related record operation completes after durable queue registration PASS');
@@ -573,7 +569,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
 // Finish registration must suppress intermediate writes and commit final finish/material state together.
 {
   const source=read('../src/js/finish-table/finish-table-cell-actions.js');
-  const start=source.indexOf('export async function registerMaterialForCell(');
+  const start=source.indexOf('export function registerMaterialForCell(');
   assert.ok(start>=0);
   const body=source.slice(start);
   assert.ok(body.includes('persistFinish: false'));
@@ -677,7 +673,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
   let saved=[];
   let seq=0;
   const fn=new Function(
-    'shouldSyncProject','projectEnvironment','relatedOperationWriteCost','RELATED_OPERATION_MAX_WRITES','nextRelatedOperationId','putUnsentBatch','syncQueuedRecordsOnRecovery','commitC8AppRecordEdits',
+    'shouldSyncProject','projectEnvironment','relatedOperationWriteCost','RELATED_OPERATION_MAX_WRITES','nextRelatedOperationId','putUnsentBatch','syncQueuedRecordsOnRecovery',
     source.slice(start,end).replace(/^export /gm,'')+';return queueRelatedRecordsForProject;'
   )(
     p=>!!p.projectId&&!p.isSample,
@@ -686,7 +682,7 @@ console.log('Shared integration: modal, OneDrive root and version consistency PA
     450,
     ()=> 'GROUP-'+(++seq),
     entries=>{saved=entries;return entries;},
-    ()=>Promise.resolve({ok:true}),()=>Promise.resolve({})
+    ()=>Promise.resolve({ok:true})
   );
   const result=fn({projectId:'P'},[
     {recordType:'material',recordId:'M',record:{materialId:'M'}},

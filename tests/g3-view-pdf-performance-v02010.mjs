@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
 const session=read('src/js/projects/project-session.js');
-const start=session.indexOf('export async function refreshOpenProjectSessionViews() {');
+const start=session.indexOf('export function refreshOpenProjectSessionViews() {');
 const end=session.indexOf('\n/**\n * Firestore',start);
 assert.ok(start>=0&&end>start);
 let tab='finish', calls={};
@@ -21,7 +21,7 @@ for(const [name,extra] of [
   ['records',['refreshRecordView']],['photos',['refreshPhotoTab']],
   ['settings',['refreshSettingsTab']],['sync',['renderOutputTab']]
 ]){
-  tab=name;calls={};await refresh();
+  tab=name;calls={};refresh();
   assert.deepEqual(calls,{
     prepareMaterialListProjectData:1,
     refreshDerivedFinishInputIds:1,

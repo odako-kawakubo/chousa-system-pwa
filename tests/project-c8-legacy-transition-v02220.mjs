@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createC8DurableProjectStore } from '../src/js/projects/project-c8-durable-store.js';
 import { createC8LegacyTransition } from '../src/js/projects/project-c8-legacy-transition.js';
-import { expectedAtomicCommit } from '../src/js/projects/project-atomic-reconciliation.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const SNAPSHOT = 'chousa-local-projects-v0161b';
@@ -39,11 +38,7 @@ function fixture() {
       db.set(value.project.projectId,{snapshot:clone(value),unsent:clone(unsentEntries),revision:1});
       if (onInitialize) {const callback=onInitialize;onInitialize=null;callback();}
     },
-    async commit(id, options) {
-      const before=db.get(id);
-      if (!before || before.revision !== options.expectedRevision) throw Error('stale revision');
-      db.set(id,{...expectedAtomicCommit(before,options),revision:before.revision+1});
-    },
+    async commit(){throw Error('commit should not run during initialization');},
     async listProjects(){return [];},
     async removeIfSynced(){throw Error('remove forbidden');}
   };
@@ -71,11 +66,9 @@ assert.equal((await clean.transition.stageProject('A')).status,'staged',
 assert.equal(clean.writes,0,'old local data is never changed');
 
 clean.queueRaw=JSON.stringify([{...queued('A'),record:{finishId:'A-F',value:'newer'}},queued('B')]);
-const caughtUp=await clean.transition.stageProject('A');
-assert.equal(caughtUp.status,'staged','an initialized C8 project must catch up to the stable legacy queue');
-assert.deepEqual((await clean.durable.restore('A')).unsent,
-  [{...queued('A'),record:{finishId:'A-F',value:'newer'}}]);
-assert.equal(caughtUp.revision,2,'catch-up commits exactly one new C8 revision');
+assert.equal((await clean.transition.stageProject('A')).status,'blocked',
+  'stale IDB staging must not overwrite newer legacy queue');
+assert.deepEqual((await clean.durable.restore('A')).unsent,[queued('A')]);
 const interrupted=fixture();
 interrupted.duringInitialize(()=>{interrupted.queueRaw=JSON.stringify([queued('B')]);});
 assert.equal((await interrupted.transition.stageProject('A')).status,'blocked',

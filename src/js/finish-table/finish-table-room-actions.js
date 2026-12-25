@@ -27,7 +27,7 @@ export function getRoomRecords(roomKey) {
     .sort((a, b) => a.position - b.position);
 }
 
-export async function commitRoomField(roomKey, field, rawValue) {
+export function commitRoomField(roomKey, field, rawValue) {
   const records = getRoomRecords(roomKey);
   if (!records.length) return;
 
@@ -60,7 +60,7 @@ export async function commitRoomField(roomKey, field, rawValue) {
     if (dataField === 'roomNo' || dataField === 'roomName') {
       // 部屋ラベル変更の影響は、この部屋で使われる建材に限る。
       const materialIds = new Set(records.map(record => record.materialId).filter(Boolean));
-      await refreshMaterialUsageDerivedFields('room-common-edit', { persist: false, materialIds });
+      refreshMaterialUsageDerivedFields('room-common-edit', { persist: false, materialIds });
     }
 
     const project = getCurrentProject();
@@ -82,7 +82,7 @@ export async function commitRoomField(roomKey, field, rawValue) {
         record
       }));
 
-    await queueRelatedRecordsForProject(
+    queueRelatedRecordsForProject(
       project,
       [...(finishEntry ? [finishEntry] : []), ...materialEntries],
       'room-common-edit'

@@ -204,9 +204,9 @@ function refreshMaterialRow(materialId) {
  * 旧データのmaterialNo正規化と既存Recordの採取設定自動補完をここで1回行い、
  * 通常のrefreshMaterialList()には書き込み処理を持ち込まない。
  */
-export async function prepareMaterialListProjectData() {
-  await normalizeActiveMaterialNumbers();
-  await applyMaterialSamplingAutofill();
+export function prepareMaterialListProjectData() {
+  normalizeActiveMaterialNumbers();
+  applyMaterialSamplingAutofill();
 }
 
 export function refreshMaterialList() {

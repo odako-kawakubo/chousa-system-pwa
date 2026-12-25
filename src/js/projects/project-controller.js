@@ -54,7 +54,6 @@ import * as materialRecordStore from '../store/material-record-store.js';
 import * as photoRecordStore from '../store/photo-record-store.js';
 import { syncDiagnosticLog } from '../debug/sync-diagnostic-log.js';
 import { applyProjectRecordChanges } from './project-record-apply.js';
-import { reconcileC8AppProjectSession } from './project-c8-app-session.js';
 import * as boardSettingsStore from '../settings/board-settings-store.js';
 import { refreshSettingsTab } from '../settings/settings-controller.js';
 import { listUnsent, putUnsent, getUnsentQueueRevision } from '../sync/unsent-queue.js';
@@ -307,9 +306,6 @@ async function openFirestoreProjectSession(target) {
         }
         project = metadataSave.project || project;
         target.project = project;
-        const metadataC8 = await reconcileC8AppProjectSession(project.projectId);
-        project = metadataC8.snapshot.project;
-        target.project = project;
         syncDiagnosticLog('PROJECT_METADATA_INITIAL_APPLY', {
           projectId: project.projectId,
           projectNo: project.projectNo,
@@ -350,10 +346,10 @@ async function openFirestoreProjectSession(target) {
   });
 
   setSyncBaseline(latestCursorValue(cursors));
-  if (useLocalSnapshot) await openProjectSession(target);
+  if (useLocalSnapshot) openProjectSession(target);
 
   if (!canUseFirestore()) {
-    if (!useLocalSnapshot) await openProjectSession(target);
+    if (!useLocalSnapshot) openProjectSession(target);
     markLocalOnly();
     return target;
   }
@@ -458,8 +454,8 @@ async function openFirestoreProjectSession(target) {
         error.name = 'ProjectSnapshotStorageError';
         throw error;
       }
-      await openProjectSession(restored);
-      await refreshMaterialUsageDerivedFields('remote-rebuild');
+      openProjectSession(restored);
+      refreshMaterialUsageDerivedFields('remote-rebuild');
       refreshMaterialList();
     } else {
       let replacedFullType = false;
@@ -482,7 +478,7 @@ async function openFirestoreProjectSession(target) {
 
       let receiveApplyResult = { durable:true };
       if (remote.changes?.length) {
-        receiveApplyResult = await applyProjectRecordChanges(project, remote.changes);
+        receiveApplyResult = applyProjectRecordChanges(project, remote.changes);
         if (!receiveApplyResult.durable) {
           const error = new Error('Firestore差分を端末へ保存できませんでした。同期位置は更新していません。');
           error.name = 'ProjectSnapshotStorageError';
@@ -503,10 +499,6 @@ async function openFirestoreProjectSession(target) {
           error.name = 'ProjectSnapshotStorageError';
           throw error;
         }
-        const c8State = await reconcileC8AppProjectSession(project.projectId);
-        finishRecordStore.replaceAll(c8State.snapshot.finishRecords,{notify:false});
-        materialRecordStore.replaceAll(c8State.snapshot.materialRecords,{notify:false});
-        photoRecordStore.replaceAll(c8State.snapshot.photoRecords,{notify:false});
         // full取得でも全画面refreshへ戻さない。置換されたRecord種別の影響だけを反映する。
         refreshProjectViewsForChanges(fullImpact);
       }
@@ -539,9 +531,6 @@ async function openFirestoreProjectSession(target) {
         throw new Error('看板設定の移行内容を端末へ保存できませんでした。');
       }
       project = boardMetadataSave.project || project;
-      target.project = project;
-      const boardC8 = await reconcileC8AppProjectSession(project.projectId);
-      project = boardC8.snapshot.project;
       target.project = project;
       try {
         const migrateResult = await persistProjectMetadataForProject(project, { patch: {
@@ -595,7 +584,6 @@ async function openFirestoreProjectSession(target) {
       error.name = 'ProjectSyncCursorStorageError';
       throw error;
     }
-    await reconcileC8AppProjectSession(project.projectId);
 
     const deviceContactResult = await recordProjectSyncDeviceContact(
       project,
@@ -622,16 +610,13 @@ async function openFirestoreProjectSession(target) {
     const stop = subscribeRealtimeProjectRecordsForProject(project, {
       afterByType: caughtUpCursors,
       finishChangeCursor: sessionFinishChangeCursor,
-      onFinishCursor: async (cursor) => {
+      onFinishCursor: (cursor) => {
         syncDiagnosticLog('SYNC_FINISH_CURSOR_ADVANCE', { projectId: project.projectId, cursor });
         if (token !== activeProjectStreamToken) return;
         const result = updateProjectFinishChangeCursor(project.projectId, cursor);
         if (result?.persisted === false) {
           markError(new Error('finish同期位置を端末へ保存できませんでした。'));
-          return result;
         }
-        try { await reconcileC8AppProjectSession(project.projectId); }
-        catch (error) { return {persisted:false,error}; }
         return result;
       },
       onState: ({ recordType, fromCache }) => {
@@ -651,7 +636,7 @@ async function openFirestoreProjectSession(target) {
           markReady(latestCursorValue(getProjectRecordCursors(project.projectId)));
         }
       },
-      onChanges: async (changes, streamMeta = {}) => {
+      onChanges: (changes, streamMeta = {}) => {
         syncDiagnosticLog('SYNC_LISTENER_CHANGES', {
           projectId: project.projectId,
           count: changes?.length || 0,
@@ -660,7 +645,7 @@ async function openFirestoreProjectSession(target) {
         if (token !== activeProjectStreamToken) return { durable:false };
         beginFirestoreActivity();
         try {
-          const applyResult = await applyProjectRecordChanges(project, changes);
+          const applyResult = applyProjectRecordChanges(project, changes);
           syncDiagnosticLog('SYNC_LISTENER_APPLY_RESULT', {
             projectId: project.projectId,
             ...applyResult
@@ -682,11 +667,6 @@ async function openFirestoreProjectSession(target) {
           if (!cursorResult.persisted) {
             markError(new Error('受信差分の同期位置を端末へ保存できませんでした。'));
             return { ...applyResult, durable:false, cursorPersisted:false };
-          }
-          try { await reconcileC8AppProjectSession(project.projectId); }
-          catch (error) {
-            markError(error);
-            return {...applyResult,durable:false,cursorPersisted:false,error};
           }
           return { ...applyResult, cursorPersisted:true };
         } finally {
@@ -723,14 +703,7 @@ async function openFirestoreProjectSession(target) {
             markError(new Error('受信した案件情報を端末へ保存できませんでした。'));
             return;
           }
-          let nextProject = projectUpdate.project;
-          try {
-            const c8State = await reconcileC8AppProjectSession(project.projectId);
-            nextProject = c8State.snapshot.project;
-          } catch (error) {
-            markError(error);
-            return;
-          }
+          const nextProject = projectUpdate.project;
           if (!nextProject) return;
           // 他端末で追加された空欄の棟も、メタデータ受信時にローカル構造へ復元する。
           const remoteAddedBuilding = Object.keys(nextProject.buildings || {})
@@ -808,7 +781,7 @@ export async function openProjectById(projectId) {
 
   try {
     if (target.project?.isSample) {
-      await openProjectSession(target);
+      openProjectSession(target);
       markLocalOnly();
     } else {
       await openFirestoreProjectSession(target);

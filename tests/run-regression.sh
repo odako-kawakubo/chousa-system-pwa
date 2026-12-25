@@ -64,7 +64,6 @@ node --check tests/project-c8-legacy-transition-v02220.mjs
 node --check tests/project-c8-opening-v02220.mjs
 node --check tests/project-c8-receive-plan-v02220.mjs
 node --check tests/project-c8-send-ack-v02220.mjs
-node --check tests/project-c8-app-session-v02225.mjs
 node --check tests/ordered-realtime-changes-v02220.mjs
 
 # Check module and offline app shell references
@@ -155,7 +154,6 @@ node tests/project-c8-legacy-transition-v02220.mjs
 node tests/project-c8-opening-v02220.mjs
 node tests/project-c8-receive-plan-v02220.mjs
 node tests/project-c8-send-ack-v02220.mjs
-node tests/project-c8-app-session-v02225.mjs
 node tests/ordered-realtime-changes-v02220.mjs
 node tests/device-storage-dialog-scroll-v0227.mjs
 node tests/storage-cleanup-v0221.mjs

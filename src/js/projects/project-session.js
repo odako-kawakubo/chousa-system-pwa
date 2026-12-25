@@ -24,7 +24,6 @@ import { refreshSettingsTab } from '../settings/settings-controller.js';
 import { renderOutputTab } from '../output/output-controller.js';
 import * as boardSettingsStore from '../settings/board-settings-store.js';
 import { activateProjectSyncStatus } from '../sync/sync-status.js';
-import { openC8AppProjectSession, closeC8AppProjectSession, reconcileC8AppProjectSession } from './project-c8-app-session.js';
 
 export async function saveCurrentProjectSessionWithStatus() {
   const project = getCurrentProject();
@@ -72,8 +71,8 @@ function refreshDerivedFinishInputIds() {
  * 非表示タブはそれぞれのtab-change handlerが最新Storeから再描画する。
  * 仕上表は案件開始直後の初期表示と構造の整合性を維持するため常に更新する。
  */
-export async function refreshOpenProjectSessionViews() {
-  await prepareMaterialListProjectData();
+export function refreshOpenProjectSessionViews() {
+  prepareMaterialListProjectData();
   refreshDerivedFinishInputIds();
   refreshFinishTableFromStores();
 
@@ -123,16 +122,8 @@ export function refreshProjectViewsForChanges(impact = {}) {
   });
 }
 
-export async function openProjectSession({ project, finishRecords = [], materialRecords = [], photoRecords = [] }) {
+export function openProjectSession({ project, finishRecords = [], materialRecords = [], photoRecords = [] }) {
   if (!project?.projectId) throw new Error('案件情報が正しくありません。');
-
-  if (!project.isSample) {
-    const durable = await openC8AppProjectSession(project.projectId);
-    project = durable.snapshot.project;
-    finishRecords = durable.snapshot.finishRecords;
-    materialRecords = durable.snapshot.materialRecords;
-    photoRecords = durable.snapshot.photoRecords;
-  }
 
   resetFinishTableExternalRefresh();
   resetFinishTableScrollState();
@@ -152,30 +143,19 @@ export async function openProjectSession({ project, finishRecords = [], material
 
   resetFinishTableForProject();
   initializePhotoRefreshOnTabActivation();
-  await refreshOpenProjectSessionViews();
+  refreshOpenProjectSessionViews();
 
   return project;
 }
 
 export async function closeProjectSession() {
-  const closingProject = getCurrentProject();
-  const closingProjectId = closingProject?.projectId || '';
+  const closingProjectId = getCurrentProject()?.projectId || '';
   const saved = await saveCurrentProjectSessionWithStatus();
   if ((getCurrentProject()?.projectId || '') !== closingProjectId) return false;
   if (!saved.persisted) {
     window.alert(saved.pendingMaterialEdit
       ? '建材の保存が完了してから案件を閉じてください。'
       : '案件データの端末保存に失敗しました。案件を閉じずに保持します。');
-    return false;
-  }
-  try {
-    if (closingProjectId && !closingProject?.isSample) {
-      await reconcileC8AppProjectSession(closingProjectId);
-      await closeC8AppProjectSession(closingProjectId);
-    }
-  } catch (error) {
-    console.error('C8案件セッションを閉じられませんでした', error);
-    window.alert('IndexedDBの保存状態を確認できないため、案件を閉じずに保持します。');
     return false;
   }
   resetFinishTableExternalRefresh();

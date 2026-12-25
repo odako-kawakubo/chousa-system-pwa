@@ -206,7 +206,7 @@ export async function deletePhotos(photoIds) {
   const changedIds = new Set(changed.map((record) => record.photoId));
   try {
     await saveCameraPhotoRecords(changed);
-    await queueRelatedRecordsForProject(
+    queueRelatedRecordsForProject(
       project,
       changed.map((record) => ({
         recordType: 'photo',
@@ -250,7 +250,7 @@ export async function setRepresentativePhoto(photoId) {
   const changedIds = new Set(changed.map((record) => record.photoId));
   try {
     await saveCameraPhotoRecords(changed);
-    await queueRelatedRecordsForProject(
+    queueRelatedRecordsForProject(
       project,
       changed.map((record) => ({
         recordType: 'photo',

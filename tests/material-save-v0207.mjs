@@ -28,14 +28,13 @@ const queueEnd = queueSource.indexOf('export const PROJECT_BULK_SYNC_BATCH_SIZE'
 assert.ok(queueStart >= 0 && queueEnd > queueStart);
 const queueBody = queueSource.slice(queueStart, queueEnd).replace(/^export /, '');
 const queueRelatedRecordsForProject = new Function(
-  'shouldSyncProject','relatedOperationWriteCost','RELATED_OPERATION_MAX_WRITES','commitC8AppRecordEdits',
+  'shouldSyncProject','relatedOperationWriteCost','RELATED_OPERATION_MAX_WRITES',
   'nextRelatedOperationId','putUnsentBatch','projectEnvironment','syncQueuedRecordsOnRecovery',
   queueBody + '\nreturn queueRelatedRecordsForProject;'
 )(
   project => Boolean(project?.projectId) && !project.isSample,
   entries => entries.reduce((n, e) => n + (e.recordType === 'finish' ? 2 : 1), 0),
   450,
-  async () => {},
   projectId => projectId + ':mock:' + (++idCounter),
   putUnsentBatch,
   project => project.environment === 'test' ? 'test' : 'production',

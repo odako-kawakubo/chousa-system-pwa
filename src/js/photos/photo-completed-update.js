@@ -117,7 +117,7 @@ export function persistCompletedPhotoUpdate(prepared, nextFields, source, option
     const persistedRecords = ordered.map((record) => photoRecordStore.get(record.photoId) || record);
 
     try {
-      await queueMetadataGroup(project, persistedRecords, source);
+      queueMetadataGroup(project, persistedRecords, source);
     } catch (error) {
       photoRecordStore.replaceAll(beforeRecords);
       const changedIds = new Set(ordered.map((record) => record.photoId));

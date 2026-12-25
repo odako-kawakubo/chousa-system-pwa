@@ -72,7 +72,7 @@ console.log('G2 Q-23 extra row and 602 authority preserved PASS');
 // A normal cell update must read location display only for the affected material IDs.
 const usageSource=read('src/js/finish-table/material-usage-derived.js');
 const ds=usageSource.indexOf('export function deriveMaterialUsageChanges(');
-const de=usageSource.indexOf('\nexport async function refreshMaterialUsageDerivedFields(',ds);
+const de=usageSource.indexOf('\nexport function refreshMaterialUsageDerivedFields(',ds);
 assert.ok(ds>=0 && de>ds);
 let displayCalls=0;
 const derive=new Function('materialUsageDisplay','touchFieldEditedAt',
@@ -100,8 +100,8 @@ console.log('G2 Q-10 same derived results with only '+displayCalls+'/'+allCalls+
 
 // Verify the real cell editor passes both old and newly selected IDs to the calculator.
 const cellSource=read('src/js/finish-table/finish-table-cell-actions.js');
-const cellStart=cellSource.indexOf('async function writeCellPatch(');
-const cellEnd=cellSource.indexOf('\nexport async function commitCellId(',cellStart);
+const cellStart=cellSource.indexOf('function writeCellPatch(');
+const cellEnd=cellSource.indexOf('\nexport function commitCellId(',cellStart);
 assert.ok(cellStart>=0&&cellEnd>cellStart);
 let cell={
   finishId:'F-01',materialId:'R001',part:'天井',status:'active',fieldEditedAt:{}
@@ -121,8 +121,8 @@ const mock={
 };
 const writeCellPatch=new Function(...Object.keys(mock),
   cellSource.slice(cellStart,cellEnd)+'\nreturn writeCellPatch;')(...Object.values(mock));
-await writeCellPatch({},1,1,{materialId:'R002'});
+writeCellPatch({},1,1,{materialId:'R002'});
 assert.deepEqual([...captured].sort(),['R001','R002']);
-await writeCellPatch({},1,1,{roomName:'会議室'});
+writeCellPatch({},1,1,{roomName:'会議室'});
 assert.equal(captured,null,'room label edit remains full-scope for safety');
 console.log('G2 Q-10 cell edit scopes prior/new material, room label retains fallback PASS');

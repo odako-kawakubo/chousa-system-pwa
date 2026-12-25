@@ -67,7 +67,6 @@ export async function setAndPersistMaterialRecord(
           operation: 'set',
           record: next
         }], source, { deferSync: true });
-        await result.completion;
         if (result?.queuedCount !== 1) throw new Error('未送信キューへの登録が確認できませんでした。');
         // 画面Storeへの反映後にだけネットワーク処理を始める。
         // 保存途中で案件が変わった場合はキューを残して復帰時に送る。
@@ -112,13 +111,13 @@ export function todayMaterialIsoDate() {
  * 同期の完了は待たず、未送信キュー確定後にだけStoreへ公開する。
  * 呼び出し元でbefore/nextを組み立て、ここではRecord IDを変更しない。
  */
-export async function commitMaterialRecordBatch(records, source = 'material-batch') {
+export function commitMaterialRecordBatch(records, source = 'material-batch') {
   if (!records.length) return [];
   const project = getCurrentProject();
   if (!project?.isSample) {
     if (!project?.projectId) throw new Error('案件を開いてから建材を変更してください。');
     try {
-      const result = await queueRelatedRecordsForProject(project, records.map(record => ({
+      const result = queueRelatedRecordsForProject(project, records.map(record => ({
         recordType: 'material',
         recordId: record.materialId,
         operation: 'set',
@@ -152,7 +151,6 @@ export async function commitMaterialRecordBatchDurably(records, source = 'materi
         const result = await queueRelatedRecordsForProject(project, records.map(record => ({
           recordType: 'material', recordId: record.materialId, operation: 'set', record
         })), source, { deferSync: true });
-        await result.completion;
         if (result?.queuedCount !== records.length) throw new Error('未送信キューの件数が一致しません。');
         startSync = result.startSync || null;
       } catch (error) {
@@ -173,8 +171,8 @@ export async function commitMaterialRecordBatchDurably(records, source = 'materi
 }
 
 /** Store更新前に採取自動補完の編集時刻を確定する。 */
-export async function commitPreparedMaterialRecordBatch(updates, source = 'material-autofill') {
-  return await commitMaterialRecordBatch(updates.map(({ previous, next }) => {
+export function commitPreparedMaterialRecordBatch(updates, source = 'material-autofill') {
+  return commitMaterialRecordBatch(updates.map(({ previous, next }) => {
     const fields = changedMaterialBusinessFields(previous, next);
     return {
       ...next,
@@ -187,7 +185,7 @@ export async function commitPreparedMaterialRecordBatch(updates, source = 'mater
  * active建材のmaterialNoを現在の表示順に1..Nへ正規化する。
  * inputId/materialIdは変更しない。変更Recordだけ既存の単一Record保存経路へ送る。
  */
-export async function normalizeActiveMaterialNumbers() {
+export function normalizeActiveMaterialNumbers() {
   const ordered = materialRecordStore.getAll()
     .filter((record) => record.status === 'active')
     .slice()
@@ -207,5 +205,5 @@ export async function normalizeActiveMaterialNumbers() {
       fieldEditedAt: touchFieldEditedAt(record.fieldEditedAt, 'materialNo')
     }];
   });
-  return await commitMaterialRecordBatch(changed, 'material-number-normalize');
+  return commitMaterialRecordBatch(changed, 'material-number-normalize');
 }

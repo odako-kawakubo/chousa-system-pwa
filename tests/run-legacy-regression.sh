@@ -807,7 +807,7 @@ printf '%s\n' "v0.2.0 stable consistency checks"
 set -euo pipefail
 grep -q "chousa-output-libs-v0199" src/service-worker.js
 grep -q "function nextMaterialNoForMaterials" src/js/finish-table/finish-table-cell-actions.js || { echo "materialNo independent numbering helper missing"; exit 1; }
-grep -q "export async function normalizeActiveMaterialNumbers" src/js/materials/material-list-persistence.js || { echo "materialNo normalization missing"; exit 1; }
+grep -q "export function normalizeActiveMaterialNumbers" src/js/materials/material-list-persistence.js || { echo "materialNo normalization missing"; exit 1; }
 grep -q "part: photo.part" src/js/photos/photo-viewer-data.js || { echo "visual photo viewer actual-part identity missing"; exit 1; }
 grep -q "visualPartValue" src/js/photos/photo-board-editor-form.js || { echo "board editor visual target identity missing"; exit 1; }
 grep -q "part: record.part" src/js/photos/photo-compare-data.js || { echo "visual compare actual-part identity missing"; exit 1; }
@@ -823,8 +823,8 @@ grep -q "const sampleNo = normalizeOutputDigits(item.sampleNo)" src/js/output/ou
 grep -q "roomNo:record.areaCode === 'E' ? '-' : numberText(record.roomNo),roomName:record.areaCode === 'E' ? roomLocationDisplay(record, { context:'photo' })" src/js/output/output-view-model.js || { echo "room number normalization and exterior location display missing"; exit 1; }
 grep -q "projectNo:numberText" src/js/output/output-view-model.js || { echo "project number normalization missing"; exit 1; }
 if sed -n '/export function refreshMaterialList()/,/^}/p' src/js/materials/material-list-controller.js | grep -q "normalizeActiveMaterialNumbers\|applyMaterialSamplingAutofill"; then echo "material list refresh still mutates records"; exit 1; fi
-grep -q "export async function prepareMaterialListProjectData" src/js/materials/material-list-controller.js || { echo "project-open material preparation missing"; exit 1; }
-grep -q "await prepareMaterialListProjectData();" src/js/projects/project-session.js || { echo "project-open material preparation is not called"; exit 1; }
+grep -q "export function prepareMaterialListProjectData" src/js/materials/material-list-controller.js || { echo "project-open material preparation missing"; exit 1; }
+grep -q "prepareMaterialListProjectData();" src/js/projects/project-session.js || { echo "project-open material preparation is not called"; exit 1; }
 grep -q "export function renderMaterialListRow" src/js/materials/material-list-renderer.js || { echo "material row renderer missing"; exit 1; }
 grep -q "function refreshMaterialRow" src/js/materials/material-list-controller.js || { echo "material row refresh missing"; exit 1; }
 grep -q "chousa-material-room-name-mode-v1" src/js/materials/material-room-display-state.js || { echo "room-name display persistence missing"; exit 1; }
@@ -1045,7 +1045,7 @@ fi
 test -f src/js/finish-table/finish-table-structure-actions.js
 test -f src/js/finish-table/finish-table-persistence.js
 grep -q "from './finish-table-structure-actions.js'" src/js/finish-table/finish-table-controller.js || { echo "finish controller does not use structure module"; exit 1; }
-grep -q "export async function addNormalFloor" src/js/finish-table/finish-table-structure-actions.js || { echo "normal floor structure action missing"; exit 1; }
+grep -q "export function addNormalFloor" src/js/finish-table/finish-table-structure-actions.js || { echo "normal floor structure action missing"; exit 1; }
 grep -q "export function persistSparseFinishRecord" src/js/finish-table/finish-table-persistence.js || { echo "sparse persistence API missing"; exit 1; }
 
 # 仕上表セル編集・建材登録・使用箇所派生をactionsから分離
@@ -1055,15 +1055,15 @@ grep -q "from './finish-table-cell-actions.js'" src/js/finish-table/finish-table
 grep -q "from './finish-table-cell-actions.js'" src/js/finish-table/finish-table-candidate-input.js || { echo "finish candidate input does not use cell actions"; exit 1; }
 grep -q "material-usage-derived.js" src/js/output/output-view-model.js || { echo "output does not use usage derived module"; exit 1; }
 grep -q "material-usage-derived.js" src/js/materials/material-list-controller.js || { echo "material list does not use usage derived module"; exit 1; }
-grep -q "export async function registerMaterialForCell" src/js/finish-table/finish-table-cell-actions.js || { echo "material registration cell action missing"; exit 1; }
-grep -q "export async function refreshMaterialUsageDerivedFields" src/js/finish-table/material-usage-derived.js || { echo "material usage derivation API missing"; exit 1; }
+grep -q "export function registerMaterialForCell" src/js/finish-table/finish-table-cell-actions.js || { echo "material registration cell action missing"; exit 1; }
+grep -q "export function refreshMaterialUsageDerivedFields" src/js/finish-table/material-usage-derived.js || { echo "material usage derivation API missing"; exit 1; }
 
 # 部屋コピー責務をactionsから分離
 test -f src/js/finish-table/finish-table-room-copy.js
 grep -q "from './finish-table-room-copy.js'" src/js/finish-table/finish-table-controller.js || { echo "finish controller does not use room copy module"; exit 1; }
 grep -q "from './finish-table-room-copy.js'" src/js/finish-table/finish-table-view-model.js || { echo "finish view model does not use room copy module"; exit 1; }
-grep -q "export async function executeRoomCopy" src/js/finish-table/finish-table-room-copy.js || { echo "room copy execution API missing"; exit 1; }
-grep -q "export async function restoreRoomCopy" src/js/finish-table/finish-table-room-copy.js || { echo "room copy restore API missing"; exit 1; }
+grep -q "export function executeRoomCopy" src/js/finish-table/finish-table-room-copy.js || { echo "room copy execution API missing"; exit 1; }
+grep -q "export function restoreRoomCopy" src/js/finish-table/finish-table-room-copy.js || { echo "room copy restore API missing"; exit 1; }
 
 # サンプル初期データ生成と派生値参照をactionsから分離
 test -f src/js/finish-table/finish-table-sample-seed.js
@@ -1125,7 +1125,7 @@ test -f src/js/materials/material-list-edit-actions.js
 grep -q "from './material-list-edit-actions.js'" src/js/materials/material-list-controller.js || { echo "material list controller does not use edit actions module"; exit 1; }
 grep -q "export async function updateMaterialControlValue" src/js/materials/material-list-edit-actions.js || { echo "material control async edit API missing"; exit 1; }
 grep -q "export async function updateMaterialNameValue" src/js/materials/material-list-edit-actions.js || { echo "material name async edit API missing"; exit 1; }
-grep -q "export async function applyMaterialSamplingAutofill" src/js/materials/material-list-edit-actions.js || { echo "material autofill edit API missing"; exit 1; }
+grep -q "export function applyMaterialSamplingAutofill" src/js/materials/material-list-edit-actions.js || { echo "material autofill edit API missing"; exit 1; }
 if grep -q "normalizeMaterialName\|splitBaseNameAndSuffix\|setAndPersistMaterialRecord\|applySingleRecordSamplingAutofill" src/js/materials/material-list-controller.js; then
   echo "material list controller still owns edit rules"
   exit 1
@@ -1155,7 +1155,7 @@ fi
 # Project Realtime差分適用をcontrollerから分離
 test -f src/js/projects/project-record-apply.js
 grep -q "from './project-record-apply.js'" src/js/projects/project-controller.js || { echo "project controller does not use record apply module"; exit 1; }
-grep -q "export async function applyProjectRecordChanges" src/js/projects/project-record-apply.js || { echo "project record apply API missing"; exit 1; }
+grep -q "export function applyProjectRecordChanges" src/js/projects/project-record-apply.js || { echo "project record apply API missing"; exit 1; }
 grep -q "listener-query-removed-not-record-delete" src/js/projects/project-record-apply.js || { echo "photo listener removed guard moved incorrectly"; exit 1; }
 grep -q "SYNC_APPLY_CHANGE" src/js/projects/project-record-apply.js || { echo "project record apply diagnostics missing"; exit 1; }
 if grep -q "function applyProjectRecordChanges\|hydrateIncomingMaterialRecord\|applyKnownFinishChange\|restoreKnownFinishRecords" src/js/projects/project-controller.js; then

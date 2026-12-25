@@ -9,7 +9,7 @@
  */
 import { createAtomicRecordStore } from './record-persistence-atomic.js';
 import {
-  copy, same, keyForQueue, changes, reconcileQueue, expectedAtomicCommit,
+  copy, same, keyForQueue, changes, expectedAtomicCommit,
   validateDurableSnapshot, equalSnapshot, equalQueue
 } from './project-atomic-reconciliation.js';
 
@@ -102,36 +102,6 @@ export function createC8DurableProjectStore({persistence=createAtomicRecordStore
   }
 
   /**
-   * Reconcile an already initialized C8 project with the current legacy
-   * authority. Queue removals are explicit ACK candidates and are committed
-   * only when the complete source snapshot and queue are stable at the caller.
-   * The caller must compare its source before and after this operation.
-   */
-  async function synchronizeFromLegacy(snapshot, unsentEntries = []) {
-    validateDurableSnapshot(snapshot, unsentEntries);
-    const id = snapshot.project.projectId;
-    const before = await restore(id);
-    if (!before) return initializeFromLegacy(snapshot, unsentEntries);
-    if (equalSnapshot(before.snapshot, snapshot) && equalQueue(before.unsent, unsentEntries)) {
-      return {created:false, changed:false, ...before};
-    }
-    const queue = reconcileQueue(before.unsent, unsentEntries);
-    const diff = changes(before.snapshot, snapshot);
-    await persistence.commit(id, {
-      expectedRevision: before.revision,
-      ...diff,
-      queueAcks: copy(queue.queueAcks),
-      queuePuts: copy(queue.queuePuts)
-    });
-    const after = await restore(id);
-    if (!after || after.revision !== before.revision + 1 ||
-      !equalSnapshot(after.snapshot, snapshot) || !equalQueue(after.unsent, unsentEntries)) {
-      throw new Error('旧保存からの案件・未送信キュー同期を再確認できません。');
-    }
-    return {created:false, changed:true, ...after};
-  }
-
-  /**
    * Ordinary editing may only add or replace unsent entries. A missing entry
    * must never imply an ACK: removing an entry requires the explicit committed
    * payload in commit() after a confirmed remote write.
@@ -212,5 +182,5 @@ export function createC8DurableProjectStore({persistence=createAtomicRecordStore
     return result;
   }
 
-  return {restore,initializeFromFirestore,initializeFromLegacy,synchronizeFromLegacy,replace,commit,listLocalProjects,removeIfSynced};
+  return {restore,initializeFromFirestore,initializeFromLegacy,replace,commit,listLocalProjects,removeIfSynced};
 }

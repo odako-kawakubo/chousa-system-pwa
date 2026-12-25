@@ -24,7 +24,7 @@ assert.equal(nextMaterialId(['R099']),'R100');
 console.log('Q-22 R-series allocation from entire project record history PASS');
 
 const source=read('src/js/finish-table/finish-table-cell-actions.js');
-const start=source.indexOf('export async function registerMaterialForCell(');
+const start=source.indexOf('export function registerMaterialForCell(');
 assert.ok(start>=0);
 const body=source.slice(start).replace(/^export /,'');
 const project={projectId:'Q22-OPERATIONS-SAMPLE',isSample:false,environment:'test'};
@@ -83,7 +83,7 @@ const register=new Function(...Object.keys(deps),body+'\nreturn registerMaterial
 const ownerMutate=fn=>fn();
 
 target='F-01';
-const first=await register('I-101',1,1,'配管保温材',ownerMutate);
+const first=register('I-101',1,1,'配管保温材',ownerMutate);
 assert.equal(first.materialId,'R016');
 assert.equal(first.inputId,16);
 assert.equal(finishMap.get('F-01').materialId,'R016');
@@ -96,14 +96,14 @@ assert.equal(taken.materialId,first.materialId);
 assert.equal(materialMap.size,2,'photo capture must not issue another material ID');
 
 target='F-02';
-const second=await register('I-102',1,1,'天井ボード',ownerMutate);
+const second=register('I-102',1,1,'天井ボード',ownerMutate);
 assert.equal(second.materialId,'R017');
 assert.equal(finishMap.get('F-02').materialId,'R017');
 assert.equal(taken.materialId,'R016','photo reference remains stable');
 
 // 既存建材へ2つ目の部屋を紐付けても新規採番しない。
 target='F-03';
-const reused=await register('I-103',1,1,'配管保温材A',ownerMutate);
+const reused=register('I-103',1,1,'配管保温材A',ownerMutate);
 assert.equal(reused.materialId,first.materialId);
 assert.equal(materialMap.size,3);
 assert.equal(queues.at(-1).entries.some(e=>e.recordType==='material'),false);
@@ -124,7 +124,7 @@ console.log('Q-22 deleted ID not reused, offline snapshot and serializer preserv
 const beforeMaterial=materialStore.exportSnapshot(),beforeFinish=finishStore.exportSnapshot();
 target='F-02';
 failQueue=true;
-await assert.rejects(register('I-102',2,1,'耐火パネル',ownerMutate),/mock-storage-full/);
+assert.throws(()=>register('I-102',2,1,'耐火パネル',ownerMutate),/mock-storage-full/);
 failQueue=false;
 assert.deepEqual(materialStore.exportSnapshot(),beforeMaterial);
 assert.deepEqual(finishStore.exportSnapshot(),beforeFinish);

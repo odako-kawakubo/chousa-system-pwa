@@ -159,7 +159,7 @@ async function persistOperationSnapshotDiff(before, source) {
   ];
 
   try {
-    const result = await queueRelatedRecordsForProject(project, entries, source);
+    const result = queueRelatedRecordsForProject(project, entries, source);
     return {
       finishCount: finishChanges.length,
       finishQueuedCount: finishEntries.length,

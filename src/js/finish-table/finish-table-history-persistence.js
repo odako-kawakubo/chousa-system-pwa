@@ -219,17 +219,9 @@ export function persistUndoRedoSnapshotDiff(entry, direction, source = 'finish-h
       });
     }
     // 失敗時はStoreと履歴cursorの両方を未変更にする。
-    const queued = queueRelatedRecordsForProject(project,[...finishEntries,...materialEntries],source);
-    if (queued && typeof queued.then === 'function') {
-      return queued.then(() => commitHistoryPlan(planned, finishRecordStore, materialRecordStore, {
-        finishEntries, materialEntries
-      }));
-    }
+    queueRelatedRecordsForProject(project,[...finishEntries,...materialEntries],source);
   }
-  return commitHistoryPlan(planned, finishRecordStore, materialRecordStore, {finishEntries, materialEntries});
-}
 
-function commitHistoryPlan(planned, finishRecordStore, materialRecordStore, {finishEntries, materialEntries}) {
   runRecordTransaction(()=>{
     planned.finishUpdates.forEach(update=>{
       if(update.next) finishRecordStore.set(update.next);

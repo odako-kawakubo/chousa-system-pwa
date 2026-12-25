@@ -28,24 +28,14 @@ export function createRecordStoreNotifier() {
 
   function batch(callback) {
     batchDepth += 1;
-    const finish = () => {
+    try { callback(); }
+    finally {
       batchDepth -= 1;
       if (batchDepth === 0 && pendingNotify) {
         pendingNotify = false;
         notify();
       }
-    };
-    let result;
-    try { result = callback(); }
-    catch (error) {
-      finish();
-      throw error;
     }
-    if (result && typeof result.then === 'function') {
-      return Promise.resolve(result).finally(finish);
-    }
-    finish();
-    return result;
   }
 
   return { notify, subscribe, batch };

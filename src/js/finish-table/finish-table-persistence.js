@@ -65,7 +65,7 @@ export function persistSparseFinishRecord(
  * 階・部屋・行を追加するときは、構造の疎Recordをローカル未送信キューへ
  * 原子的に確定してからStoreに反映する。失敗時に画面とUndo履歴を変更しない。
  */
-export async function commitAddedFinishStructure(records = [], source = 'finish-structure-add') {
+export function commitAddedFinishStructure(records = [], source = 'finish-structure-add') {
   if (!records.length) return { queuedCount: 0, skippedCount: 0 };
   const project = getCurrentProject();
   if (!project?.projectId) throw new Error('案件を開いてから仕上表を追加してください。');
@@ -96,7 +96,7 @@ export async function commitAddedFinishStructure(records = [], source = 'finish-
       recordType: 'finish', recordId: record.finishId, operation: 'set', record
     }));
     if (!entries.length) throw new Error('追加した仕上表の構造保存情報を確定できません。');
-    result = await queueRelatedRecordsForProject(project, entries, source);
+    result = queueRelatedRecordsForProject(project, entries, source);
   }
   finishRecordStore.batch(() => records.forEach((record) => finishRecordStore.set(record)));
   return result;
@@ -151,12 +151,12 @@ export function finishStructureEntries(project, beforeRecords, afterRecords) {
   return entries;
 }
 
-export async function persistFinishStructureChange(beforeRecords, afterRecords) {
+export function persistFinishStructureChange(beforeRecords, afterRecords) {
   const project = getCurrentProject();
   if (!project?.projectId || project.isSample) return { queuedCount: 0, skippedCount: 0 };
   const entries = finishStructureEntries(project, beforeRecords, afterRecords);
   try {
-    return await queueRelatedRecordsForProject(project, entries, 'finish-structure-change');
+    return queueRelatedRecordsForProject(project, entries, 'finish-structure-change');
   } catch (error) {
     finishRecordStore.replaceAll(beforeRecords);
     throw error;

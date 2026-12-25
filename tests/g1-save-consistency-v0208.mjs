@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const read = path => readFileSync(new URL('../'+path, import.meta.url), 'utf8');
 
 const materialSource = read('src/js/materials/material-list-persistence.js');
-const begin = materialSource.indexOf('export async function commitMaterialRecordBatch(');
+const begin = materialSource.indexOf('export function commitMaterialRecordBatch(');
 const stop = materialSource.indexOf('/** 分析結果など非同期', begin);
 assert.ok(begin >= 0 && stop > begin);
 let records = [{materialId:'R001',materialNo:2,part:'旧部位',usageLocation:'旧室'}];
@@ -26,15 +26,15 @@ const queueRelatedRecordsForProject = (_project, entries, source) => {
 };
 const commitMaterialRecordBatch = new Function(
   'getCurrentProject','queueRelatedRecordsForProject','materialRecordStore',
-  materialSource.slice(begin,stop).replaceAll('export async function ', 'async function ').replaceAll('export function ', 'function ')+'\nreturn commitMaterialRecordBatch;'
+  materialSource.slice(begin,stop).replaceAll('export function ', 'function ')+'\nreturn commitMaterialRecordBatch;'
 )(()=>project,queueRelatedRecordsForProject,materialRecordStore);
 
 fail=true;
-await assert.rejects(commitMaterialRecordBatch([{...records[0],materialNo:1}],'test'),/端末へ保存できませんでした/);
+assert.throws(()=>commitMaterialRecordBatch([{...records[0],materialNo:1}],'test'),/端末へ保存できませんでした/);
 assert.equal(records[0].materialNo,2);
 assert.equal(publications,0);
 fail=false;
-await commitMaterialRecordBatch([{...records[0],materialNo:1}],'material-number-normalize');
+commitMaterialRecordBatch([{...records[0],materialNo:1}],'material-number-normalize');
 assert.equal(records[0].materialNo,1);
 assert.equal(batches.at(-1).entries[0].recordId,'R001');
 assert.equal(publications,1);
@@ -77,7 +77,7 @@ console.log('G1 Q-06 delayed/rejected analysis batch does not publish early PASS
 // Derived material records must be computed from the candidate finish state.
 const usageSource=read('src/js/finish-table/material-usage-derived.js');
 const ds=usageSource.indexOf('export function deriveMaterialUsageChanges(');
-const de=usageSource.indexOf('\nexport async function refreshMaterialUsageDerivedFields(',ds);
+const de=usageSource.indexOf('\nexport function refreshMaterialUsageDerivedFields(',ds);
 assert.ok(ds>=0&&de>ds);
 const deriveMaterialUsageChanges=new Function('materialUsageDisplay','touchFieldEditedAt',
  usageSource.slice(ds,de).replace(/^export /,'')+'\nreturn deriveMaterialUsageChanges;'
@@ -93,8 +93,8 @@ assert.equal(material.part,'天井');
 console.log('G1 Q-08 derivation prepares changes without mutating Store PASS');
 
 const cellSource=read('src/js/finish-table/finish-table-cell-actions.js');
-const cs=cellSource.indexOf('async function writeCellPatch(');
-const ce=cellSource.indexOf('\nexport async function commitCellId(',cs);
+const cs=cellSource.indexOf('function writeCellPatch(');
+const ce=cellSource.indexOf('\nexport function commitCellId(',cs);
 assert.ok(cs>=0&&ce>cs);
 let finish=beforeFinish[0], materialInStore={...material}, failRelated=false;
 const deps={
@@ -122,11 +122,11 @@ const deps={
 const writeCellPatch=new Function(...Object.keys(deps),
  cellSource.slice(cs,ce)+'\nreturn writeCellPatch;')(...Object.values(deps));
 failRelated=true;
-await assert.rejects(writeCellPatch({},5,1,{part:'壁',roomName:'102'}),/storage-full/);
+assert.throws(()=>writeCellPatch({},5,1,{part:'壁',roomName:'102'}),/storage-full/);
 assert.equal(finish.part,'天井');
 assert.equal(materialInStore.part,'天井');
 failRelated=false;
-await writeCellPatch({},5,1,{part:'壁',roomName:'102'});
+writeCellPatch({},5,1,{part:'壁',roomName:'102'});
 assert.equal(finish.part,'壁');
 assert.equal(materialInStore.part,'壁');
 assert.deepEqual(batches.at(-1).entries.map(e=>e.recordType),['finish','material']);

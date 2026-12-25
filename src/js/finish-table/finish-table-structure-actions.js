@@ -116,51 +116,51 @@ export function getNextBasementFloorNumber() {
   const floors = listFloorNumbers('B');
   return floors.length ? Math.max(...floors) + 1 : 1;
 }
-export async function addNormalFloor(roomCount = 10) {
+export function addNormalFloor(roomCount = 10) {
   const next = getNextNormalFloorNumber();
   const count = normalizeRoomCount(roomCount, 10);
   const records = [];
   for (let i = 1; i <= count; i += 1) records.push(...buildFloorRoomSeed('I', next, i));
-  await commitAddedFinishStructure(records, 'finish-add-normal-floor');
+  commitAddedFinishStructure(records, 'finish-add-normal-floor');
   return `floor-I-${next}`;
 }
-export async function addBasementFloor(roomCount = 10) {
+export function addBasementFloor(roomCount = 10) {
   const next = getNextBasementFloorNumber();
   const count = normalizeRoomCount(roomCount, 10);
   const records = [];
   for (let i = 1; i <= count; i += 1) records.push(...buildFloorRoomSeed('B', next, i));
-  await commitAddedFinishStructure(records, 'finish-add-basement-floor');
+  commitAddedFinishStructure(records, 'finish-add-basement-floor');
   return `floor-B-${next}`;
 }
-async function addFlatRooms(areaCode, roomCount = 1) {
+function addFlatRooms(areaCode, roomCount = 1) {
   const count = normalizeRoomCount(roomCount, 1);
   const start = nextRoomIndex(areaCode, undefined, count);
   const records = [];
   for (let offset = 0; offset < count; offset += 1) {
     records.push(...buildFlatRoomSeed(areaCode, start + offset));
   }
-  await commitAddedFinishStructure(records, 'finish-add-' + areaCode);
+  commitAddedFinishStructure(records, 'finish-add-' + areaCode);
 }
-export async function addStairs(roomCount = 1) {
-  await addFlatRooms('S', roomCount);
+export function addStairs(roomCount = 1) {
+  addFlatRooms('S', roomCount);
   return 'stairs-group';
 }
-export async function addRoof(roomCount = 1) {
-  await addFlatRooms('R', roomCount);
+export function addRoof(roomCount = 1) {
+  addFlatRooms('R', roomCount);
   return 'roof-group';
 }
-export async function addExternalRoom() {
+export function addExternalRoom() {
   const records = buildFlatRoomSeed('E', nextRoomIndex('E'));
-  await commitAddedFinishStructure(records, 'finish-add-external-room');
+  commitAddedFinishStructure(records, 'finish-add-external-room');
 }
-export async function addRoomToFloor(floorKey) {
+export function addRoomToFloor(floorKey) {
   const parsed = parseFloorKey(floorKey);
   if (!parsed) return;
   const index = nextRoomIndex(parsed.areaCode, parsed.floor);
   const records = buildFloorRoomSeed(parsed.areaCode, parsed.floor, index);
-  await commitAddedFinishStructure(records, 'finish-add-floor-room');
+  commitAddedFinishStructure(records, 'finish-add-floor-room');
 }
-export async function addInputRow(roomKey) {
+export function addInputRow(roomKey) {
   const roomRecords = finishRecordStore.getAll()
     .filter((record) => roomIdFor(record.areaCode, record.roomPosition, record.buildingId) === roomKey && record.status === 'active')
     .sort((a, b) => a.position - b.position);
@@ -180,5 +180,5 @@ export async function addInputRow(roomKey) {
       part: defaultPartName(anchor.areaCode, partIndex)
     }));
   }
-  await commitAddedFinishStructure(records, 'finish-add-input-row');
+  commitAddedFinishStructure(records, 'finish-add-input-row');
 }

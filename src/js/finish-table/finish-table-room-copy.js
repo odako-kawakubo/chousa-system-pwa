@@ -32,7 +32,7 @@ function changedMaterialEntries(beforeRecords = []) {
     }));
 }
 
-async function commitRoomCopyRelatedChanges(beforeFinish, beforeMaterial, source) {
+function commitRoomCopyRelatedChanges(beforeFinish, beforeMaterial, source) {
   const project = getCurrentProject();
   const afterFinish = finishRecordStore.exportSnapshot();
   const entries = [
@@ -40,7 +40,7 @@ async function commitRoomCopyRelatedChanges(beforeFinish, beforeMaterial, source
     ...changedMaterialEntries(beforeMaterial)
   ];
   try {
-    await queueRelatedRecordsForProject(project, entries, source);
+    queueRelatedRecordsForProject(project, entries, source);
   } catch (error) {
     finishRecordStore.replaceAll(beforeFinish);
     materialRecordStore.replaceAll(beforeMaterial);
@@ -90,7 +90,7 @@ export function describeRoomCopyClick(roomCopyState, roomKey) {
   };
 }
 
-export async function executeRoomCopy(sourceRoomKey, targetRoomKey) {
+export function executeRoomCopy(sourceRoomKey, targetRoomKey) {
   const before = finishRecordStore.exportSnapshot();
   const beforeMaterial = materialRecordStore.exportSnapshot();
   const sourceRecords = getRoomRecords(sourceRoomKey);
@@ -151,10 +151,10 @@ export async function executeRoomCopy(sourceRoomKey, targetRoomKey) {
   });
 
   refreshMaterialUsageDerivedFields('room-copy', { persist: false });
-  await commitRoomCopyRelatedChanges(before, beforeMaterial, 'room-copy');
+  commitRoomCopyRelatedChanges(before, beforeMaterial, 'room-copy');
 }
 
-export async function restoreRoomCopy(roomKey, backupRecords) {
+export function restoreRoomCopy(roomKey, backupRecords) {
   if (!backupRecords?.length) return;
 
   const before = finishRecordStore.exportSnapshot();
@@ -166,5 +166,5 @@ export async function restoreRoomCopy(roomKey, backupRecords) {
   });
 
   refreshMaterialUsageDerivedFields('room-copy-restore', { persist: false });
-  await commitRoomCopyRelatedChanges(before, beforeMaterial, 'room-copy-restore');
+  commitRoomCopyRelatedChanges(before, beforeMaterial, 'room-copy-restore');
 }

@@ -41,13 +41,13 @@ const materialRecordStore = store('materialId');
 const photoRecordStore = store('photoId');
 let activeProject = null, remoteWrites = 0, snapshots = 0, savedSnapshot = null;
 const derive = compile(sliceBetween(usageCode,
-  'export function deriveMaterialUsageChanges(', '\nexport async function refreshMaterialUsageDerivedFields('),
+  'export function deriveMaterialUsageChanges(', '\nexport function refreshMaterialUsageDerivedFields('),
   ['deriveMaterialUsageChanges'], {
     materialUsageDisplay: record => String(record.roomNo || ''),
     touchFieldEditedAt: (meta, fields) => ({...(meta || {}), [fields[0]]: 123456})
   }).deriveMaterialUsageChanges;
 const refresh = compile(sliceBetween(usageCode,
-  'export async function refreshMaterialUsageDerivedFields(', '\nfunction materialUsageSortKey('),
+  'export function refreshMaterialUsageDerivedFields(', '\nfunction materialUsageSortKey('),
   ['refreshMaterialUsageDerivedFields'], {
     finishRecordStore, materialRecordStore, deriveMaterialUsageChanges: derive,
     getCurrentProject: () => activeProject,
@@ -64,7 +64,7 @@ finishRecordStore.replaceAll([{
   finishId:'I-101-103', status:'active', areaCode:'I', roomPosition:'101',
   roomNo:'1-1', materialId:'R001', part:'壁'
 }]);
-await assert.rejects(refresh('real-edit'), /案件がありません/);
+assert.throws(() => refresh('real-edit'), /案件がありません/);
 assert.equal(materialRecordStore.getAll()[0].part, '');
 assert.equal(remoteWrites, 0);
 console.log('Homepage regression: real editing without project still rejects persistence PASS');
