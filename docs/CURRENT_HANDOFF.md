@@ -902,6 +902,8 @@ v0.1.9.11.1〜11.3の修正とv0.2.0本番公開時のワークフロー修正�
 - **C8通常画面の案件保存・編集・受信接続（2026-12-25／本スレッド担当・develop実装／C8全体未切替）**：ユーザー「うんお願い」により承認済みC8後半の実接続を継続。開始develop SHA `0c9e4fce7bb4145bdfa404a81f3222ea73d7095c`。Firestore-first案件復元と旧Snapshot/未送信キュー照合を通常案件セッション開始へ接続し、仕上表・建材・写真Recordの関連キュー登録、案件metadata、Firestore受信とfinish cursor保存で非同期完了を待つ経路を追加。Store通知batchもPromise完了まで保留し、Undo/Redo・構造追加・部屋コピー・建材一括/分析取込・写真Record更新・ガイド復元などの呼び出し元をawait化。Service Workerのオフラインshellへ新adapterを追加。編集失敗時にStoreを先に確定しない流れを維持し、案件切替・受信・送信順を回帰検証。既存テストの同期API宣言・呼び出し前提を非同期APIへ追従させ（失敗時保存/rollback検証は保持）、最終 `bash tests/run-regression.sh` はexit 0。
 - **未完了**：旧localStorage Snapshot/queueを先に保存する経路が残り、C8を唯一の正本にはしていない。写真Blobは `photo-local-store.js` の別IndexedDBに残り、C8 Record/queueとBlobの単一原子transactionは未実装。通常UI全編集・初回起動・全受信を実機で通した検証、Firestore/OneDrive実通信、容量・圏外・再起動の実端末検証も未実施。旧全案件localStorage書込停止・旧保存削除・review/current・main公開は行わない。次は全書込/ACK/受信cursorを同一C8確定境界へまとめ、写真Blob境界と旧保存停止条件を検証する。
 
+- **同ブロック追補・payload付き未送信deleteの起動反映（2026-12-25）**：最初のdevelop CIがNode22/24成功した後にadapterを点検し、unsentの`operation:'delete'`に元Record payloadがある形も起動overlayで削除扱いにする必要を発見。overlayをoperationで判定するよう修正し、finish/photoのpayload付きdelete、material set、project nested patch、入力Snapshot不変を確認する`tests/project-c8-app-session-v02225.mjs`を追加して共通回帰へ登録。ローカル `bash tests/run-regression.sh` exit 0。C8全体未切替・写真Blob別DB・旧localStorage存続は上記のとおり。
+
 ---
 
 ### 【2026-12-24 C8関連編集の送信単位・再起動通し検証（本スレッド担当／develop実装／通常画面未切替）】

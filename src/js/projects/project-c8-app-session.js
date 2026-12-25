@@ -19,7 +19,7 @@ function getC8Stores() {
 let active = null;
 let pendingEdits = Promise.resolve();
 
-function overlayUnsent(snapshot, unsent) {
+export function mergeC8UnsentIntoSnapshot(snapshot, unsent = []) {
   const next = copy(snapshot);
   const projectEntry = unsent.find(item => item.recordType === 'project' && item.operation === 'set');
   if (projectEntry?.record) {
@@ -40,7 +40,7 @@ function overlayUnsent(snapshot, unsent) {
     if (!definition || !item.recordId) continue;
     const [collection,idField] = definition;
     const index = next[collection].findIndex(row => row?.[idField] === item.recordId);
-    if (item.operation === 'delete' && !item.record) {
+    if (item.operation === 'delete') {
       if (index >= 0) next[collection].splice(index,1);
       continue;
     }
@@ -54,7 +54,7 @@ function overlayUnsent(snapshot, unsent) {
 }
 
 async function exposeEffectiveState(session, state) {
-  const snapshot = overlayUnsent(state.snapshot,state.unsent);
+  const snapshot = mergeC8UnsentIntoSnapshot(state.snapshot,state.unsent);
   if (JSON.stringify(snapshot) !== JSON.stringify(state.snapshot)) {
     return session.edit(state.revision, () => ({snapshot,queuePuts:[]}));
   }
